@@ -111,6 +111,7 @@ interface RedactOptions {
   mode?: string;                    // "rules" (default) | "cloud"
   referentialIntegrity?: boolean;   // consistent labels, EMAIL_1
   tokenize?: boolean;               // reversible tokens, EMAIL_K7Q2
+  tokenKey?: string | Uint8Array;   // with tokenize: the same token in every call
   allowlist?: string[] | null;      // values never redacted
   allowlistDomains?: string[] | null; // domains never redacted (EMAIL/URL)
   excludeTypes?: string[] | null;   // entity types neither reported nor masked
@@ -137,6 +138,7 @@ interface RedactOptions {
 | *(none)* | — | Default: each span becomes `[ENTITY_TYPE]`. |
 | `referentialIntegrity` | `false` | Consistent label per distinct value (`EMAIL_1`), persisting **on the instance** across calls. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
+| `tokenKey` | — | With `tokenize: true`: a secret (string or `Uint8Array`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Throws without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
 | `allowlist` | `null` | Values never to redact, whole-span and case-insensitive, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlistDomains` | `null` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
 | `excludeTypes` | `null` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names throw. See [Excluding entity types](#excluding-entity-types). |
@@ -1492,6 +1494,38 @@ string already in the document, so an LLM's reply to a tokenized prompt can
 itself be redacted without `restore()` putting the wrong value back.
 `restore()` replaces every occurrence, including a token an LLM glued to other
 characters (`EMAIL_P4RTs`) — leaving a token behind is the worse failure.
+
+### Keyed tokens: the same token in every call
+
+Pass a secret `tokenKey` (at least 16 bytes, a string or a `Uint8Array`) with
+`tokenize: true`, and each token is derived from it instead of drawn. The same
+key, type and value give the same token in every call, process and machine, and
+in both SDKs. That lets a tokenized dataset be joined on its tokens, or keep one
+stable pseudonym for a person across documents:
+
+```ts
+import { redact } from "euredact";
+
+const key = process.env.EUREDACT_TOKEN_KEY!;     // keep it with your other secrets
+const a = redact("Mail jan@example.be", { countries: ["BE"], tokenize: true, tokenKey: key });
+const b = redact("Reply to jan@example.be", { countries: ["BE"], tokenize: true, tokenKey: key });
+// Both name the address EMAIL_ plus the same 12 characters. Another key gives an unrelated token.
+```
+
+- **Format:** a keyed token is `TYPE_` plus 12 characters from the same
+  alphabet. It is derived as HMAC-SHA256 over the type and the exact value, so
+  `jan@example.be` and `JAN@example.be` get different tokens, as without a key.
+  At 12 characters, two values never share a token in practice. If two ever
+  did, the call raises rather than merging them.
+- **`restore()`** works as before, with the call's `result.tokens`.
+- **The key is the secret.** Whoever has it can derive the token of any value
+  they can guess, so a list of candidate addresses can be checked against your
+  tokens. Treat it like a password pepper: store it apart from the tokenized
+  data, and change it to start new, unlinkable pseudonyms. That is the point of
+  pseudonymisation under the GDPR (Art. 4(5)). The SDK never keeps the key:
+  not on the result, not in the cache.
+- **Without a key** nothing changes: tokens are random per call, and two
+  documents never reveal a shared value.
 
 Works in cloud mode via `redactAsync`: tokens are minted locally, after the
 response, over the local spans and the service's. What is sent to the service

@@ -9,7 +9,7 @@
  * Every other module imports these two functions from here and nothing from
  * `node:`; a test holds the source tree to that.
  */
-import { createHash, randomInt } from "node:crypto";
+import { createHash, createHmac, randomInt } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -20,6 +20,11 @@ export function sha256Hex(parts: string[]): string {
   const hash = createHash("sha256");
   for (const part of parts) hash.update(part);
   return hash.digest("hex");
+}
+
+/** HMAC-SHA256 of `message` under `key`: keyed tokens (rules-engine#210). */
+export function hmacSha256(key: Uint8Array, message: Uint8Array): Uint8Array {
+  return new Uint8Array(createHmac("sha256", key).update(message).digest());
 }
 
 /** A uniformly random integer in `[0, n)`. */

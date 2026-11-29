@@ -69,6 +69,22 @@ test("browser SHA-256 equals node:crypto, byte for byte", () => {
   for (const parts of inputs) assert.equal(browser.sha256Hex(parts), node.sha256Hex(parts), JSON.stringify(parts).slice(0, 60));
 });
 
+test("browser HMAC-SHA256 equals node:crypto, and RFC 4231 (rules-engine#210)", () => {
+  const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  const enc = new TextEncoder();
+  // RFC 4231 test cases 2 and 6 (a key longer than the block).
+  assert.equal(hex(browser.hmacSha256(enc.encode("Jefe"), enc.encode("what do ya want for nothing?"))),
+    "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+  assert.equal(hex(browser.hmacSha256(new Uint8Array(131).fill(0xaa), enc.encode("Test Using Larger Than Block-Size Key - Hash Key First"))),
+    "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+  for (let n = 0; n < 200; n++) {
+    const key = new Uint8Array(n % 150), msg = new Uint8Array((n * 37) % 300);
+    for (let i = 0; i < key.length; i++) key[i] = (i * 31 + n) & 0xff;
+    for (let i = 0; i < msg.length; i++) msg[i] = (i * 17 + n * 3) & 0xff;
+    assert.equal(hex(browser.hmacSha256(key, msg)), hex(node.hmacSha256(key, msg)), `n=${n}`);
+  }
+});
+
 test("browser randomIndex stays in range and reaches every value", () => {
   const n = 28;
   const seen = new Set<number>();

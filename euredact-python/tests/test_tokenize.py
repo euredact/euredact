@@ -264,3 +264,85 @@ class TestCloud:
         ])
         with pytest.raises(CloudError, match="span offsets"):
             sdk.redact(CLOUD_DOC, countries=["BE"], mode="cloud", tokenize=True)
+
+
+KEY = "test-key-0123456789abcdef"
+DOC = "Mail jan@example.be, then jan@example.be again. IBAN NL91 ABNA 0417 1643 00."
+KEYED = re.compile(rf"^[A-Z][A-Z0-9_]*_[{TOKEN_ALPHABET}]{{12}}$")
+
+
+class TestKeyedTokens:
+    """tokenize=True with token_key: derived tokens, the same in every call
+    and in both SDKs (rules-engine#210). The exact tokens are pinned by the
+    keyed-token vectors in conformance/vectors.json, which TypeScript runs."""
+
+    def test_the_derivation_is_pinned(self):
+        # HMAC-SHA256 over "euredact-token-v1\\0EMAIL\\0jan@example.be", by
+        # rejection sampling into TOKEN_ALPHABET. Changing this re-maps every
+        # token a customer ever stored.
+        from euredact.sdk import keyed_token_suffix
+        assert keyed_token_suffix(b"0123456789abcdef", "EMAIL", "jan@example.be") == "6QF4K38MBC4S"
+
+    def test_the_same_key_gives_the_same_tokens_in_every_call(self, sdk):
+        a = sdk.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY)
+        b = euredact.EuRedact().redact(DOC, countries=["NL"], tokenize=True, token_key=KEY.encode())
+        assert a.redacted_text == b.redacted_text and a.tokens == b.tokens
+        assert all(KEYED.match(t) for t in a.tokens)
+        assert len(a.tokens) == 2  # the repeated address has one token
+
+    def test_another_key_gives_other_tokens(self, sdk):
+        a = sdk.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY)
+        b = sdk.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY + "!")
+        assert not set(a.tokens) & set(b.tokens)
+
+    def test_the_round_trip_holds(self, sdk):
+        r = sdk.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY)
+        assert restore(r.redacted_text, r.tokens) == DOC
+
+    def test_the_type_is_part_of_the_derivation(self):
+        from euredact.sdk import keyed_token_suffix
+        k = b"0123456789abcdef"
+        assert keyed_token_suffix(k, "EMAIL", "x@y.be") != keyed_token_suffix(k, "PHONE", "x@y.be")
+
+    def test_every_entry_point_applies_the_key(self, sdk):
+        want = sdk.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY).redacted_text
+        assert [r.redacted_text for r in sdk.redact_batch([DOC, DOC], countries=["NL"], tokenize=True,
+                                                          token_key=KEY)] == [want, want]
+        assert next(iter(sdk.redact_iter([DOC], countries=["NL"], tokenize=True,
+                                         token_key=KEY))).redacted_text == want
+        assert euredact.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY).redacted_text == want
+
+    def test_cloud_mode_applies_the_key(self, sdk, cloud):
+        a = sdk.redact(CLOUD_DOC, countries=["BE"], mode="cloud", tokenize=True, token_key=KEY)
+        b = sdk.redact(CLOUD_DOC, countries=["BE"], mode="cloud", tokenize=True, token_key=KEY)
+        assert a.redacted_text == b.redacted_text and len(a.tokens) == 2
+        assert restore(a.redacted_text, a.tokens) == CLOUD_DOC
+
+    @pytest.mark.parametrize(("kwargs", "error"), [
+        ({"tokenize": True, "token_key": "too-short"}, ValueError),
+        ({"tokenize": False, "token_key": KEY}, ValueError),
+        ({"tokenize": True, "token_key": 12345678901234567}, TypeError),
+        ({"tokenize": True, "token_key": KEY, "referential_integrity": True}, ValueError),
+    ])
+    def test_bad_keys_are_refused(self, sdk, kwargs, error):
+        with pytest.raises(error):
+            sdk.redact(DOC, countries=["NL"], **kwargs)
+
+    def test_a_collision_raises_without_naming_either_value(self, monkeypatch):
+        monkeypatch.setattr("euredact.sdk.keyed_token_suffix", lambda *a: "B" * 12)
+        mapper = TokenMapper("", [], b"0123456789abcdef")
+        det = Detection(entity_type=EntityType.EMAIL, start=0, end=1, text="a",
+                        source=DetectionSource.RULES, country=None)
+        mapper.get_token(det, "first@example.be")
+        with pytest.raises(RuntimeError) as exc:
+            mapper.get_token(det, "second@example.be")
+        assert "example.be" not in str(exc.value)
+
+    def test_the_key_is_not_kept_anywhere(self, sdk):
+        r = sdk.redact(DOC, countries=["NL"], tokenize=True, token_key=KEY)
+        assert KEY not in repr(r) and KEY not in repr(sdk.__dict__)
+
+    def test_without_a_key_tokens_stay_random(self, sdk):
+        a = sdk.redact(DOC, countries=["NL"], tokenize=True)
+        b = sdk.redact(DOC, countries=["NL"], tokenize=True)
+        assert all(TOKEN.match(t) for t in a.tokens) and set(a.tokens) != set(b.tokens)

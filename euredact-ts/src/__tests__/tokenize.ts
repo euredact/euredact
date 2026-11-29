@@ -11,7 +11,7 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, restore } from "../sdk.js";
+import { EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, keyedTokenSuffix, restore } from "../sdk.js";
 import { CloudError } from "../cloud/errors.js";
 import { configure, reset } from "../cloud/config.js";
 import { resultChars } from "../cache.js";
@@ -205,6 +205,60 @@ const CLOUD_PAYLOAD = {
   unlocated: [],
 };
 
+// ── Keyed tokens: tokenize with tokenKey (rules-engine#210) ──────────────
+
+const KEY = "test-key-0123456789abcdef";
+const DOC = "Mail jan@example.be, then jan@example.be again. IBAN NL91 ABNA 0417 1643 00.";
+const KEYED = new RegExp(`^[A-Z][A-Z0-9_]*_[${TOKEN_ALPHABET}]{12}$`);
+const redactKeyed = (key: string | Uint8Array, sdk = new EuRedact()) =>
+  sdk.redact(DOC, { countries: ["NL"], tokenize: true, tokenKey: key });
+
+test("keyed: the derivation is pinned, as in the Python SDK", () => {
+  assert.equal(keyedTokenSuffix(new TextEncoder().encode("0123456789abcdef"), "EMAIL", "jan@example.be"), "6QF4K38MBC4S");
+});
+
+test("keyed: the same key gives the same tokens in every call", () => {
+  const a = redactKeyed(KEY), b = redactKeyed(new TextEncoder().encode(KEY));
+  assert.equal(a.redactedText, b.redactedText);
+  assert.deepEqual(a.tokens, b.tokens);
+  assert.ok(Object.keys(a.tokens).every(t => KEYED.test(t)));
+  assert.equal(Object.keys(a.tokens).length, 2);
+});
+
+test("keyed: another key gives other tokens", () => {
+  const a = Object.keys(redactKeyed(KEY).tokens), b = new Set(Object.keys(redactKeyed(KEY + "!").tokens));
+  assert.ok(!a.some(t => b.has(t)));
+});
+
+test("keyed: the round trip holds", () => {
+  const r = redactKeyed(KEY);
+  assert.equal(restore(r.redactedText, r.tokens), DOC);
+});
+
+test("keyed: bad keys are refused", () => {
+  const sdk = new EuRedact();
+  assert.throws(() => sdk.redact(DOC, { countries: ["NL"], tokenize: true, tokenKey: "too-short" }), /16 bytes/);
+  assert.throws(() => sdk.redact(DOC, { countries: ["NL"], tokenKey: KEY }), /tokenize/);
+  assert.throws(() => sdk.redact(DOC, { countries: ["NL"], tokenize: true, tokenKey: 42 as unknown as string }), TypeError);
+});
+
+test("keyed: a collision throws without naming either value", () => {
+  const mapper = new TokenMapper("", [], new TextEncoder().encode("0123456789abcdef"));
+  // Two values cannot be made to collide through the HMAC, so seed the
+  // mapping with a token the second value is known to derive.
+  const second = "second@example.be";
+  const token = `EMAIL_${keyedTokenSuffix(new TextEncoder().encode("0123456789abcdef"), "EMAIL", second)}`;
+  (mapper.tokens as Record<string, string>)[token] = "first@example.be";
+  assert.throws(() => mapper.getToken(det(0, 1, "a", EntityType.EMAIL), second), (e: Error) => !e.message.includes("example.be"));
+});
+
+test("keyed: without a key tokens stay random", () => {
+  const sdk = new EuRedact();
+  const a = sdk.redact(DOC, { countries: ["NL"], tokenize: true }), b = sdk.redact(DOC, { countries: ["NL"], tokenize: true });
+  assert.ok(Object.keys(a.tokens).every(t => TOKEN.test(t)));
+  assert.notDeepEqual(Object.keys(a.tokens), Object.keys(b.tokens));
+});
+
 /** Run `fn` with the cloud tier answering every request with `payload`. */
 async function withCloud(payload: unknown, fn: () => Promise<void>): Promise<void> {
   const realFetch = globalThis.fetch;
@@ -218,6 +272,15 @@ async function withCloud(payload: unknown, fn: () => Promise<void>): Promise<voi
     reset();
   }
 }
+
+testAsync("keyed: cloud mode applies the key", () =>
+  withCloud(CLOUD_PAYLOAD, async () => {
+    const opts = { countries: ["BE"], mode: "cloud" as const, tokenize: true, tokenKey: KEY };
+    const a = await new EuRedact().redactAsync(CLOUD_DOC, opts), b = await new EuRedact().redactAsync(CLOUD_DOC, opts);
+    assert.equal(a.redactedText, b.redactedText);
+    assert.equal(Object.keys(a.tokens).length, 2);
+    assert.equal(restore(a.redactedText, a.tokens), CLOUD_DOC);
+  }));
 
 testAsync("without tokenize the labels are bracketed", () =>
   withCloud(CLOUD_PAYLOAD, async () => {

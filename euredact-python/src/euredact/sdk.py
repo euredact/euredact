@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -603,6 +605,62 @@ TOKEN_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789"
 TOKEN_SUFFIX_LENGTH = 4
 _TOKEN_MAX_DRAWS = 100
 
+#: Suffix length of a keyed token (``redact(tokenize=True, token_key=...)``,
+#: rules-engine#210). A random token re-draws on a collision; a keyed one
+#: cannot without depending on the rest of the document, so it is long enough
+#: never to need to: 28**12 is about 2.3e17, against about 615,000 for four.
+KEYED_TOKEN_SUFFIX_LENGTH = 12
+#: Separates this derivation from any other use of the same key; versioned so
+#: a future change cannot silently re-map existing tokens.
+_KEYED_TOKEN_DOMAIN = b"euredact-token-v1\x00"
+_MIN_TOKEN_KEY_BYTES = 16
+
+
+def token_key_bytes(key: str | bytes) -> bytes:
+    """*key* as bytes (a ``str`` is UTF-8), refused if shorter than 16 bytes."""
+    if isinstance(key, str):
+        raw = key.encode("utf-8")
+    elif isinstance(key, (bytes, bytearray, memoryview)):
+        raw = bytes(key)
+    else:
+        raise TypeError(f"token_key must be str or bytes, not {type(key).__name__}")
+    if len(raw) < _MIN_TOKEN_KEY_BYTES:
+        raise ValueError(
+            f"token_key must be at least {_MIN_TOKEN_KEY_BYTES} bytes: a short key "
+            "makes the tokens guessable from a dictionary of candidate values")
+    return raw
+
+
+def _utf8(text: str) -> bytes:
+    """UTF-8 exactly as JavaScript's TextEncoder writes it: a surrogate pair is
+    one character, a lone surrogate U+FFFD. Both SDKs hash these bytes, so a
+    keyed token is the same in either (rules-engine#210)."""
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").encode("utf-8")
+
+
+def keyed_token_suffix(key: bytes, entity_type: str, value: str) -> str:
+    """The suffix of the keyed token for *value* of *entity_type*.
+
+    HMAC-SHA256 over ``euredact-token-v1 \\0 TYPE \\0 value``, read byte by byte
+    into :data:`TOKEN_ALPHABET` by rejection sampling: a byte under 252 (the
+    largest multiple of 28) picks ``byte % 28``, others are skipped, so every
+    character is equally likely. Further blocks append a counter byte.
+    """
+    message = _KEYED_TOKEN_DOMAIN + _utf8(entity_type) + b"\x00" + _utf8(value)
+    size = len(TOKEN_ALPHABET)
+    limit = 256 - 256 % size
+    chars: list[str] = []
+    block = 0
+    while len(chars) < KEYED_TOKEN_SUFFIX_LENGTH:
+        digest = hmac.new(key, message + bytes([block]), hashlib.sha256).digest()
+        for byte in digest:
+            if byte < limit:
+                chars.append(TOKEN_ALPHABET[byte % size])
+                if len(chars) == KEYED_TOKEN_SUFFIX_LENGTH:
+                    break
+        block += 1
+    return "".join(chars)
+
 
 def _type_label(entity_type: EntityType | str) -> str:
     return entity_type.value if isinstance(entity_type, EntityType) else entity_type
@@ -624,9 +682,17 @@ class TokenMapper:
     document. A caller that redacts an LLM's reply to a tokenized prompt has
     exactly such a document, and a fresh token colliding with an old one would
     make :func:`restore` put the wrong value back.
+
+    With a *key* the token is derived instead of drawn, ``TYPE_`` plus
+    :data:`KEYED_TOKEN_SUFFIX_LENGTH` characters (:func:`keyed_token_suffix`):
+    the same key, type and value give the same token in every call and in
+    both SDKs (rules-engine#210). A keyed token found already in the document
+    is the same value's, so it is no collision. Two different values deriving
+    one token would be, and raise instead of being merged.
     """
 
-    def __init__(self, text: str, detections: list[Detection]) -> None:
+    def __init__(self, text: str, detections: list[Detection], key: bytes | None = None) -> None:
+        self._key = key
         self._by_value: dict[str, str] = {}
         self._tokens: dict[str, str] = {}
         self._taken: set[str] = set()
@@ -641,7 +707,16 @@ class TokenMapper:
     def get_token(self, det: Detection, value: str) -> str:
         """Return the token for *value*, minting one on first sight."""
         token = self._by_value.get(value)
-        if token is None:
+        if token is None and self._key is not None:
+            label = _type_label(det.entity_type)
+            token = f"{label}_{keyed_token_suffix(self._key, label, value)}"
+            if self._tokens.get(token, value) != value:
+                # Never put either value in the message.
+                raise RuntimeError(
+                    f"two different {label} values derived the same keyed token")
+            self._by_value[value] = token
+            self._tokens[token] = value
+        elif token is None:
             prefix = _type_label(det.entity_type) + "_"
             for _ in range(_TOKEN_MAX_DRAWS):
                 suffix = "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(TOKEN_SUFFIX_LENGTH))
@@ -759,6 +834,7 @@ class EuRedact:
         mode: str = "rules",
         referential_integrity: bool = False,
         tokenize: bool = False,
+        token_key: str | bytes | None = None,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
@@ -794,6 +870,12 @@ class EuRedact:
                 (``EMAIL_K7Q2``) and return the token -> value mapping in
                 ``RedactResult.tokens``; see :func:`restore`. Tokens are unique
                 to the call. Cannot be combined with *referential_integrity*.
+            token_key: With *tokenize*, derive each token from this secret
+                (``str`` or ``bytes``, at least 16 bytes) instead of drawing
+                it: the same key, type and value give the same token in every
+                call and in both SDKs, ``TYPE_`` plus 12 characters. Keep the
+                key secret: with it, a dictionary of candidate values can be
+                tested against the tokens. Never stored on the result.
             allowlist: Values never to redact, matched whole and
                 case-insensitively against each detection. Merged with the
                 instance's allowlist.
@@ -827,6 +909,10 @@ class EuRedact:
             raise ValueError(
                 "tokenize and referential_integrity are two label schemes for "
                 "the same spans; pass one of them")
+        if token_key is not None:
+            if not tokenize:
+                raise ValueError("token_key applies to tokenize=True only")
+            token_key = token_key_bytes(token_key)
         allowed = {**self._allowlist, **_normalize_allowlist(allowlist)}
         domains = {**self._allowlist_domains, **_normalize_domains(allowlist_domains)}
         excluded = self._exclude_types | normalize_exclude_types(
@@ -837,6 +923,7 @@ class EuRedact:
                 text, countries=countries, country_hint=country_hint,
                 context=context, chunk_offset=chunk_offset,
                 referential_integrity=referential_integrity, tokenize=tokenize,
+                token_key=token_key,
                 allowed=allowed, domains=domains, excluded=excluded,
                 cache=cache, idempotency_key=idempotency_key, chunking=chunking,
             )
@@ -856,6 +943,7 @@ class EuRedact:
             text, countries=countries, country_hint=country_hint,
             context=context, chunk_offset=chunk_offset,
             referential_integrity=referential_integrity, tokenize=tokenize,
+                token_key=token_key,
             allowed=allowed, domains=domains, excluded=excluded,
             detect_dates=detect_dates, cache=cache,
         )
@@ -870,6 +958,7 @@ class EuRedact:
         chunk_offset: int,
         referential_integrity: bool,
         tokenize: bool,
+        token_key: bytes | None = None,
         allowed: dict[str, str],
         domains: dict[str, str],
         detect_dates: bool,
@@ -963,7 +1052,7 @@ class EuRedact:
         detections.sort(key=lambda d: (d.start, -d.end))
 
         # Step 15: Apply replacements.
-        token_mapper = TokenMapper(text, detections) if tokenize else None
+        token_mapper = TokenMapper(text, detections, token_key) if tokenize else None
         redacted = _apply_replacements(
             text, detections, self._label_for(referential_integrity, token_mapper)
         )
@@ -1003,6 +1092,7 @@ class EuRedact:
         chunk_offset: int,
         referential_integrity: bool,
         tokenize: bool,
+        token_key: bytes | None = None,
         allowed: dict[str, str],
         domains: dict[str, str],
         cache: bool,
@@ -1087,7 +1177,7 @@ class EuRedact:
         if cut:
             exempted = sorted(cut + exempted, key=lambda e: (e.start, -e.end))
         detections.sort(key=lambda d: (d.start, -d.end))
-        token_mapper = TokenMapper(text, detections) if tokenize else None
+        token_mapper = TokenMapper(text, detections, token_key) if tokenize else None
         return replace(
             local,
             redacted_text=_apply_replacements(
@@ -1111,6 +1201,7 @@ class EuRedact:
         mode: str = "rules",
         referential_integrity: bool = False,
         tokenize: bool = False,
+        token_key: str | bytes | None = None,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
@@ -1137,6 +1228,7 @@ class EuRedact:
                 mode=mode,
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
+                token_key=token_key,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 exclude_types=exclude_types,
@@ -1156,6 +1248,7 @@ class EuRedact:
         mode: str = "rules",
         referential_integrity: bool = False,
         tokenize: bool = False,
+        token_key: str | bytes | None = None,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
@@ -1182,6 +1275,7 @@ class EuRedact:
                 mode=mode,
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
+                token_key=token_key,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 exclude_types=exclude_types,
@@ -1200,6 +1294,7 @@ class EuRedact:
         mode: str = "rules",
         referential_integrity: bool = False,
         tokenize: bool = False,
+        token_key: str | bytes | None = None,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
@@ -1230,6 +1325,7 @@ class EuRedact:
                     mode=mode,
                     referential_integrity=referential_integrity,
                     tokenize=tokenize,
+                    token_key=token_key,
                     allowlist=allowlist,
                     allowlist_domains=allowlist_domains,
                     exclude_types=exclude_types,
@@ -1248,6 +1344,7 @@ class EuRedact:
         mode: str = "rules",
         referential_integrity: bool = False,
         tokenize: bool = False,
+        token_key: str | bytes | None = None,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
@@ -1271,6 +1368,7 @@ class EuRedact:
                 mode=mode,
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
+                token_key=token_key,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 exclude_types=exclude_types,

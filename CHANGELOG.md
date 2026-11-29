@@ -27,6 +27,10 @@ which both test suites run.
 
 ## [Unreleased]
 
+### Added
+
+- Keyed tokens: `tokenize=True` with a secret `token_key` (`tokenKey`) gives the same token for the same value in every call and in both SDKs (`TYPE_` plus 12 characters, HMAC-SHA256); without a key tokens stay random per call. *(rules-engine#210)*
+
 ## [1.1.0] - 2026-11-21
 
 ### Added

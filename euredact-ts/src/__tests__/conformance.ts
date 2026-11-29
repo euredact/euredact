@@ -23,7 +23,7 @@ interface Case {
   countries: string[] | null;
   mustDetect?: Record<string, string[]>;
   mustNotDetect?: string[];
-  options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes">;
+  options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes" | "tokenize" | "tokenKey">;
   expectRedactedText?: string;
 }
 

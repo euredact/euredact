@@ -11,6 +11,21 @@ narrative lives. Sections here use that vocabulary
 (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`) for
 0.6.0 onward; earlier releases keep the headings they were written with.
 
+## Unreleased
+
+### Added
+
+- **Keyed tokens** *(rules-engine#210)*. `tokenize=True` with a secret
+  `token_key` (`tokenKey` in TypeScript), at least 16 bytes, derives each token
+  instead of drawing it. The same key, type and value give the same token in
+  every call and in both SDKs, so tokenized data can be joined, or keep one
+  stable pseudonym per person. A keyed token is `TYPE_` plus 12 characters:
+  HMAC-SHA256 over the type and the exact value, by rejection sampling into
+  the token alphabet. Two values deriving one token raise rather than merge.
+  The key is never kept; whoever holds it can test a guessed value against the
+  tokens. Without a key nothing changes. Shared conformance vectors pin the
+  exact tokens in both SDKs.
+
 ## 1.1.0 (2026-11-21)
 
 ### Added
