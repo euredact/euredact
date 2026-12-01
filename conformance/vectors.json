@@ -9000,6 +9000,75 @@
         "CREDIT_CARD"
       ],
       "notes": "rules-engine#212: guard, the tail of a masked IBAN is not a card number."
+    },
+    {
+      "id": "card-discover-unlabelled",
+      "text": "Paiement refusé sur la carte de crédit (numéro 6011451154479629) hier.",
+      "countries": [
+        "BE"
+      ],
+      "expectRedactedText": "Paiement refusé sur la carte de crédit (numéro [CREDIT_CARD]) hier.",
+      "notes": "rules-engine#213: Discover was not a known issuer."
+    },
+    {
+      "id": "card-amex-grouped-4-4-4-3",
+      "text": "Carte bancaire enregistrée (garantie) : 3707-2435-1841-108, exp. 09/27",
+      "countries": [
+        "FR"
+      ],
+      "expectRedactedText": "Carte bancaire enregistrée (garantie) : [CREDIT_CARD], exp. 09/27",
+      "notes": "rules-engine#213: an Amex printed 4-4-4-3, not 4-6-5."
+    },
+    {
+      "id": "card-13-digits-behind-label",
+      "text": "Kartennummer: 3714496359590\nGültig bis 11/27",
+      "countries": [
+        "AT"
+      ],
+      "expectRedactedText": "Kartennummer: [CREDIT_CARD]\nGültig bis 11/27",
+      "notes": "rules-engine#213: 13 Luhn-valid digits behind a card label."
+    },
+    {
+      "id": "card-bad-check-digit-behind-label-stays-unmasked",
+      "text": "Carte bancaire société : Visa 4539 8812 7740 3316, exp. 04/28",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, a label does not rescue a failed Luhn check (engine.py, _RESCUE_TARGETS)."
+    },
+    {
+      "id": "card-health-card-not-a-payment-card",
+      "text": "Carte Vitale n° : 2610733063147 (en cours).",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, a health card's number is not a card number."
+    },
+    {
+      "id": "card-13-digits-without-label-stays-unmasked",
+      "text": "Bestellung 3714496359590 wurde versendet.",
+      "countries": [
+        "DE"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, 13 digits without a card label."
+    },
+    {
+      "id": "card-cb-inside-mac-address-is-no-label",
+      "text": "Device MAC: 3A-CB-AE-84-51-5E, IMEI: 497773678499056.",
+      "countries": null,
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, 'CB' inside a MAC address is not Carte Bleue."
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { EntityType, DetectionSource, type Detection } from "../types.js";
+import { validateLuhn } from "./validators.js";
 
 const DATE_RE = /(?:0[1-9]|[12]\d|3[01])[/.\-](?:0[1-9]|1[0-2])[/.\-](?:19|20)\d{2}|(?:19|20)\d{2}[/.\-](?:0[1-9]|1[0-2])[/.\-](?:0[1-9]|[12]\d|3[01])/g;
 
@@ -146,10 +147,10 @@ const CONNECTOR_LAST_WORDS = new Set((
 const FOUR_DIGITS = /[0-9][0-9][0-9][0-9](?![0-9])/g;
 const PARTIAL_AFTER_MASK = new RegExp(String.raw`(${PARTIAL_MASK})([0-9]{4})(?![0-9])`, "g");
 const PARTIAL_LABEL = new RegExp(
-  String.raw`(?<![A-Za-zÀ-ÿ])(?:(vin|fin|ch[aâ]ss?is[a-zà-ÿ]*|fahrgestell[a-z.\-]*`
+  String.raw`(?<![0-9A-Za-zÀ-ÿ])(?:(vin|fin|ch[aâ]ss?is[a-zà-ÿ]*|fahrgestell[a-z.\-]*`
   + String.raw`|fahrzeug-?identifizierungsnummer|telaio|bastidor)`
-  + String.raw`|([a-zà-ÿ]*(?:card|carte|karte|kaart|carta|tarjeta|cartão|karta|kort)(?:s|n)?`
-  + String.raw`|visa|mastercard|maestro|amex|american${S}+express|cb|pinpas|bankpas))(?![A-Za-zÀ-ÿ])`,
+  + String.raw`|([a-zà-ÿ]*(?:card|carte|karte|kaart|carta|tarjeta|cartão|karta|kort)(?:s|n)?(?:nummer|number|nr|no)?`
+  + String.raw`|visa|mastercard|maestro|amex|american${S}+express|discover|cb|pinpas|bankpas|pan))(?![A-Za-zÀ-ÿ])`,
   "gi",
 );
 const PARTIAL_GAP_STOP = /(?<![A-Za-zÀ-ÿ])(?:period|year|month|quarter|week|jahr|monat|quartal|année|mois|trimestre|periode|période|exercice|anno|mese|año|mes|ano)/i;
@@ -163,16 +164,24 @@ const MASKED_HEAD = /(?:[A-Z]{2}[0-9]{2}|[*•xX])[ \-]{0,2}$/;
 const ASCII_ALNUM = /[0-9A-Za-z]/;
 const LETTER = /\p{L}/u;
 
-function partialType(text: string, at: number, value: string): EntityType | null {
+function labelBefore(text: string, at: number): [EntityType, string] | null {
   const window = text.slice(Math.max(text.lastIndexOf("\n", at - 1) + 1, at - 60), at);
   let m: RegExpExecArray | null = null;
   for (const x of window.matchAll(PARTIAL_LABEL)) m = x;
   if (m === null) return null;
   const gap = window.slice(m.index! + m[0].length);
   if (PARTIAL_GAP_STOP.test(gap)) return null;
-  if (m[1]) {
-    const label = m[1];
-    if ((label.toLowerCase() === "vin" || label.toLowerCase() === "fin") && label !== "VIN" && label !== "FIN") return null;
+  const label = m[1] ?? m[2];
+  if (["vin", "fin", "pan", "cb"].includes(label.toLowerCase()) && label !== label.toUpperCase()) return null;
+  if (label === "CB" && !(gap.slice(0, 1) === " " && " \t(:".includes(window.slice(m.index! - 1, m.index!)))) return null;
+  return [m[1] ? EntityType.VIN : EntityType.CREDIT_CARD, gap];
+}
+
+function partialType(text: string, at: number, value: string): EntityType | null {
+  const found = labelBefore(text, at);
+  if (found === null) return null;
+  const [entityType, gap] = found;
+  if (entityType === EntityType.VIN) {
     if (gap.length > 30 || !VIN_PARTIAL.test(value)) return null;
     return EntityType.VIN;
   }
@@ -247,6 +256,44 @@ export function detectPartialValues(text: string): Detection[] {
     }
   }
   return [...found.values()].sort((a, b) => a.start - b.start);
+}
+
+// ── Card numbers behind their label (rules-engine#213) ─────────────────
+// A port of the Python SDK's detect_labelled_card_numbers.
+
+const CARD_DIGITS = /[0-9][0-9][0-9](?:[0-9]|[ \-.](?=[0-9]))(?:[0-9]|[ \-.](?=[0-9])){8,21}/g;
+const CARD_GROUP_SEP = /[ \-.]/;
+const CARD_GAP_STOP = /[0-9]{6}|(?<![A-Za-zÀ-ÿ])(?:iban|account|konto|compte|rekening|conto|cuenta|bic|order|invoice|ref|bestell|rechnung|facture|commande|factuur|ordine|fattura|pedido|factura)/i;
+const SENTENCE_BREAK = /\.\s+[A-ZÀ-Ý]/;
+const NOT_A_PAYMENT_CARD = /vitale|grise|identit|loyal|lojal|fid[ée]lit|member|mitglied|kunden|klant|gesundheit|versicher|sant[ée]|health|insurance|e-card|bonus|treue|bibliot|library|(?<![A-Za-z])sim(?![A-Za-z])/i;
+
+export function detectLabelledCardNumbers(text: string): Detection[] {
+  const out: Detection[] = [];
+  for (const m of text.matchAll(CARD_DIGITS)) {
+    const start = m.index!, end = start + m[0].length;
+    const before = start > 0 ? text[start - 1] : " ";
+    const after = end < text.length ? text[end] : " ";
+    if (ASCII_ALNUM.test(before) || "-./".includes(before) || /[\p{L}\p{N}]/u.test(after)) continue;
+    const groups = m[0].split(CARD_GROUP_SEP);
+    const digits = groups.join("");
+    if (digits.length < 12 || digits.length > 19) continue;
+    if (groups.length > 1 && (new Set(m[0].match(/[ \-.]/g)).size > 1
+                              || !groups.every((g) => g.length >= 3 && g.length <= 6))) continue;
+    if (!validateLuhn(digits)) continue;
+    if (MASKED_HEAD.test(text.slice(Math.max(0, start - 6), start))) continue;
+    if (new Set(digits).size === 1) continue;
+    const found = labelBefore(text, start);
+    if (found === null || found[0] !== EntityType.CREDIT_CARD || found[1].length > 45
+        || CARD_GAP_STOP.test(found[1]) || SENTENCE_BREAK.test(found[1])) continue;
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const named = text.slice(Math.max(lineStart, start - found[1].length - 30), start - found[1].length);
+    if (NOT_A_PAYMENT_CARD.test(named + found[1])) continue;
+    out.push({
+      entityType: EntityType.CREDIT_CARD, start, end, text: m[0],
+      source: DetectionSource.RULES, country: null, confidence: "high",
+    });
+  }
+  return out;
 }
 
 export function detectStructuralDob(text: string): Detection[] {

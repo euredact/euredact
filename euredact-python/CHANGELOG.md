@@ -52,6 +52,36 @@ narrative lives. Sections here use that vocabulary
   four-digit runs, not with a pattern over the whole text, which had cost 15%
   of the scan of a prose document; the cost is now within noise.
 
+- **Card numbers in shapes the pattern did not know** *(rules-engine#213)*.
+  The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
+  these were left in clear:
+  - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
+    which are now in the pattern;
+  - an Amex printed 4-4-4-3 (`3707-2435-1841-108`), also in the pattern;
+  - a 12–19-digit number behind a card label, in a shape no issuer pattern
+    covers (`Kartennummer: 3714496359590`, `full PAN as held on file
+    3714496357362`).
+
+  The last is a structural detector next to the #212 partial values. The same
+  card label must be on the same line, at most 45 characters before the
+  number. Between them, no run of six digits, no account, IBAN, order or
+  invoice word, and no sentence break. The number must pass Luhn. Not a
+  payment card: `Carte Vitale`, `e-card`, `Versichertenkarte`, `carte grise`,
+  a loyalty, member or SIM card. `CB`, `PAN`, `VIN` and `FIN` count as
+  labels only in capitals, and `CB` only as a word of its own, not inside a
+  MAC address. A label still does not rescue a failed check digit
+  (`_RESCUE_TARGETS`). The card label now also accepts a run-on
+  (`Kartennummer`, `kaartnummer`, `Kortnummer`), which lets #212 find
+  `Kartennummer endet auf 1234` too.
+
+  On the post-processing export, the gold's card numbers of 12 or more digits
+  that the engine misses go from 25 of 63 to 4. Three of the four fail Luhn,
+  and the fourth has its label further back. On the v22 splits, all 322
+  numbers found behind a label are gold CREDIT_CARD. On the evaluation
+  corpus, the label detector finds only cards the pattern already found. The
+  new issuer shapes match inside IBANs there and in v22, where the IBAN, the
+  longer validated span, wins.
+
 ## 1.1.0 (2026-11-21)
 
 ### Added

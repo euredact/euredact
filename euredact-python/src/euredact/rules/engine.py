@@ -13,6 +13,7 @@ from euredact.rules.countries._base import PatternDef
 from euredact.rules.matchers import MultiPatternMatcher, RawMatch
 from euredact.rules.registry import CountryRegistry
 from euredact.rules.structural import (
+    detect_labelled_card_numbers,
     detect_partial_values,
     detect_structural_dob,
     detect_underscored_cpr,
@@ -879,7 +880,7 @@ class RuleEngine:
         # Structural detectors (JSON field names, CSV headers). These arrive as
         # finished Detections, carry no RawMatch, and are not suppressed.
         for d in [*detect_structural_dob(text), *detect_underscored_cpr(text),
-                  *detect_partial_values(text)]:
+                  *detect_partial_values(text), *detect_labelled_card_numbers(text)]:
             candidates.append(
                 (1, 0, 1, 0.0, 1, d.start, d.end, None, d, "high",
                  tie_key(None, d))
