@@ -7,6 +7,9 @@ from euredact.types import EntityType
 #: What names a Unique Taxpayer Reference (rules-engine#137).
 _UTR_LABELS = ["UTR:", "UTR ", "UTR-", "(UTR", "_utr", "utr_", "UTR number", "Unique Taxpayer Reference", "Unique Tax Reference", "taxpayer reference"]
 
+#: What names a vehicle registration mark (rules-engine#214).
+_PLATE_LABELS = ["registration", "reg.", "reg:", "reg no", "number plate", "licence plate", "license plate", "VRM", "VRN"]
+
 
 class UKConfig(CountryConfig):
     def __post_init__(self) -> None:
@@ -85,6 +88,19 @@ class UKConfig(CountryConfig):
             PatternDef(entity_type=EntityType.PHONE,
                        pattern=r"\+44\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}",
                        validator=None, description="UK international phone — +44"),
+            # Licence plate, current format AA99 AAA (rules-engine#214). There was
+            # no UK plate pattern at all, so "Registration mark: GU92 KPD" stayed
+            # in clear. The spaced form needs no label: two letters, two digits,
+            # three letters, never I or Q, is not a word or a postcode. The
+            # compact AA99AAA needs one.
+            PatternDef(entity_type=EntityType.LICENSE_PLATE,
+                       pattern=r"\b[A-HJ-PR-Y]{2}[0-9]{2} [A-HJ-PR-Z]{3}\b",
+                       validator=None, description="UK licence plate — AA99 AAA"),
+            PatternDef(entity_type=EntityType.LICENSE_PLATE,
+                       pattern=r"\b[A-HJ-PR-Y]{2}[0-9]{2}[A-HJ-PR-Z]{3}\b",
+                       validator=None,
+                       description="UK licence plate — AA99AAA, behind its label",
+                       context_keywords=_PLATE_LABELS, requires_context=True),
             # Postcode (A9 9AA, A99 9AA, A9A 9AA, AA9 9AA, AA99 9AA, AA9A 9AA)
             PatternDef(entity_type=EntityType.POSTAL_CODE,
                        pattern=r"\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b",
