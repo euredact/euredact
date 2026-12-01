@@ -955,6 +955,34 @@ def _partial_without_label(rng):
     return f"The order ending {v} ships today. Contact: {e}", [pii(e, "EMAIL", "GB")], [v]
 
 
+def _luhn_complete(body: str) -> str:
+    """*body* with the digit that makes it pass Luhn appended."""
+    for d in "0123456789":
+        if VALIDATORS["luhn"](body + d):
+            return body + d
+    raise AssertionError(body)
+
+
+def _card_shape(template: str, kind: str, country: str):
+    """A card number in a shape the pattern did not know (#213).
+
+    *kind*: "discover" (6011 + 12, grouped 4-4-4-4), "amex4443" (an Amex
+    printed 4-4-4-3), "13" (13 digits, behind a card label in *template*).
+    """
+    def build(rng):
+        if kind == "discover":
+            n = _luhn_complete("6011" + _digits(rng, 11))
+            v = " ".join(n[i:i + 4] for i in range(0, 16, 4))
+        elif kind == "amex4443":
+            n = _luhn_complete("37" + _digits(rng, 12))
+            v = "-".join((n[:4], n[4:8], n[8:12], n[12:]))
+        else:
+            v = _luhn_complete("4539" + _digits(rng, 8))
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "CREDIT_CARD", country), pii(e, "EMAIL", country)], []
+    return build
+
+
 TEMPLATES: list[tuple[str, object]] = [
     # #82: AVS/AHV with a bad check digit, named as such.
     ("rules-engine#82: label touching", _avs("Numéro AVS {v}.", valid=False)),
@@ -1134,6 +1162,11 @@ TEMPLATES: list[tuple[str, object]] = [
     ("rules-engine#212: Karte endend auf", _partial_value("Kreditkarte (Visa, endend auf {v}), Kontakt: {e}", "card", "DE")),
     ("rules-engine#212: masked card ending", _partial_value("Visa Debit ending {v}. Contact: {e}", "masked", "GB")),
     ("rules-engine#212: connector without label stays unmasked", _partial_without_label),
+    # #213: card numbers in shapes the pattern did not know. Appended last, as above.
+    ("rules-engine#213: Discover", _card_shape("Carte de crédit (numéro {v}), contact : {e}", "discover", "FR")),
+    ("rules-engine#213: Amex 4-4-4-3", _card_shape("Card on file: {v}. Contact: {e}", "amex4443", "GB")),
+    ("rules-engine#213: 13 digits behind Kartennummer", _card_shape("Kartennummer: {v}\nKontakt: {e}", "13", "DE")),
+    ("rules-engine#213: 13 digits behind PAN", _card_shape("PAN as passed to us by the PSP: {v}. Contact: {e}", "13", "GB")),
 ]
 
 

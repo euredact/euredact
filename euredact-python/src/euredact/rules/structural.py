@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from euredact.rules.validators import VALIDATORS
 from euredact.types import Detection, DetectionSource, EntityType
 
 # Date patterns (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, YYYY-MM-DD)
@@ -224,10 +225,12 @@ _PARTIAL_AFTER_MASK = re.compile(r"(" + _PARTIAL_MASK + r")([0-9]{4})(?![0-9])")
 #: A VIN label (group 1) or a card label (group 2) before the connector or
 #: the mask.
 _PARTIAL_LABEL = re.compile(
-    r"(?<![A-Za-zÀ-ÿ])(?:(vin|fin|ch[aâ]ss?is[a-zà-ÿ]*|fahrgestell[a-z.\-]*"
+    r"(?<![0-9A-Za-zÀ-ÿ])(?:(vin|fin|ch[aâ]ss?is[a-zà-ÿ]*|fahrgestell[a-z.\-]*"
     r"|fahrzeug-?identifizierungsnummer|telaio|bastidor)"
-    r"|([a-zà-ÿ]*(?:card|carte|karte|kaart|carta|tarjeta|cartão|karta|kort)(?:s|n)?"
-    r"|visa|mastercard|maestro|amex|american[^\S\n]+express|cb|pinpas|bankpas))(?![A-Za-zÀ-ÿ])",
+    r"|([a-zà-ÿ]*(?:card|carte|karte|kaart|carta|tarjeta|cartão|karta|kort)"
+    r"(?:s|n)?(?:nummer|number|nr|no)?"
+    r"|visa|mastercard|maestro|amex|american[^\S\n]+express|discover|cb|pinpas|bankpas"
+    r"|pan))(?![A-Za-zÀ-ÿ])",
     re.IGNORECASE,
 )
 #: A gap word that turns "card ... ending 2025" into a date.
@@ -253,13 +256,12 @@ _VIN_PARTIAL = re.compile(r"[A-HJ-NPR-Z0-9]{0,4}[0-9]{4}")
 _MASKED_HEAD = re.compile(r"(?:[A-Z]{2}[0-9]{2}|[*•xX])[ \-]{0,2}\Z")
 
 
-def _partial_type(text: str, at: int, value: str) -> EntityType | None:
-    """The type a partial value takes from the label before *at*, if any.
+def _label_before(text: str, at: int) -> tuple[EntityType, str] | None:
+    """The VIN or card label nearest before *at*, and the gap after it.
 
-    The label is on the same line and at most 30 (VIN) or 45 (card)
-    characters before the connector, with no date word between them.
-    "VIN" and "FIN" count only in capitals: "vin" is French for wine and "fin"
-    is "end" in three languages.
+    The label is on the same line, at most 60 characters back, with no date
+    word in the gap. "VIN", "FIN" and "PAN" count only in capitals: "vin" is
+    French for wine, "fin" is "end" in three languages, "pan" is a pan.
     """
     window = text[max(text.rfind("\n", 0, at) + 1, at - 60):at]
     m = None
@@ -270,10 +272,26 @@ def _partial_type(text: str, at: int, value: str) -> EntityType | None:
     gap = window[m.end():]
     if _PARTIAL_GAP_STOP.search(gap):
         return None
-    if m.group(1):
-        label = m.group(1)
-        if label.lower() in ("vin", "fin") and label not in ("VIN", "FIN"):
-            return None
+    label = m.group(1) or m.group(2)
+    if label.lower() in ("vin", "fin", "pan", "cb") and not label.isupper():
+        return None
+    # "CB" (Carte Bleue) is a word of its own, not two letters of a MAC address.
+    if label == "CB" and not (gap[:1] == " "
+                              and window[m.start() - 1:m.start()] in " \t(:"):
+        return None
+    return (EntityType.VIN if m.group(1) else EntityType.CREDIT_CARD), gap
+
+
+def _partial_type(text: str, at: int, value: str) -> EntityType | None:
+    """The type a partial value takes from the label before *at*, if any.
+
+    At most 30 (VIN) or 45 (card) characters between label and connector.
+    """
+    found = _label_before(text, at)
+    if found is None:
+        return None
+    entity_type, gap = found
+    if entity_type is EntityType.VIN:
         if len(gap) > 30 or not _VIN_PARTIAL.fullmatch(value):
             return None
         return EntityType.VIN
@@ -365,6 +383,81 @@ def detect_partial_values(text: str) -> list[Detection]:
             if _mask_starts_here(text, m.start()):
                 add(m.start(), m.end(), EntityType.CREDIT_CARD)
     return sorted(found.values(), key=lambda d: d.start)
+
+
+# ── Card numbers behind their label ────────────────────────────────────
+
+#: A run of 12-19 digits, compact or in groups of 3-6 (rules-engine#213).
+#: Spelled out for the same reason as _FOUR_DIGITS.
+_CARD_DIGITS = re.compile(
+    r"[0-9][0-9][0-9](?:[0-9]|[ \-.](?=[0-9]))(?:[0-9]|[ \-.](?=[0-9])){8,21}")
+_CARD_GROUP_SEP = re.compile(r"[ \-.]")
+#: A gap that says the number belongs to something else: an account, or
+#: another number in between.
+_CARD_GAP_STOP = re.compile(
+    r"[0-9]{6}|(?<![A-Za-zÀ-ÿ])(?:iban|account|konto|compte|rekening|conto|cuenta|bic"
+    r"|order|invoice|ref|bestell|rechnung|facture|commande|factuur|ordine|fattura"
+    r"|pedido|factura)",
+    re.IGNORECASE,
+)
+#: A sentence ends between label and number: "Ma carte corporate. Le 4539…".
+#: "Nr. 4539…" and "card no. 5425…" go on.
+_SENTENCE_BREAK = re.compile(r"\.\s+[A-ZÀ-Ý]")
+#: Cards that are not payment cards, named in the label or just around it:
+#: "Carte Vitale", "e-card" and "Versichertenkarte" carry a health number,
+#: "carte grise" a vehicle's papers, "karta lojalnościowa" a loyalty number,
+#: a SIM card its ICCID.
+_NOT_A_PAYMENT_CARD = re.compile(
+    r"vitale|grise|identit|loyal|lojal|fid[ée]lit|member|mitglied|kunden|klant"
+    r"|gesundheit|versicher|sant[ée]|health|insurance|e-card|bonus|treue|bibliot"
+    r"|library|(?<![A-Za-z])sim(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+
+def detect_labelled_card_numbers(text: str) -> list[Detection]:
+    """A full card number behind a card label, in a shape the pattern lacks.
+
+    "Kartennummer: 3714496359590" (13 digits). The label is on the same line,
+    at most 45 characters before the number, with no other number or account
+    word in between. The number must pass Luhn: a label does not rescue a
+    failed check digit, for the reason given at _RESCUE_TARGETS in engine.py.
+    """
+    out = []
+    for m in _CARD_DIGITS.finditer(text):
+        start, end = m.start(), m.end()
+        before = text[start - 1] if start else " "
+        after = text[end] if end < len(text) else " "
+        if before.isascii() and before.isalnum() or before in "-./" or after.isalnum():
+            continue
+        groups = _CARD_GROUP_SEP.split(m.group())
+        digits = "".join(groups)
+        if not 12 <= len(digits) <= 19:
+            continue
+        if len(groups) > 1 and (len(set(_CARD_GROUP_SEP.findall(m.group()))) > 1
+                                or not all(3 <= len(g) <= 6 for g in groups)):
+            continue
+        if not VALIDATORS["luhn"](digits):
+            continue
+        if _MASKED_HEAD.search(text[max(0, start - 6):start]):
+            continue
+        if len(set(digits)) == 1:  # "0000 0000 0000 0000", a placeholder
+            continue
+        found = _label_before(text, start)
+        if (found is None or found[0] is not EntityType.CREDIT_CARD
+                or len(found[1]) > 45 or _CARD_GAP_STOP.search(found[1])
+                or _SENTENCE_BREAK.search(found[1])):
+            continue
+        # The label's own word and the one before it.
+        line_start = text.rfind("\n", 0, start) + 1
+        named = text[max(line_start, start - len(found[1]) - 30):start - len(found[1])]
+        if _NOT_A_PAYMENT_CARD.search(named + found[1]):
+            continue
+        out.append(Detection(
+            entity_type=EntityType.CREDIT_CARD, start=start, end=end, text=m.group(),
+            source=DetectionSource.RULES, country=None, confidence="high",
+        ))
+    return out
 
 
 def detect_structural_dob(text: str) -> list[Detection]:
