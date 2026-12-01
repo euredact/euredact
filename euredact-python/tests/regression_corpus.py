@@ -929,6 +929,32 @@ def _vat_printed_grouping(country: str, label: str):
     return build
 
 
+def _partial_value(template: str, kind: str, country: str):
+    """The visible end of a VIN or a card number behind its label (#212).
+
+    *kind* is "vin4" ("4471"), "vin6" ("4K2287"), "card" ("4417") or
+    "masked" ("xxxx-xxxx-xxxx-6620").
+    """
+    def build(rng):
+        if kind == "vin4":
+            v, t = _digits(rng, 4), "VIN"
+        elif kind == "vin6":
+            v, t = f"{rng.randrange(1, 10)}{rng.choice('ABCDEFGHJKLMNPRSTUVWXYZ')}{_digits(rng, 4)}", "VIN"
+        elif kind == "card":
+            v, t = _digits(rng, 4), "CREDIT_CARD"
+        else:
+            v, t = f"xxxx-xxxx-xxxx-{_digits(rng, 4)}", "CREDIT_CARD"
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, t, country), pii(e, "EMAIL", country)], []
+    return build
+
+
+def _partial_without_label(rng):
+    """A connector with no VIN or card label before it is not evidence (#212)."""
+    v, e = _digits(rng, 4), email(rng)
+    return f"The order ending {v} ships today. Contact: {e}", [pii(e, "EMAIL", "GB")], [v]
+
+
 TEMPLATES: list[tuple[str, object]] = [
     # #82: AVS/AHV with a bad check digit, named as such.
     ("rules-engine#82: label touching", _avs("Numéro AVS {v}.", valid=False)),
@@ -1100,6 +1126,14 @@ TEMPLATES: list[tuple[str, object]] = [
     ("rules-engine#193: FR VAT grouped after N° TVA", _vat_printed_grouping("FR", "N° TVA : ")),
     ("rules-engine#193: FR VAT grouped after TVA intracommunautaire", _vat_printed_grouping("FR", "TVA intracommunautaire : ")),
     ("rules-engine#193: LU VAT grouped", _vat_printed_grouping("LU", "TVA : ")),
+    # #212: partial VINs and card endings behind their label. Appended last, as above.
+    ("rules-engine#212: VIN ending", _partial_value("Registration mark: GU92 KPD — VIN ending {v} — contact {e}.", "vin4", "GB")),
+    ("rules-engine#212: VIN (last six)", _partial_value("VIN (last six): {v}\nContact: {e}", "vin6", "GB")),
+    ("rules-engine#212: card ending", _partial_value("Initial rental (card ending {v}): £779.00. Contact: {e}", "card", "GB")),
+    ("rules-engine#212: carte se terminant par", _partial_value("Carte enregistrée : Visa se terminant par {v}, contact : {e}", "card", "FR")),
+    ("rules-engine#212: Karte endend auf", _partial_value("Kreditkarte (Visa, endend auf {v}), Kontakt: {e}", "card", "DE")),
+    ("rules-engine#212: masked card ending", _partial_value("Visa Debit ending {v}. Contact: {e}", "masked", "GB")),
+    ("rules-engine#212: connector without label stays unmasked", _partial_without_label),
 ]
 
 

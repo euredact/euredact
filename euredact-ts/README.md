@@ -55,7 +55,8 @@ console.log(result.detections);
   that carry one, so an ambiguous value resolves without the caller naming a
   country — and `countries` never gates what is looked for
 - **Context-aware:** keyword proximity checks and structural detection (JSON field
-  names, CSV headers) for ambiguous patterns
+  names, CSV headers) for ambiguous patterns, and the label before a partial
+  value (`VIN ending 4471`, `card ending 4417`)
 - **Zero runtime dependencies**
 - **ESM and CommonJS** dual-published
 
