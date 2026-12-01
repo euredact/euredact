@@ -81,6 +81,23 @@ narrative lives. Sections here use that vocabulary
   new issuer shapes match inside IBANs there and in v22, where the IBAN, the
   longer validated span, wins.
 
+- **UK and Irish licence plates** *(rules-engine#214)*. Neither country had a
+  plate pattern, so `Registration mark: GU92 KPD` and `Registration:
+  211-D-34872` stayed in clear in every mode.
+  - **UK:** the current format `AA99 AAA` needs no label. Two letters
+    without I or Q, two digits and three letters is not a word or a
+    postcode. The compact `AA99AAA` needs one (`registration`, `reg.`,
+    `VRM`, …).
+  - **Ireland:** year, county code from the official list, sequence. Not
+    inside a dashed run, which keeps MAC addresses out
+    (`64-74-64-CE-11-E0`).
+
+  On the v22 splits, 307 of the gold's 316 UK and Irish plates are now
+  masked (none before). Of the 395 detections in these shapes, 369 are gold
+  plates. Most of the rest are format examples in documentation
+  (`e.g. AB12 CDE`). The evaluation corpus has no UK or Irish plates; one
+  detection there, a real plate.
+
 ## 1.1.0 (2026-11-21)
 
 ### Added

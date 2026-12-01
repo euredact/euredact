@@ -8880,7 +8880,7 @@
       "countries": [
         "GB"
       ],
-      "expectRedactedText": "Registration mark: GU92 KPD — VIN ending [VIN] — allocated to the hirer.",
+      "expectRedactedText": "Registration mark: [LICENSE_PLATE] — VIN ending [VIN] — allocated to the hirer.",
       "notes": "rules-engine#212: the last four of a VIN behind its label; left in clear before."
     },
     {
@@ -9069,6 +9069,60 @@
         "CREDIT_CARD"
       ],
       "notes": "rules-engine#213: guard, 'CB' inside a MAC address is not Carte Bleue."
+    },
+    {
+      "id": "uk-plate-behind-registration-mark",
+      "text": "Registration mark: GU92 KPD — allocated to the hirer.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Registration mark: [LICENSE_PLATE] — allocated to the hirer.",
+      "notes": "rules-engine#214: there was no UK plate pattern."
+    },
+    {
+      "id": "uk-plate-compact-behind-label",
+      "text": "VRM: GU92KPD, recorded at collection.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "VRM: [LICENSE_PLATE], recorded at collection.",
+      "notes": "rules-engine#214: the compact form behind its label."
+    },
+    {
+      "id": "ie-plate-behind-registration",
+      "text": "Vehicle: Toyota Corolla, Registration: 211-D-34872",
+      "countries": [
+        "IE"
+      ],
+      "expectRedactedText": "Vehicle: Toyota Corolla, Registration: [LICENSE_PLATE]",
+      "notes": "rules-engine#214: there was no Irish plate pattern."
+    },
+    {
+      "id": "ie-plate-blind",
+      "text": "Collision with vehicle (reg: 192-D-18043) at the junction.",
+      "countries": null,
+      "expectRedactedText": "Collision with vehicle (reg: [LICENSE_PLATE]) at the junction.",
+      "notes": "rules-engine#214: no country."
+    },
+    {
+      "id": "uk-plate-compact-without-label-stays-unmasked",
+      "text": "Error code AB12CDE in the log.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#214: guard, the compact form needs a label."
+    },
+    {
+      "id": "ie-plate-not-inside-a-mac-address",
+      "text": "arp: 85.149.224.174 is at 64-74-64-CE-11-E0 on eth0",
+      "countries": null,
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#214: guard, a MAC address's groups are not a plate."
     }
   ]
 }
