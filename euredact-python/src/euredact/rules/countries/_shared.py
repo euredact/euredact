@@ -360,18 +360,26 @@ class SharedConfig(CountryConfig):
                 validator="bic",
                 description="BIC/SWIFT code (space-separated groups)",
             ),
-            # --- Credit Card (Visa, Mastercard, Amex) ---
+            # --- Credit Card (Visa, Mastercard, Amex, Discover) ---
+            # Discover, Mastercard's 2-series and an Amex printed 4-4-4-3 were
+            # left in clear (rules-engine#213): "6011 4511 5447 9629",
+            # "3707-2435-1841-108".
             PatternDef(
                 entity_type=EntityType.CREDIT_CARD,
                 pattern=(
                     r"\b(?:"
                     r"4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # Visa
                     r"|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # MC
+                    r"|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)"
+                    r"[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # MC 2-series
+                    r"|6(?:011|4[4-9][0-9]|5[0-9]{2})"
+                    r"[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # Discover
                     r"|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}"  # Amex
+                    r"|3[47][0-9]{2}[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{3}"  # Amex 4-4-4-3
                     r")\b"
                 ),
                 validator="luhn",
-                description="Credit card number (Visa, Mastercard, Amex) with Luhn",
+                description="Credit card number (Visa, Mastercard, Amex, Discover) with Luhn",
             ),
             # --- VIN ---
             PatternDef(
