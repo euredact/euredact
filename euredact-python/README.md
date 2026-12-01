@@ -55,7 +55,8 @@ print(result.detections)
 - **Two-pass detection:** liberal regex matching followed by suppression filters
   that eliminate false positives
 - **Context-aware:** keyword proximity checks and structural detection (JSON field
-  names, CSV headers) for ambiguous patterns like dates of birth
+  names, CSV headers) for ambiguous patterns like dates of birth, and the label
+  before a partial value (`VIN ending 4471`, `card ending 4417`)
 - **Country self-detection:** infers a document's countries from the entities
   that carry one, so an ambiguous value resolves without the caller naming a
   country — and `countries=` never gates what is looked for
