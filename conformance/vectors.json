@@ -8873,6 +8873,133 @@
       ],
       "expectRedactedText": "N° TVA : [VAT]",
       "notes": "rules-engine#193: the compact form is unchanged."
+    },
+    {
+      "id": "partial-vin-ending",
+      "text": "Registration mark: GU92 KPD — VIN ending 4471 — allocated to the hirer.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Registration mark: GU92 KPD — VIN ending [VIN] — allocated to the hirer.",
+      "notes": "rules-engine#212: the last four of a VIN behind its label; left in clear before."
+    },
+    {
+      "id": "partial-vin-last-six",
+      "text": "VIN (last six): 4K2287\nOdometer at collection: 18,440",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "VIN (last six): [VIN]\nOdometer at collection: 18,440",
+      "notes": "rules-engine#212: '(last six)' and a letter in the visible part."
+    },
+    {
+      "id": "partial-vin-blind-german",
+      "text": "Fahrgestellnummer (FIN) endend auf 123456.",
+      "countries": null,
+      "expectRedactedText": "Fahrgestellnummer (FIN) endend auf [VIN].",
+      "notes": "rules-engine#212: German connector, no country."
+    },
+    {
+      "id": "partial-card-ending",
+      "text": "Initial rental (paid 12 February 2026, card ending 4417): £779.00",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Initial rental (paid 12 February 2026, card ending [CREDIT_CARD]): £779.00",
+      "notes": "rules-engine#212: a card ending behind 'card'."
+    },
+    {
+      "id": "partial-card-ending-french",
+      "text": "Carte enregistrée : Mastercard se terminant par 9082, exp. 08/27",
+      "countries": [
+        "FR"
+      ],
+      "expectRedactedText": "Carte enregistrée : Mastercard se terminant par [CREDIT_CARD], exp. 08/27",
+      "notes": "rules-engine#212: French connector after the card brand."
+    },
+    {
+      "id": "partial-card-ending-masked",
+      "text": "Visa Debit ending xxxx-xxxx-xxxx-6620. The deposit is held on it.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Visa Debit ending [CREDIT_CARD]. The deposit is held on it.",
+      "notes": "rules-engine#212: the span covers the masking printed with the digits."
+    },
+    {
+      "id": "partial-card-mask-after-brand",
+      "text": "Cartes Visa Debit **** 4419 et Mastercard Gold **** 7782 : blocage.",
+      "countries": [
+        "CH"
+      ],
+      "expectRedactedText": "Cartes Visa Debit [CREDIT_CARD] et Mastercard Gold [CREDIT_CARD] : blocage.",
+      "notes": "rules-engine#212: a short mask is a card only behind a card label."
+    },
+    {
+      "id": "masked-card-number-without-label",
+      "text": "Ms Nowak: **** **** **** 0947 (Visa, expiry 11/27)",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Ms Nowak: [CREDIT_CARD] (Visa, expiry 11/27)",
+      "notes": "rules-engine#212: three masked groups and four digits are a card number on their own."
+    },
+    {
+      "id": "masked-card-number-issuer-digits",
+      "text": "Debitkarte Maestro Nr. 6759 ****** 4412 (BEKB)",
+      "countries": [
+        "CH"
+      ],
+      "expectRedactedText": "Debitkarte Maestro Nr. [CREDIT_CARD] (BEKB)",
+      "notes": "rules-engine#212: the issuer digits are masked with the rest."
+    },
+    {
+      "id": "partial-value-without-label-stays-unmasked",
+      "text": "Room 4417 on floor 3; the order ending 4417 ships today.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, a connector without a VIN or card label is not evidence."
+    },
+    {
+      "id": "partial-card-year-ending-stays-unmasked",
+      "text": "The card statement for the year ending 2025 shows two charges.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, a date word between label and connector."
+    },
+    {
+      "id": "partial-vin-lower-case-wine-stays-unmasked",
+      "text": "Un vin se terminant par 2015 et la fin 2024.",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, 'vin' and 'fin' are labels only in capitals."
+    },
+    {
+      "id": "masked-iban-not-a-card",
+      "text": "IBAN: NL91 XXXX XXXX XXXX 4300 (masked).",
+      "countries": [
+        "NL"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, the tail of a masked IBAN is not a card number."
     }
   ]
 }

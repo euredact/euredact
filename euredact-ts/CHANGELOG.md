@@ -11,6 +11,46 @@ narrative lives. Sections here use that vocabulary
 (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`) for
 0.6.0 onward; earlier releases keep the headings they were written with.
 
+## Unreleased
+
+### Fixed
+
+- **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
+  The end of a VIN or card number that a document prints instead of the whole
+  value stayed in clear: `VIN ending 4471`, `VIN (last six): 4K2287`,
+  `card ending 4417`, `Visa Debit ending xxxx-xxxx-xxxx-6620`,
+  `Mastercard se terminant par 9082`, `Visa **** 4419`,
+  `**** **** **** 0947`. The cloud tier's model finds these, but VIN is a
+  rules-only type at the gateway, so its catch was dropped. They are now
+  masked as `VIN` or `CREDIT_CARD`, the span covering any masking printed
+  with the digits. The label is the evidence, as for the label-gated IMEI and
+  VIN of #110: a VIN or card label (`VIN`, `FIN`, `chassis`,
+  `Fahrgestellnummer`, `card`, `carte`, `Karte`, `kaart`, `Visa`,
+  `Mastercard`, …) at most 30 (VIN) or 45 (card) characters before a
+  connector (`ending`, `(last six)`, `se terminant par`, `endend auf`,
+  `eindigend op`, `che termina con`, `terminada en`, `der ender på`, …), on
+  the same line, then 4–8 characters ending in four digits (exactly four
+  digits for a card). A masked number with three masked groups, or with its
+  issuer digits visible (`6759 ****** 4412`), needs no label. Not masked: a
+  connector without a label (`order ending 4417`), a date word between label
+  and connector (`card statement for the year ending 2025`), `vin` and `fin`
+  in lower case (French "wine", "end"), and the tail of a masked IBAN
+  (`NL91 XXXX XXXX XXXX 4300`).
+
+  On the training pipeline's post-processing export (3,201 documents)
+  the gold's partial card and VIN values masked go from 7 of 104 to 88: all
+  10 partial VINs of the issue. Of the other 16, 7 are PINs, which this does
+  not cover, 7 are the same digits found elsewhere in the text by the count,
+  and 2 have no card label before them. The 9 new spans outside the gold are
+  all card endings the gold missed. On the v22 source splits (23,267
+  documents) 587 of 602 detections agree with the gold's type. Of the other
+  15, 4 are fuel, transit and other cards the gold types as a reference or an
+  account (masked, under a different type), 10 are format examples and test
+  cards in documentation (`XXXX XXXX XXXX 1234`, `4111 •••• •••• 1111`), and
+  1 is a masked card the gold missed. No document of the evaluation corpus
+  (153,158) has such a value, so its figures do not move. The search adds
+  0.03 ms to a 3,400-character identifier-dense document, 0.5% of its scan.
+
 ## 1.1.0 (2026-11-21)
 
 ### Added
