@@ -246,7 +246,8 @@ const SHARED: CountryConfig = {
     // as one 11-character code and claim the following word. Only a literal
     // space is allowed, so a match cannot span a line break.
     p(EntityType.BIC, String.raw`\b[A-Z]{4} [A-Z]{2} [A-Z0-9]{2}(?: [A-Z0-9]{3})?\b`, "bic", "BIC/SWIFT code (space-separated groups)"),
-    p(EntityType.CREDIT_CARD, String.raw`\b(?:4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5})\b`, "luhn"),
+    // Discover, Mastercard's 2-series and an Amex printed 4-4-4-3 (rules-engine#213).
+    p(EntityType.CREDIT_CARD, String.raw`\b(?:4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|6(?:011|4[4-9][0-9]|5[0-9]{2})[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}|3[47][0-9]{2}[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{3})\b`, "luhn"),
     p(EntityType.VIN, String.raw`\b[A-HJ-NPR-Z0-9]{17}\b`, "vin"),
     // Behind its label: any case, or in its three sections 3-6-8 (rules-engine#110).
     p(EntityType.VIN, String.raw`\b[A-HJ-NPR-Za-hj-npr-z0-9]{13}\d{4}\b`, "vin", "VIN — any case, behind its label", ["VIN", "FIN:", "FIN-Nr", "FIN-Nummer", "Fahrgestellnummer", "Fahrzeug-Identifizierungsnummer", "Fahrzeugidentifizierungsnummer", "châssis", "chassis", "chassisnummer", "chasisnummer", "numéro de série", "vehicle identification", "numero di telaio", "telaio", "bastidor", "número de bastidor", "VIN-code", "VIN-kod"], true),
@@ -682,6 +683,9 @@ const PL: CountryConfig = {
   ],
 };
 
+/** What names a UK vehicle registration mark (rules-engine#214). */
+const UK_PLATE_LABELS = ["registration", "reg.", "reg:", "reg no", "number plate", "licence plate", "license plate", "VRM", "VRN"];
+
 const IE: CountryConfig = {
   code: "IE",
   name: "Ireland",
@@ -691,6 +695,8 @@ const IE: CountryConfig = {
     p(EntityType.IBAN, String.raw`\bIE\d{2}\s?[A-Z]{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{2}\b`, "iban"),
     p(EntityType.IBAN, String.raw`\bIE\d{2}[A-Z]{4}\d{14}\b`, "iban"),
     p(EntityType.VAT, String.raw`\bIE[\s.]?\d{7}[A-Z]\b`),
+    // Licence plate: year, county code, sequence: 211-D-34872 (rules-engine#214).
+    p(EntityType.LICENSE_PLATE, String.raw`(?<![\-:])\b[0-9]{2}[12]?-(?:CE|CN|CW|DL|KE|KK|KY|LD|LH|LK|LM|LS|MH|MN|MO|OY|RN|SO|TN|TS|WD|WH|WX|WW|C|D|G|L|T|W)-[0-9]{1,6}\b(?![\-:])`, null, "Irish licence plate — 211-D-34872"),
     p(EntityType.PHONE, String.raw`\b0[89]\d[\s\-]?\d{3}[\s\-]?\d{4}\b`),
     p(EntityType.PHONE, String.raw`\b0[89]\d{8}\b`),
     p(EntityType.PHONE, String.raw`\b0[1-9]\d{0,2}[\s\-]?\d{5,8}\b`),
@@ -723,6 +729,9 @@ const UK: CountryConfig = {
     p(EntityType.PHONE, String.raw`\b0[12]\d{2}[\s\-]?\d{4}[\s\-]?\d{4}\b`),
     p(EntityType.PHONE, String.raw`\b0[12]\d{9,10}\b`),
     p(EntityType.PHONE, String.raw`\+44\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}`),
+    // Licence plate AA99 AAA; the compact form behind its label (rules-engine#214).
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-HJ-PR-Y]{2}[0-9]{2} [A-HJ-PR-Z]{3}\b`, null, "UK licence plate — AA99 AAA"),
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-HJ-PR-Y]{2}[0-9]{2}[A-HJ-PR-Z]{3}\b`, null, "UK licence plate — AA99AAA, behind its label", UK_PLATE_LABELS, true),
     p(EntityType.POSTAL_CODE, String.raw`\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b`),
   ],
 };

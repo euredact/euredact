@@ -8873,6 +8873,256 @@
       ],
       "expectRedactedText": "N° TVA : [VAT]",
       "notes": "rules-engine#193: the compact form is unchanged."
+    },
+    {
+      "id": "partial-vin-ending",
+      "text": "Registration mark: GU92 KPD — VIN ending 4471 — allocated to the hirer.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Registration mark: [LICENSE_PLATE] — VIN ending [VIN] — allocated to the hirer.",
+      "notes": "rules-engine#212: the last four of a VIN behind its label; left in clear before."
+    },
+    {
+      "id": "partial-vin-last-six",
+      "text": "VIN (last six): 4K2287\nOdometer at collection: 18,440",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "VIN (last six): [VIN]\nOdometer at collection: 18,440",
+      "notes": "rules-engine#212: '(last six)' and a letter in the visible part."
+    },
+    {
+      "id": "partial-vin-blind-german",
+      "text": "Fahrgestellnummer (FIN) endend auf 123456.",
+      "countries": null,
+      "expectRedactedText": "Fahrgestellnummer (FIN) endend auf [VIN].",
+      "notes": "rules-engine#212: German connector, no country."
+    },
+    {
+      "id": "partial-card-ending",
+      "text": "Initial rental (paid 12 February 2026, card ending 4417): £779.00",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Initial rental (paid 12 February 2026, card ending [CREDIT_CARD]): £779.00",
+      "notes": "rules-engine#212: a card ending behind 'card'."
+    },
+    {
+      "id": "partial-card-ending-french",
+      "text": "Carte enregistrée : Mastercard se terminant par 9082, exp. 08/27",
+      "countries": [
+        "FR"
+      ],
+      "expectRedactedText": "Carte enregistrée : Mastercard se terminant par [CREDIT_CARD], exp. 08/27",
+      "notes": "rules-engine#212: French connector after the card brand."
+    },
+    {
+      "id": "partial-card-ending-masked",
+      "text": "Visa Debit ending xxxx-xxxx-xxxx-6620. The deposit is held on it.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Visa Debit ending [CREDIT_CARD]. The deposit is held on it.",
+      "notes": "rules-engine#212: the span covers the masking printed with the digits."
+    },
+    {
+      "id": "partial-card-mask-after-brand",
+      "text": "Cartes Visa Debit **** 4419 et Mastercard Gold **** 7782 : blocage.",
+      "countries": [
+        "CH"
+      ],
+      "expectRedactedText": "Cartes Visa Debit [CREDIT_CARD] et Mastercard Gold [CREDIT_CARD] : blocage.",
+      "notes": "rules-engine#212: a short mask is a card only behind a card label."
+    },
+    {
+      "id": "masked-card-number-without-label",
+      "text": "Ms Nowak: **** **** **** 0947 (Visa, expiry 11/27)",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Ms Nowak: [CREDIT_CARD] (Visa, expiry 11/27)",
+      "notes": "rules-engine#212: three masked groups and four digits are a card number on their own."
+    },
+    {
+      "id": "masked-card-number-issuer-digits",
+      "text": "Debitkarte Maestro Nr. 6759 ****** 4412 (BEKB)",
+      "countries": [
+        "CH"
+      ],
+      "expectRedactedText": "Debitkarte Maestro Nr. [CREDIT_CARD] (BEKB)",
+      "notes": "rules-engine#212: the issuer digits are masked with the rest."
+    },
+    {
+      "id": "partial-value-without-label-stays-unmasked",
+      "text": "Room 4417 on floor 3; the order ending 4417 ships today.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, a connector without a VIN or card label is not evidence."
+    },
+    {
+      "id": "partial-card-year-ending-stays-unmasked",
+      "text": "The card statement for the year ending 2025 shows two charges.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, a date word between label and connector."
+    },
+    {
+      "id": "partial-vin-lower-case-wine-stays-unmasked",
+      "text": "Un vin se terminant par 2015 et la fin 2024.",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, 'vin' and 'fin' are labels only in capitals."
+    },
+    {
+      "id": "masked-iban-not-a-card",
+      "text": "IBAN: NL91 XXXX XXXX XXXX 4300 (masked).",
+      "countries": [
+        "NL"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, the tail of a masked IBAN is not a card number."
+    },
+    {
+      "id": "card-discover-unlabelled",
+      "text": "Paiement refusé sur la carte de crédit (numéro 6011451154479629) hier.",
+      "countries": [
+        "BE"
+      ],
+      "expectRedactedText": "Paiement refusé sur la carte de crédit (numéro [CREDIT_CARD]) hier.",
+      "notes": "rules-engine#213: Discover was not a known issuer."
+    },
+    {
+      "id": "card-amex-grouped-4-4-4-3",
+      "text": "Carte bancaire enregistrée (garantie) : 3707-2435-1841-108, exp. 09/27",
+      "countries": [
+        "FR"
+      ],
+      "expectRedactedText": "Carte bancaire enregistrée (garantie) : [CREDIT_CARD], exp. 09/27",
+      "notes": "rules-engine#213: an Amex printed 4-4-4-3, not 4-6-5."
+    },
+    {
+      "id": "card-13-digits-behind-label",
+      "text": "Kartennummer: 3714496359590\nGültig bis 11/27",
+      "countries": [
+        "AT"
+      ],
+      "expectRedactedText": "Kartennummer: [CREDIT_CARD]\nGültig bis 11/27",
+      "notes": "rules-engine#213: 13 Luhn-valid digits behind a card label."
+    },
+    {
+      "id": "card-bad-check-digit-behind-label-stays-unmasked",
+      "text": "Carte bancaire société : Visa 4539 8812 7740 3316, exp. 04/28",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, a label does not rescue a failed Luhn check (engine.py, _RESCUE_TARGETS)."
+    },
+    {
+      "id": "card-health-card-not-a-payment-card",
+      "text": "Carte Vitale n° : 2610733063147 (en cours).",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, a health card's number is not a card number."
+    },
+    {
+      "id": "card-13-digits-without-label-stays-unmasked",
+      "text": "Bestellung 3714496359590 wurde versendet.",
+      "countries": [
+        "DE"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, 13 digits without a card label."
+    },
+    {
+      "id": "card-cb-inside-mac-address-is-no-label",
+      "text": "Device MAC: 3A-CB-AE-84-51-5E, IMEI: 497773678499056.",
+      "countries": null,
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, 'CB' inside a MAC address is not Carte Bleue."
+    },
+    {
+      "id": "uk-plate-behind-registration-mark",
+      "text": "Registration mark: GU92 KPD — allocated to the hirer.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Registration mark: [LICENSE_PLATE] — allocated to the hirer.",
+      "notes": "rules-engine#214: there was no UK plate pattern."
+    },
+    {
+      "id": "uk-plate-compact-behind-label",
+      "text": "VRM: GU92KPD, recorded at collection.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "VRM: [LICENSE_PLATE], recorded at collection.",
+      "notes": "rules-engine#214: the compact form behind its label."
+    },
+    {
+      "id": "ie-plate-behind-registration",
+      "text": "Vehicle: Toyota Corolla, Registration: 211-D-34872",
+      "countries": [
+        "IE"
+      ],
+      "expectRedactedText": "Vehicle: Toyota Corolla, Registration: [LICENSE_PLATE]",
+      "notes": "rules-engine#214: there was no Irish plate pattern."
+    },
+    {
+      "id": "ie-plate-blind",
+      "text": "Collision with vehicle (reg: 192-D-18043) at the junction.",
+      "countries": null,
+      "expectRedactedText": "Collision with vehicle (reg: [LICENSE_PLATE]) at the junction.",
+      "notes": "rules-engine#214: no country."
+    },
+    {
+      "id": "uk-plate-compact-without-label-stays-unmasked",
+      "text": "Error code AB12CDE in the log.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#214: guard, the compact form needs a label."
+    },
+    {
+      "id": "ie-plate-not-inside-a-mac-address",
+      "text": "arp: 85.149.224.174 is at 64-74-64-CE-11-E0 on eth0",
+      "countries": null,
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#214: guard, a MAC address's groups are not a plate."
     }
   ]
 }

@@ -11,6 +11,94 @@ narrative lives. Sections here use that vocabulary
 (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`) for
 0.6.0 onward; earlier releases keep the headings they were written with.
 
+## Unreleased
+
+### Fixed
+
+- **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
+  The end of a VIN or card number that a document prints instead of the whole
+  value stayed in clear: `VIN ending 4471`, `VIN (last six): 4K2287`,
+  `card ending 4417`, `Visa Debit ending xxxx-xxxx-xxxx-6620`,
+  `Mastercard se terminant par 9082`, `Visa **** 4419`,
+  `**** **** **** 0947`. The cloud tier's model finds these, but VIN is a
+  rules-only type at the gateway, so its catch was dropped. They are now
+  masked as `VIN` or `CREDIT_CARD`, the span covering any masking printed
+  with the digits. The label is the evidence, as for the label-gated IMEI and
+  VIN of #110: a VIN or card label (`VIN`, `FIN`, `chassis`,
+  `Fahrgestellnummer`, `card`, `carte`, `Karte`, `kaart`, `Visa`,
+  `Mastercard`, …) at most 30 (VIN) or 45 (card) characters before a
+  connector (`ending`, `(last six)`, `se terminant par`, `endend auf`,
+  `eindigend op`, `che termina con`, `terminada en`, `der ender på`, …), on
+  the same line, then 4–8 characters ending in four digits (exactly four
+  digits for a card). A masked number with three masked groups, or with its
+  issuer digits visible (`6759 ****** 4412`), needs no label. Not masked: a
+  connector without a label (`order ending 4417`), a date word between label
+  and connector (`card statement for the year ending 2025`), `vin` and `fin`
+  in lower case (French "wine", "end"), and the tail of a masked IBAN
+  (`NL91 XXXX XXXX XXXX 4300`).
+
+  On the training pipeline's post-processing export (3,201 documents)
+  the gold's partial card and VIN values masked go from 7 of 104 to 88: all
+  10 partial VINs of the issue. Of the other 16, 7 are PINs, which this does
+  not cover, 7 are the same digits found elsewhere in the text by the count,
+  and 2 have no card label before them. The 9 new spans outside the gold are
+  all card endings the gold missed. On the v22 source splits (23,267
+  documents) 587 of 602 detections agree with the gold's type. Of the other
+  15, 4 are fuel, transit and other cards the gold types as a reference or an
+  account (masked, under a different type), 10 are format examples and test
+  cards in documentation (`XXXX XXXX XXXX 1234`, `4111 •••• •••• 1111`), and
+  1 is a masked card the gold missed. No document of the evaluation corpus
+  (153,158) has such a value, so its figures do not move. Searched from
+  four-digit runs, not with a pattern over the whole text, which had cost 15%
+  of the scan of a prose document; the cost is now within noise.
+
+- **Card numbers in shapes the pattern did not know** *(rules-engine#213)*.
+  The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
+  these were left in clear:
+  - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
+    which are now in the pattern;
+  - an Amex printed 4-4-4-3 (`3707-2435-1841-108`), also in the pattern;
+  - a 12–19-digit number behind a card label, in a shape no issuer pattern
+    covers (`Kartennummer: 3714496359590`, `full PAN as held on file
+    3714496357362`).
+
+  The last is a structural detector next to the #212 partial values. The same
+  card label must be on the same line, at most 45 characters before the
+  number. Between them, no run of six digits, no account, IBAN, order or
+  invoice word, and no sentence break. The number must pass Luhn. Not a
+  payment card: `Carte Vitale`, `e-card`, `Versichertenkarte`, `carte grise`,
+  a loyalty, member or SIM card. `CB`, `PAN`, `VIN` and `FIN` count as
+  labels only in capitals, and `CB` only as a word of its own, not inside a
+  MAC address. A label still does not rescue a failed check digit
+  (`_RESCUE_TARGETS`). The card label now also accepts a run-on
+  (`Kartennummer`, `kaartnummer`, `Kortnummer`), which lets #212 find
+  `Kartennummer endet auf 1234` too.
+
+  On the post-processing export, the gold's card numbers of 12 or more digits
+  that the engine misses go from 25 of 63 to 4. Three of the four fail Luhn,
+  and the fourth has its label further back. On the v22 splits, all 322
+  numbers found behind a label are gold CREDIT_CARD. On the evaluation
+  corpus, the label detector finds only cards the pattern already found. The
+  new issuer shapes match inside IBANs there and in v22, where the IBAN, the
+  longer validated span, wins.
+
+- **UK and Irish licence plates** *(rules-engine#214)*. Neither country had a
+  plate pattern, so `Registration mark: GU92 KPD` and `Registration:
+  211-D-34872` stayed in clear in every mode.
+  - **UK:** the current format `AA99 AAA` needs no label. Two letters
+    without I or Q, two digits and three letters is not a word or a
+    postcode. The compact `AA99AAA` needs one (`registration`, `reg.`,
+    `VRM`, …).
+  - **Ireland:** year, county code from the official list, sequence. Not
+    inside a dashed run, which keeps MAC addresses out
+    (`64-74-64-CE-11-E0`).
+
+  On the v22 splits, 307 of the gold's 316 UK and Irish plates are now
+  masked (none before). Of the 395 detections in these shapes, 369 are gold
+  plates. Most of the rest are format examples in documentation
+  (`e.g. AB12 CDE`). The evaluation corpus has no UK or Irish plates; one
+  detection there, a real plate.
+
 ## 1.1.0 (2026-11-21)
 
 ### Added
