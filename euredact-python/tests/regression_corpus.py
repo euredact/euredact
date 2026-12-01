@@ -983,6 +983,27 @@ def _card_shape(template: str, kind: str, country: str):
     return build
 
 
+def _uk_plate(template: str):
+    """A UK registration mark, AA99 AAA (#214)."""
+    def build(rng):
+        letters = "ABCDEFGHJKLMNPRSTUVWXY"
+        v = (rng.choice(letters) + rng.choice(letters) + _digits(rng, 2) + " "
+             + "".join(rng.choice(letters + "Z") for _ in range(3)))
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "LICENSE_PLATE", "UK"), pii(e, "EMAIL", "UK")], []
+    return build
+
+
+def _ie_plate(template: str):
+    """An Irish plate, year-county-sequence (#214)."""
+    def build(rng):
+        year = rng.choice([f"{rng.randrange(13, 26)}{rng.choice('12')}", f"{rng.randrange(0, 13):02d}"])
+        v = f"{year}-{rng.choice(['D', 'C', 'G', 'MH', 'KY', 'WX', 'L'])}-{rng.randrange(1, 99999)}"
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "LICENSE_PLATE", "IE"), pii(e, "EMAIL", "IE")], []
+    return build
+
+
 TEMPLATES: list[tuple[str, object]] = [
     # #82: AVS/AHV with a bad check digit, named as such.
     ("rules-engine#82: label touching", _avs("Numéro AVS {v}.", valid=False)),
@@ -1167,6 +1188,11 @@ TEMPLATES: list[tuple[str, object]] = [
     ("rules-engine#213: Amex 4-4-4-3", _card_shape("Card on file: {v}. Contact: {e}", "amex4443", "GB")),
     ("rules-engine#213: 13 digits behind Kartennummer", _card_shape("Kartennummer: {v}\nKontakt: {e}", "13", "DE")),
     ("rules-engine#213: 13 digits behind PAN", _card_shape("PAN as passed to us by the PSP: {v}. Contact: {e}", "13", "GB")),
+    # #214: UK and Irish plates. Appended last, as above.
+    ("rules-engine#214: UK plate after Registration mark", _uk_plate("Registration mark: {v} — contact {e}.")),
+    ("rules-engine#214: UK plate in prose", _uk_plate("The hirer returned the van, {v}, on Monday. Contact: {e}")),
+    ("rules-engine#214: Irish plate after Registration", _ie_plate("Vehicle: Toyota Corolla, Registration: {v}\nContact: {e}")),
+    ("rules-engine#214: Irish plate after reg:", _ie_plate("Collision with vehicle (reg: {v}). Contact: {e}")),
 ]
 
 
