@@ -213,11 +213,12 @@ class Exemption:
     start: int
     end: int
     text: str
-    #: The allowlist entry that matched, as the caller wrote it; for an
-    #: excluded type, the type's canonical name.
+    #: The allowlist entry or allow pattern that matched, as the caller wrote
+    #: it; for an excluded type, the type's canonical name.
     rule: str
     #: ``"value"`` for the literal allowlist, ``"domain"`` for allowlist_domains,
-    #: ``"type"`` for exclude_types (rules-engine#125).
+    #: ``"pattern"`` for allow_patterns (rules-engine#221), ``"type"`` for
+    #: exclude_types and include_types (rules-engine#125, #220).
     rule_kind: str = "value"
 
 

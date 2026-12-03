@@ -7,7 +7,7 @@
     "countries": "list of ISO 3166-1 alpha-2 codes, or null for no country hint",
     "mustDetect": "map of entity type -> exact list of detected texts for that type, in document order",
     "mustNotDetect": "list of entity types that must produce no detection",
-    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `excludeTypes` (entity types neither reported nor masked) and `includeTypes` (the only entity types reported and masked)",
+    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked) and `includeTypes` (the only entity types reported and masked)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
     "customPatterns": "optional list of {name, pattern, validator?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name",
     "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
@@ -9302,6 +9302,34 @@
       },
       "expectRedactedText": "Mail [EMAIL] of bel 0470 12 34 56.",
       "notes": "rules-engine#220: excludeTypes still applies within the included types."
+    },
+    {
+      "id": "allow-patterns-keep-a-matching-detection",
+      "text": "Bel +32 2 555 1234 (centrale) of +32 470 12 34 56.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "allowPatterns": [
+          "\\+32 2 555 \\d{4}"
+        ]
+      },
+      "expectRedactedText": "Bel +32 2 555 1234 (centrale) of [PHONE].",
+      "notes": "rules-engine#221: the switchboard range is kept, another number is masked."
+    },
+    {
+      "id": "allow-patterns-match-the-whole-detection",
+      "text": "Mail jan@example.be of jan@example.be.attacker.eu",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "allowPatterns": [
+          "jan@example\\.be"
+        ]
+      },
+      "expectRedactedText": "Mail jan@example.be of [EMAIL]",
+      "notes": "rules-engine#221: a pattern matching only part of a detection keeps nothing."
     }
   ]
 }

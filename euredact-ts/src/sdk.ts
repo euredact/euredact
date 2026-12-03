@@ -2,7 +2,7 @@ import { randomIndex } from "./platform.js";
 
 import { ResultCache } from "./cache.js";
 import { normalize, mapOffsetToOriginal } from "./normalizer.js";
-import { RuleEngine } from "./rules/engine.js";
+import { RuleEngine, validateCustomPattern } from "./rules/engine.js";
 import { DocumentContext } from "./rules/context.js";
 import { weightsToRanking } from "./rules/evidence.js";
 import { registryGeneration } from "./rules/bicRegistry.js";
@@ -617,15 +617,55 @@ function applyTypeExclusion(
   return [kept, exempted];
 }
 
-/** Allowlist first, then excluded types; every exemption in text order. */
+/** Allowlist and allow patterns first, then excluded types; in text order. */
 function exempt(
   text: string, detections: Detection[], allowed: Map<string, string>,
   domains: Map<string, string>, excluded: ReadonlySet<string>,
+  patterns: AllowPattern[] = [],
 ): [Detection[], Exemption[]] {
   const [afterValues, byValue] = applyAllowlist(text, detections, allowed, domains);
-  const [kept, byType] = applyTypeExclusion(text, afterValues, excluded);
-  const exempted = [...byValue, ...byType];
-  if (byValue.length && byType.length) exempted.sort((a, b) => a.start - b.start || b.end - a.end);
+  const [afterPatterns, byPattern] = applyAllowPatterns(text, afterValues, patterns);
+  const [kept, byType] = applyTypeExclusion(text, afterPatterns, excluded);
+  const exempted = [...byValue, ...byPattern, ...byType];
+  if ([byValue, byPattern, byType].filter((x) => x.length).length > 1) {
+    exempted.sort((a, b) => a.start - b.start || b.end - a.end);
+  }
+  return [kept, exempted];
+}
+
+/** An allow pattern as the caller wrote it, and anchored for a whole match. */
+type AllowPattern = [string, RegExp];
+
+/**
+ * The caller's allow patterns, checked and compiled (rules-engine#221).
+ * Screened like a custom pattern: a pattern that can backtrack
+ * catastrophically would run on every detection of every call.
+ */
+function compileAllowPatterns(values: unknown): AllowPattern[] {
+  if (values === null || values === undefined) return [];
+  checkAllowlistArg(values, "allowPatterns");
+  const out: AllowPattern[] = [];
+  for (const v of values as unknown[]) {
+    if (typeof v !== "string") throw new TypeError(`allowPatterns entries must be strings, not ${typeof v}`);
+    validateCustomPattern(v);
+    out.push([v, new RegExp(`^(?:${v})$`, "u")]);
+  }
+  return out;
+}
+
+/** Split off the detections whose whole text an allow pattern matches. */
+function applyAllowPatterns(
+  text: string, detections: Detection[], patterns: AllowPattern[],
+): [Detection[], Exemption[]] {
+  if (patterns.length === 0) return [detections, []];
+  const kept: Detection[] = [];
+  const exempted: Exemption[] = [];
+  for (const d of detections) {
+    const value = text.slice(d.start, d.end);
+    const hit = patterns.find(([, rx]) => rx.test(value));
+    if (hit === undefined) kept.push(d);
+    else exempted.push({ entityType: d.entityType, start: d.start, end: d.end, text: value, rule: hit[0], ruleKind: "pattern" });
+  }
   return [kept, exempted];
 }
 
@@ -732,6 +772,14 @@ export interface RedactOptions {
    */
   allowlistDomains?: string[] | null;
   /**
+   * Regular expressions (JavaScript syntax, `u` flag); a detection whose whole
+   * text, as written in the document, matches one is left in the text and
+   * reported in `RedactResult.exempted` (`ruleKind: "pattern"`). Screened for
+   * catastrophic backtracking like a custom pattern. Merged with the instance
+   * list (rules-engine#221).
+   */
+  allowPatterns?: string[] | null;
+  /**
    * Entity types to leave in the text: neither in `detections` nor masked, and
    * each such detection reported in `RedactResult.exempted` (`ruleKind:
    * "type"`). Names are case-insensitive and legacy names resolve; unknown
@@ -805,6 +853,7 @@ export class EuRedact {
   private maxInputLength: number;
   private allowlist: Map<string, string>;
   private allowlistDomains: Map<string, string>;
+  private allowPatterns: AllowPattern[];
   private customNames = new Set<string>();
   private excludeTypes: Set<string>;
   private includeTypes: Set<string> | null;
@@ -826,12 +875,14 @@ export class EuRedact {
     maxInputLength?: number;
     allowlist?: string[] | null;
     allowlistDomains?: string[] | null;
+    allowPatterns?: string[] | null;
     excludeTypes?: string[] | null;
     includeTypes?: string[] | null;
   }) {
     this.maxInputLength = options?.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
     this.allowlist = normalizeAllowlist(options?.allowlist);
     this.allowlistDomains = normalizeDomains(options?.allowlistDomains);
+    this.allowPatterns = compileAllowPatterns(options?.allowPatterns);
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
     this.includeTypes = normalizeIncludeTypes(options?.includeTypes);
   }
@@ -883,6 +934,12 @@ export class EuRedact {
       }
     }
     return excluded;
+  }
+
+  /** The instance allow patterns merged with a call's, each once. */
+  private patternsFor(options: RedactOptions): AllowPattern[] {
+    const seen = new Set(this.allowPatterns.map(([p]) => p));
+    return [...this.allowPatterns, ...compileAllowPatterns(options.allowPatterns).filter(([p]) => !seen.has(p))];
   }
 
   /** The instance domain list merged with a call's. */
@@ -984,7 +1041,8 @@ export class EuRedact {
     // A new array throughout: `local` may be the cached rules result.
     const [remoteDetections, cut] = cutAllowlisted(
       text, ontoOriginal(remote.detections, masked, text, labels, CloudError), allowed);
-    const [detections, byRule] = exempt(text, [...local.detections, ...remoteDetections], allowed, domains, excluded);
+    const [detections, byRule] = exempt(text, [...local.detections, ...remoteDetections], allowed, domains, excluded,
+                                        this.patternsFor(options));
     const exempted = cut.length === 0 ? byRule
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
@@ -1085,9 +1143,11 @@ export class EuRedact {
     // text — it has to key the cache too.
     // JSON rather than a joined string: an entry may itself contain the
     // separator, and two different lists must never share a key.
+    const patterns = this.patternsFor(options);
     const allowKey = (allowed.size ? JSON.stringify([...allowed.keys()].sort()) : "")
       + (domains.size ? "|dom=" + JSON.stringify([...domains.keys()].sort()) : "")
-      + (excluded.size ? "|excl=" + JSON.stringify([...excluded].sort()) : "");
+      + (excluded.size ? "|excl=" + JSON.stringify([...excluded].sort()) : "")
+      + (patterns.length ? "|pat=" + JSON.stringify(patterns.map(([p]) => p)) : "");
     // The BIC registry decides which BICs are valid, so a new one must not be
     // answered from results computed under the old (rules-engine#150).
     const cacheMode = `rules|dates=${detectDates}|hint=${hintKey}|ri=${referentialIntegrity}`
@@ -1131,7 +1191,7 @@ export class EuRedact {
       detections = detections.filter(d => !DATE_TYPES.has(d.entityType));
     }
     let exempted: Exemption[];
-    [detections, exempted] = exempt(text, detections, allowed, domains, excluded);
+    [detections, exempted] = exempt(text, detections, allowed, domains, excluded, patterns);
 
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 

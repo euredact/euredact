@@ -82,6 +82,22 @@ narrative lives. Sections here use that vocabulary
   list, where an exclude list masks it. Prefer `excludeTypes` unless a
   downstream takes a fixed set of types.
 
+- **Allow patterns** *(rules-engine#221)*. The allowlist keeps exact values, so
+  a range (a company's own switchboard numbers, test data) could not be kept
+  without listing every value. `allowPatterns`, per call and on the instance
+  (merged), takes regular expressions.
+  - **What is kept:** a detection whose **whole** text, as written in the
+    document, matches one. It is reported in `exempted` with
+    `ruleKind: "pattern"` and the pattern as `rule`.
+  - **Checks:** a pattern goes through the custom-pattern ReDoS screen, and an
+    invalid one raises at the call.
+  - **Cache and cloud mode:** the patterns key the cache, and in cloud mode
+    they apply to the merged result, as the allowlist does.
+
+  The README's "no wildcards" paragraph now describes them, and the risk they
+  share with `excludeTypes`: an over-broad pattern turns redaction off
+  silently.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

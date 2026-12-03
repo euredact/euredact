@@ -19,7 +19,7 @@ const RULE_RETYPED = " — retyped by its label";
  */
 const NESTED_QUANTIFIER_RE = /[+*]\)[+*]/;
 
-function validateCustomPattern(pattern: string): void {
+export function validateCustomPattern(pattern: string): void {
   try {
     new RegExp(pattern, "gu");
   } catch (e) {

@@ -89,6 +89,7 @@ print(result.detections)
 | keep relationships visible across a whole session | `referential_integrity=True` |
 | never redact my own company name or addresses | `allowlist=[...]`, or `EuRedact(allowlist=[...])` |
 | never redact anything at my own domain | `allowlist_domains=["acme.be"]` |
+| never redact a range, such as my own switchboard numbers | `allow_patterns=[r"\+32 2 555 \d{4}"]` |
 | leave whole types in the text (job titles, amounts) | `exclude_types=["JOB_TITLE", "FINANCIAL_AMOUNT"]`, or `EuRedact(exclude_types=[...])` — see [Excluding entity types](#excluding-entity-types) |
 | mask only some types, for a downstream with a fixed taxonomy | `include_types=["EMAIL", "PHONE"]` |
 | audit what the allowlist or `exclude_types` kept in the document | `result.exempted` |
@@ -122,6 +123,7 @@ euredact.redact(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
     include_types: list[str] | None = None,
     detect_dates: bool = False,
@@ -154,6 +156,7 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `allowlist` | `None` | Values never to redact, matched whole and case-insensitively, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
+| `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`rule_kind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
 | `exclude_types` | `None` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names raise. See [Excluding entity types](#excluding-entity-types). |
 | `include_types` | `None` | The only entity types reported and masked; every other detection is left in the text and listed in `exempted`. Narrowed by the instance's list. A type a later release adds stays **unmasked** under it. See [Including only some types](#including-only-some-types). |
 
@@ -181,6 +184,7 @@ euredact.redact_batch(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
     include_types: list[str] | None = None,
     detect_dates: bool = False,
@@ -294,6 +298,7 @@ EuRedact(
     max_input_length: int = 10_485_760,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
     include_types: list[str] | None = None,
 )
@@ -304,6 +309,7 @@ EuRedact(
 | `max_input_length` | `10_485_760` (~10 MB) | Longest document `redact()` accepts, in characters. Above it, `ValueError` — split the input or raise the ceiling. |
 | `allowlist` | `None` | Values never to redact, for every call on this instance: your own organisation's name, its own addresses. Merged with the per-call `allowlist`. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains never to redact, for every call on this instance. Merged with the per-call value. |
+| `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `exclude_types` | `None` | Entity types never reported or masked, for every call on this instance. Merged with the per-call value. See [Excluding entity types](#excluding-entity-types). |
 | `include_types` | `None` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
 
@@ -1814,11 +1820,24 @@ It applies to `EMAIL` and `URL` only and covers subdomains (`mail.acme.be`).
 The match is on a label boundary, so `acme.be` does **not** exempt
 `evilacme.be`. Entries may be written `acme.be`, `@acme.be` or `.acme.be`.
 
-There are deliberately **no wildcards**. The allowlist and `exclude_types` are
-the only options that turn redaction *off*, so an over-broad entry fails toward under-redaction and
-does so silently: `*@*` would disable email redaction entirely and `* Maes` a
-family's names. A domain rule cannot be widened that way — it structurally
-cannot match a person's name or an IBAN.
+Entries are literal: `*@*` is not a wildcard. For a range or a shape that
+cannot be listed value by value, use `allow_patterns`, regular expressions that a
+detection's **whole** text must match:
+
+```python
+euredact.redact("Bel +32 2 555 1234 (centrale) of +32 470 12 34 56.",
+                countries=["BE"], allow_patterns=[r"\+32 2 555 \d{4}"]).redacted_text
+# 'Bel +32 2 555 1234 (centrale) of [PHONE].'
+```
+
+Allow patterns and `exclude_types` are the options that turn redaction *off*, so an
+over-broad one fails toward under-redaction, and silently: `.*@.*` would
+disable e-mail redaction entirely. Write them as narrowly as the range they
+name, anchor nothing yourself (the whole detection must match), and check
+`exempted`, where each kept detection is listed with `rule_kind` `"pattern"`. A
+pattern is screened for catastrophic backtracking, as a custom pattern is.
+A domain rule cannot be widened that way: it structurally cannot match a
+person's name or an IBAN.
 
 ### What was exempted
 
@@ -1833,7 +1852,7 @@ for e in r.exempted:
 ```
 
 `Exemption` carries `entity_type`, `start`, `end`, `text`, the `rule` that
-matched as you wrote it, and `rule_kind` (`"value"`, `"domain"` or `"type"`). An exempted
+matched as you wrote it, and `rule_kind` (`"value"`, `"domain"`, `"pattern"` or `"type"`). An exempted
 span is absent from `detections`, so `exempted` is the only record that it was
 found at all.
 

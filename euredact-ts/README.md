@@ -83,6 +83,7 @@ console.log(result.detections);
 | keep relationships visible across a whole session | `{ referentialIntegrity: true }` |
 | never redact my own company name or addresses | `{ allowlist: [...] }`, or `new EuRedact({ allowlist })` |
 | never redact anything at my own domain | `{ allowlistDomains: ["acme.be"] }` |
+| never redact a range, such as my own switchboard numbers | `{ allowPatterns: ["\\+32 2 555 \\d{4}"] }` |
 | leave whole types in the text (job titles, amounts) | `{ excludeTypes: ["JOB_TITLE", "FINANCIAL_AMOUNT"] }`, or `new EuRedact({ excludeTypes })` — see [Excluding entity types](#excluding-entity-types) |
 | mask only some types, for a downstream with a fixed taxonomy | `{ includeTypes: ["EMAIL", "PHONE"] }` |
 | audit what the allowlist or `excludeTypes` kept in the document | `result.exempted` |
@@ -115,6 +116,7 @@ interface RedactOptions {
   tokenize?: boolean;               // reversible tokens, EMAIL_K7Q2
   allowlist?: string[] | null;      // values never redacted
   allowlistDomains?: string[] | null; // domains never redacted (EMAIL/URL)
+  allowPatterns?: string[] | null;  // regexes a detection may match whole to be kept
   excludeTypes?: string[] | null;   // entity types neither reported nor masked
   includeTypes?: string[] | null;   // the only entity types reported and masked
   detectDates?: boolean;            // include DOB / date of death
@@ -142,6 +144,7 @@ interface RedactOptions {
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `allowlist` | `null` | Values never to redact, whole-span and case-insensitive, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlistDomains` | `null` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
+| `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`ruleKind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
 | `excludeTypes` | `null` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names throw. See [Excluding entity types](#excluding-entity-types). |
 | `includeTypes` | `null` | The only entity types reported and masked; every other detection is left in the text and listed in `exempted`. Narrowed by the instance's list. A type a later release adds stays **unmasked** under it. See [Including only some types](#including-only-some-types). |
 
@@ -249,6 +252,7 @@ new EuRedact({
   maxInputLength?: number,   // default 10_485_760 (~10 MB)
   allowlist?: string[] | null,
   allowlistDomains?: string[] | null,
+  allowPatterns?: string[] | null,
   excludeTypes?: string[] | null,
   includeTypes?: string[] | null,
 })
@@ -259,6 +263,7 @@ new EuRedact({
 | `maxInputLength` | `10_485_760` | Longest document `redact()` accepts, in characters. Above it, it throws — split the input or raise the ceiling. |
 | `allowlist` | `null` | Values never to redact, for every call on this instance. Merged with the per-call `allowlist`. See [Allowlist](#allowlist). |
 | `allowlistDomains` | `null` | Domains never to redact, for every call on this instance. |
+| `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `excludeTypes` | `null` | Entity types never reported or masked, for every call on this instance. See [Excluding entity types](#excluding-entity-types). |
 | `includeTypes` | `null` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
 
@@ -1621,9 +1626,22 @@ sdk.redact("Mail jan@acme.be or piet@acme.be", { countries: ["NL"] }).redactedTe
 label boundary, so `acme.be` does **not** exempt `evilacme.be`. Entries may be
 written `acme.be`, `@acme.be` or `.acme.be`.
 
-There are deliberately **no wildcards**. The allowlist and `excludeTypes` are
-the only options that turn redaction *off*, so an over-broad entry fails toward under-redaction and
-does so silently.
+Entries are literal: `*@*` is not a wildcard. For a range or a shape that
+cannot be listed value by value, use `allowPatterns`, regular expressions that
+a detection's **whole** text must match:
+
+```ts
+redact("Bel +32 2 555 1234 (centrale) of +32 470 12 34 56.",
+  { countries: ["BE"], allowPatterns: [String.raw`\+32 2 555 \d{4}`] }).redactedText;
+// 'Bel +32 2 555 1234 (centrale) of [PHONE].'
+```
+
+Allow patterns and `excludeTypes` are the options that turn redaction *off*,
+so an over-broad one fails toward under-redaction, and silently: `.*@.*` would
+disable e-mail redaction entirely. Write them as narrowly as the range they
+name, anchor nothing yourself (the whole detection must match), and check
+`exempted`, where each kept detection is listed with `ruleKind` `"pattern"`. A
+pattern is screened for catastrophic backtracking, as a custom pattern is.
 
 ### What was exempted
 
@@ -1634,7 +1652,7 @@ for (const e of r.exempted) console.log(e.entityType, e.text, e.rule, e.ruleKind
 ```
 
 `Exemption` carries `entityType`, `start`, `end`, `text`, the `rule` that
-matched as you wrote it, and `ruleKind` (`"value"`, `"domain"` or `"type"`). An exempted
+matched as you wrote it, and `ruleKind` (`"value"`, `"domain"`, `"pattern"` or `"type"`). An exempted
 span is absent from `detections`, so `exempted` is the only record that it was
 found at all.
 

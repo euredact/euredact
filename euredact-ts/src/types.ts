@@ -199,12 +199,13 @@ export interface Exemption {
   start: number;
   end: number;
   text: string;
-  /** The allowlist entry that matched, as the caller wrote it; for an
-   *  excluded type, the type's canonical name. */
+  /** The allowlist entry or allow pattern that matched, as the caller wrote
+   *  it; for an excluded type, the type's canonical name. */
   rule: string;
   /** `"value"` for the literal allowlist, `"domain"` for allowlistDomains,
-   *  `"type"` for excludeTypes (rules-engine#125). */
-  ruleKind: "value" | "domain" | "type";
+   *  `"pattern"` for allowPatterns (rules-engine#221), `"type"` for
+   *  excludeTypes and includeTypes (rules-engine#125, #220). */
+  ruleKind: "value" | "domain" | "pattern" | "type";
 }
 
 /**

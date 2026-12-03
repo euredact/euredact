@@ -18,7 +18,11 @@ from euredact.cache import ResultCache
 from euredact.normalizer import map_offset_to_original, normalize
 from euredact.rules.bic_registry import registry_generation
 from euredact.rules.context import DocumentContext
-from euredact.rules.engine import RuleEngine, check_country_arg
+from euredact.rules.engine import (
+    RuleEngine,
+    _validate_custom_pattern,
+    check_country_arg,
+)
 from euredact.rules.evidence import weights_to_ranking
 from euredact.types import (
     Detection,
@@ -465,6 +469,53 @@ def _apply_allowlist(
     return kept, exempted
 
 
+def _compile_allow_patterns(values: object) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The caller's allow patterns, checked and compiled (rules-engine#221).
+
+    Screened like a custom pattern: a pattern that can backtrack
+    catastrophically would run on every detection of every call.
+    """
+    if values is None:
+        return ()
+    check_allowlist_arg(values, "allow_patterns")
+    out = []
+    for v in values:  # type: ignore[union-attr]
+        if not isinstance(v, str):
+            raise TypeError(f"allow_patterns entries must be strings, not {type(v).__name__}")
+        _validate_custom_pattern(v)
+        out.append((v, re.compile(v)))
+    return tuple(out)
+
+
+def _merged_patterns(
+    a: tuple[tuple[str, re.Pattern[str]], ...], b: tuple[tuple[str, re.Pattern[str]], ...],
+) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The instance's allow patterns and a call's, each once, in order."""
+    seen = {p for p, _ in a}
+    return a + tuple(x for x in b if x[0] not in seen)
+
+
+def _apply_allow_patterns(
+    text: str, detections: list[Detection],
+    patterns: tuple[tuple[str, re.Pattern[str]], ...],
+) -> tuple[list[Detection], list[Exemption]]:
+    """Split off the detections whose whole text an allow pattern matches."""
+    if not patterns:
+        return detections, []
+    kept: list[Detection] = []
+    exempted: list[Exemption] = []
+    for d in detections:
+        value = text[d.start : d.end]
+        rule = next((p for p, rx in patterns if rx.fullmatch(value)), None)
+        if rule is None:
+            kept.append(d)
+        else:
+            exempted.append(Exemption(
+                entity_type=d.entity_type, start=d.start, end=d.end,
+                text=value, rule=rule, rule_kind="pattern"))
+    return kept, exempted
+
+
 #: What is trimmed off what is left of a cloud span once an allowlisted value
 #: is cut out of it: "acme nv, afdeling HR" leaves "afdeling HR".
 _CUT_TRIM = frozenset(" \t\r\n,;:.-–—/|()[]{}\"'„“”«»")
@@ -617,12 +668,14 @@ def _apply_type_exclusion(
 def _exempt(
     text: str, detections: list[Detection], allowed: dict[str, str],
     domains: dict[str, str], excluded: frozenset[str],
+    patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
 ) -> tuple[list[Detection], list[Exemption]]:
-    """Allowlist first, then excluded types; every exemption in text order."""
+    """Allowlist and allow patterns first, then excluded types; in text order."""
     detections, by_value = _apply_allowlist(text, detections, allowed, domains)
+    detections, by_pattern = _apply_allow_patterns(text, detections, patterns)
     detections, by_type = _apply_type_exclusion(text, detections, excluded)
-    exempted = by_value + by_type
-    if by_value and by_type:
+    exempted = by_value + by_pattern + by_type
+    if sum(map(bool, (by_value, by_pattern, by_type))) > 1:
         exempted.sort(key=lambda e: (e.start, -e.end))
     return detections, exempted
 
@@ -725,6 +778,7 @@ class EuRedact:
         max_input_length: int = DEFAULT_MAX_INPUT_LENGTH,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
+        allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
     ) -> None:
@@ -734,6 +788,9 @@ class EuRedact:
             allowlist: Values never to redact, for every call on this instance
                 -- an organisation's own name, its own addresses. Merged with
                 the per-call ``allowlist``. Matched whole, case-insensitively.
+            allow_patterns: Regular expressions; a detection whose whole text
+                matches one is never redacted, for every call on this
+                instance. Merged with the per-call value (rules-engine#221).
             allowlist_domains: Domains whose addresses are never redacted, e.g.
                 ``["acme.be"]``. Applies to EMAIL and URL only, and covers
                 subdomains. Merged with the per-call value.
@@ -754,6 +811,7 @@ class EuRedact:
         self._max_input_length = max_input_length
         self._allowlist = _normalize_allowlist(allowlist)
         self._allowlist_domains = _normalize_domains(allowlist_domains)
+        self._allow_patterns = _compile_allow_patterns(allow_patterns)
         self._custom_names: set[str] = set()
         self._exclude_types = normalize_exclude_types(exclude_types)
         self._include_types = _normalize_include_types(include_types)
@@ -810,6 +868,7 @@ class EuRedact:
         tokenize: bool = False,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
+        allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
         detect_dates: bool = False,
@@ -853,6 +912,12 @@ class EuRedact:
                 *exclude_types*, which still applies within it. Narrowed by
                 the instance's list. Names as for *exclude_types*; an empty list
                 raises. Default: every type.
+            allow_patterns: Regular expressions (Python ``re`` syntax); a
+                detection whose whole text, as written in the document,
+                matches one is left in the text and reported in
+                ``RedactResult.exempted`` (``rule_kind="pattern"``). Screened
+                for catastrophic backtracking like a custom pattern. Merged
+                with the instance's list.
             exclude_types: Entity types to leave in the text: neither in
                 ``detections`` nor masked, and each such detection reported in
                 ``RedactResult.exempted`` (``rule_kind="type"``). Names are
@@ -885,6 +950,7 @@ class EuRedact:
                 "the same spans; pass one of them")
         allowed = {**self._allowlist, **_normalize_allowlist(allowlist)}
         domains = {**self._allowlist_domains, **_normalize_domains(allowlist_domains)}
+        patterns = _merged_patterns(self._allow_patterns, _compile_allow_patterns(allow_patterns))
         excluded = self._exclude_types | normalize_exclude_types(
             exclude_types, self._custom_names)
         included = _narrowed(self._include_types,
@@ -903,7 +969,7 @@ class EuRedact:
                 text, countries=countries, country_hint=country_hint,
                 context=context, chunk_offset=chunk_offset,
                 referential_integrity=referential_integrity, tokenize=tokenize,
-                allowed=allowed, domains=domains, excluded=excluded,
+                allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
                 cache=cache, idempotency_key=idempotency_key, chunking=chunking,
             )
         if chunking != "auto":
@@ -922,7 +988,7 @@ class EuRedact:
             text, countries=countries, country_hint=country_hint,
             context=context, chunk_offset=chunk_offset,
             referential_integrity=referential_integrity, tokenize=tokenize,
-            allowed=allowed, domains=domains, excluded=excluded,
+            allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
             detect_dates=detect_dates, cache=cache,
         )
 
@@ -941,6 +1007,7 @@ class EuRedact:
         detect_dates: bool,
         cache: bool,
         excluded: frozenset[str] = frozenset(),
+        patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
     ) -> RedactResult:
         """The local pipeline: normalise, detect, exempt, mask."""
         if len(text) > self._max_input_length:
@@ -967,6 +1034,8 @@ class EuRedact:
             allow_key += "|dom=" + json.dumps(sorted(domains))
         if excluded:
             allow_key += "|excl=" + json.dumps(sorted(excluded))
+        if patterns:
+            allow_key += "|pat=" + json.dumps([p for p, _ in patterns])
         # The BIC registry decides which BICs are valid, so a new one must not
         # be answered from results computed under the old (rules-engine#150).
         cache_mode = (f"rules|dates={detect_dates}|hint={hint_key}|ri={referential_integrity}"
@@ -1021,7 +1090,7 @@ class EuRedact:
         # Filter date types unless opted in
         if not detect_dates:
             detections = [d for d in detections if d.entity_type not in _DATE_TYPES]
-        detections, exempted = _exempt(text, detections, allowed, domains, excluded)
+        detections, exempted = _exempt(text, detections, allowed, domains, excluded, patterns)
 
         # Steps 7-13: [CLOUD EXTENSION] — no-ops in rules-only mode
 
@@ -1075,6 +1144,7 @@ class EuRedact:
         idempotency_key: str | None = None,
         chunking: object = "auto",
         excluded: frozenset[str] = frozenset(),
+        patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
     ) -> RedactResult:
         """Run the rules here, then send what they left to the cloud tier.
 
@@ -1149,7 +1219,7 @@ class EuRedact:
         remote_detections, cut = _cut_allowlisted(
             text, _onto_original(remote.detections, masked, text, labels), allowed)
         detections, exempted = _exempt(
-            text, local.detections + remote_detections, allowed, domains, excluded)
+            text, local.detections + remote_detections, allowed, domains, excluded, patterns)
         if cut:
             exempted = sorted(cut + exempted, key=lambda e: (e.start, -e.end))
         detections.sort(key=lambda d: (d.start, -d.end))
@@ -1179,6 +1249,7 @@ class EuRedact:
         tokenize: bool = False,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
+        allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
         detect_dates: bool = False,
@@ -1206,6 +1277,7 @@ class EuRedact:
                 tokenize=tokenize,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
+                allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
                 include_types=include_types,
                 detect_dates=detect_dates,
@@ -1226,6 +1298,7 @@ class EuRedact:
         tokenize: bool = False,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
+        allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
         detect_dates: bool = False,
@@ -1253,6 +1326,7 @@ class EuRedact:
                 tokenize=tokenize,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
+                allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
                 include_types=include_types,
                 detect_dates=detect_dates,
@@ -1272,6 +1346,7 @@ class EuRedact:
         tokenize: bool = False,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
+        allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
         detect_dates: bool = False,
@@ -1303,6 +1378,7 @@ class EuRedact:
                     tokenize=tokenize,
                     allowlist=allowlist,
                     allowlist_domains=allowlist_domains,
+                    allow_patterns=allow_patterns,
                     exclude_types=exclude_types,
                     include_types=include_types,
                     detect_dates=detect_dates,
@@ -1322,6 +1398,7 @@ class EuRedact:
         tokenize: bool = False,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
+        allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
         detect_dates: bool = False,
@@ -1346,6 +1423,7 @@ class EuRedact:
                 tokenize=tokenize,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
+                allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
                 include_types=include_types,
                 detect_dates=detect_dates,
