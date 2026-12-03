@@ -35,6 +35,7 @@ which both test suites run.
 - `allow_patterns` / `allowPatterns`: regular expressions; a detection whose whole text matches one is left in the text and reported in `exempted` with `rule_kind` `"pattern"`. For ranges the literal allowlist cannot list, such as a company's own switchboard numbers. *(rules-engine#221)*
 - `add_custom_pattern(..., context=[...])` / `addCustomPattern(..., { context })`: a custom pattern can be gated on a nearby label, as the built-in label-gated patterns are, so a broad pattern (`\b\d{8}\b` for a claim number) keeps only labelled matches. *(rules-engine#219)*
 - `remove_custom_pattern(name)` / `removeCustomPattern(name)` and `custom_patterns()` / `customPatterns()`: drop a custom pattern, and list what is registered (`CustomPattern`), without building a new instance. *(rules-engine#223)*
+- `mask_style` / `maskStyle` (`"label"`, `"mask"`, `"partial"`), `mask_char` / `maskChar` and `replacement`: mask a value in place (`**** **** **** ****`), show the last four of a long one (`**** **** **** 7034`), or write your own replacement, per call or as an instance default. Not combinable with `tokenize` or `referential_integrity`. *(rules-engine#218)*
 
 ### Fixed
 

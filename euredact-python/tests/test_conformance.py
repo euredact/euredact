@@ -38,7 +38,8 @@ def conformance_sdk():
 # them onto the Python keyword names.
 _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domains",
                  "excludeTypes": "exclude_types", "includeTypes": "include_types",
-                 "allowPatterns": "allow_patterns"}
+                 "allowPatterns": "allow_patterns", "maskStyle": "mask_style",
+                 "maskChar": "mask_char"}
 
 
 def _redact(sdk, case):

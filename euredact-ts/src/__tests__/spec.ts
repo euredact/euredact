@@ -595,6 +595,39 @@ test("custom patterns: listed in order, removed by name (rules-engine#223)", () 
   assert.equal(typeof api.customPatterns, "function");
 });
 
+// ── maskStyle, maskChar, replacement (rules-engine#218) ────────────────
+
+const MDOC = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.";
+
+test("maskStyle: partial shows the last four of a long value only", () =>
+  assert.equal(new EuRedact().redact(MDOC, { countries: ["BE"], maskStyle: "partial" }).redactedText,
+    "IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel."));
+test("maskStyle: a replacement function gets the detection", () =>
+  assert.equal(new EuRedact().redact(MDOC, { countries: ["BE"], replacement: (d) => `<${String(d.entityType).toLowerCase()}>` }).redactedText,
+    "IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel."));
+test("maskStyle: the instance default and a per-call override", () => {
+  const e = new EuRedact({ maskStyle: "mask", maskChar: "#" });
+  assert.equal(e.redact("Bel 0470 12 34 56.", { countries: ["BE"] }).redactedText, "Bel #### ## ## ##.");
+  assert.equal(e.redact("Bel 0470 12 34 56.", { countries: ["BE"], maskStyle: "label" }).redactedText, "Bel [PHONE].");
+});
+test("maskStyle: styles key the cache, a replacement function is never cached", () => {
+  const e = new EuRedact();
+  assert.ok(e.redact(MDOC, { countries: ["BE"] }).redactedText.startsWith("IBAN [BANK_ACCOUNT]"));
+  assert.ok(e.redact(MDOC, { countries: ["BE"], maskStyle: "mask" }).redactedText.startsWith("IBAN ****"));
+  assert.ok(e.redact(MDOC, { countries: ["BE"] }).redactedText.startsWith("IBAN [BANK_ACCOUNT]"));
+  const calls: string[] = [];
+  for (let i = 0; i < 2; i++) e.redact("Bel 0470 12 34 56.", { countries: ["BE"], replacement: (d) => { calls.push(d.text); return "X"; } });
+  assert.deepEqual(calls, ["0470 12 34 56", "0470 12 34 56"]);
+});
+test("maskStyle: options the caller cannot have meant are refused", () => {
+  const bad: Array<[Record<string, unknown>, ErrorConstructor]> = [
+    [{ maskStyle: "stars" }, Error], [{ maskStyle: "mask", maskChar: "##" }, Error], [{ maskChar: "#" }, Error],
+    [{ maskStyle: "mask", tokenize: true }, Error], [{ maskStyle: "partial", referentialIntegrity: true }, Error],
+    [{ replacement: 3 }, TypeError], [{ replacement: () => 3 }, TypeError],
+  ];
+  for (const [o, err] of bad) assert.throws(() => new EuRedact().redact(MDOC, { countries: ["BE"], cache: false, ...o }), err);
+});
+
 // ── Pattern descriptions match the Python SDK's (rules-engine#222) ─────
 
 test("every pattern's description matches conformance/pattern_descriptions.json", () => {

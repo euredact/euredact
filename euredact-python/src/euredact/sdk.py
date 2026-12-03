@@ -47,6 +47,75 @@ _DEFAULT_POOL = ThreadPoolExecutor()
 _SENSITIVE_TYPES = frozenset({"MEDICAL_CONDITION", "SENSITIVE_ATTRIBUTE", "BIOMETRIC_REF"})
 
 
+_MASK_STYLES = ("label", "mask", "partial")
+#: How many letters and digits "partial" shows, and how many a value must
+#: have for any to be shown: a four-digit postcode is masked whole.
+_PARTIAL_VISIBLE = 4
+_PARTIAL_MINIMUM = 8
+
+
+def _check_masking(mask_style: object, mask_char: object, replacement: object) -> None:
+    """Refuse a masking option the caller cannot have meant (rules-engine#218)."""
+    if mask_style is not None and mask_style not in _MASK_STYLES:
+        raise ValueError(f"unknown mask_style {mask_style!r}; expected one of "
+                         + ", ".join(repr(s) for s in _MASK_STYLES))
+    if mask_char is not None and (not isinstance(mask_char, str) or len(mask_char) != 1):
+        raise ValueError("mask_char must be a single character")
+    if replacement is not None and not callable(replacement):
+        raise TypeError("replacement must be a function of the Detection")
+    if mask_char is not None and mask_style in (None, "label") and replacement is None:
+        raise ValueError("mask_char applies to mask_style 'mask' or 'partial'")
+
+
+def _masked(value: str, char: str, visible: int) -> str:
+    """*value* with every letter and digit but the last *visible* replaced."""
+    remaining = sum(c.isalnum() for c in value)
+    out = []
+    for c in value:
+        if c.isalnum():
+            out.append(c if remaining <= visible else char)
+            remaining -= 1
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+class _Masking:
+    """A label function for a mask style or a caller's replacement, plus the
+    cache key it contributes (None: do not cache)."""
+
+    def __init__(self, label_for: Callable[[Detection, str], str], key: str | None) -> None:
+        self.label_for = label_for
+        self.key = key
+
+    def __call__(self, det: Detection, value: str) -> str:
+        return self.label_for(det, value)
+
+
+def _masker(
+    mask_style: str | None, mask_char: str | None,
+    replacement: Callable[[Detection], str] | None,
+) -> _Masking | None:
+    """The label function a call's masking options ask for, or None for labels."""
+    if replacement is not None:
+        def call(det: Detection, _value: str) -> str:
+            out = replacement(det)
+            if not isinstance(out, str):
+                raise TypeError(f"replacement returned {type(out).__name__}, not str")
+            return out
+        return _Masking(call, None)
+    if mask_style in (None, "label"):
+        return None
+    char = mask_char or "*"
+    if mask_style == "mask":
+        return _Masking(lambda _det, value: _masked(value, char, 0), f"mask:{char}")
+    return _Masking(
+        lambda _det, value: _masked(
+            value, char,
+            _PARTIAL_VISIBLE if sum(c.isalnum() for c in value) >= _PARTIAL_MINIMUM else 0),
+        f"partial:{char}")
+
+
 def _region_label_source(region: list[Detection], start: int, end: int) -> Detection:
     """The detection whose type labels the region ``[start, end)``.
 
@@ -782,6 +851,9 @@ class EuRedact:
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
+        mask_style: str | None = None,
+        mask_char: str | None = None,
+        replacement: Callable[[Detection], str] | None = None,
     ) -> None:
         """
         Args:
@@ -805,6 +877,9 @@ class EuRedact:
                 text and reported in ``RedactResult.exempted``, as an excluded
                 type is. Intersected with the per-call value. Unknown names
                 raise; an empty list raises (it would mask nothing).
+            mask_style, mask_char, replacement: The default replacement for
+                every call on this instance; see :meth:`redact`. A per-call
+                value overrides each (rules-engine#218).
         """
         self._engine = RuleEngine()
         self._cache = ResultCache()
@@ -816,6 +891,10 @@ class EuRedact:
         self._custom_names: set[str] = set()
         self._exclude_types = normalize_exclude_types(exclude_types)
         self._include_types = _normalize_include_types(include_types)
+        _check_masking(mask_style, mask_char, replacement)
+        self._mask_style = mask_style
+        self._mask_char = mask_char
+        self._replacement = replacement
 
     def add_custom_pattern(
         self, name: str, pattern: str,
@@ -898,6 +977,9 @@ class EuRedact:
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
+        mask_style: str | None = None,
+        mask_char: str | None = None,
+        replacement: Callable[[Detection], str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
         idempotency_key: str | None = None,
@@ -953,6 +1035,18 @@ class EuRedact:
                 In ``mode="cloud"`` an excluded rules type is still masked in
                 the text sent to the service -- this decides what comes back,
                 not what may leave.
+            mask_style: What replaces a detected value: ``"label"`` (the
+                default, ``[EMAIL]``), ``"mask"`` (every letter and digit
+                replaced by *mask_char*, separators kept: ``**** **** ****``)
+                or ``"partial"`` (as ``"mask"``, showing the last four letters
+                or digits of a value that has at least eight:
+                ``BE** **** **** 7034``). Not reversible; cannot be combined
+                with *tokenize* or *referential_integrity* (rules-engine#218).
+            mask_char: The character ``"mask"`` and ``"partial"`` write;
+                default ``"*"``.
+            replacement: A function of the :class:`Detection` returning the
+                text to write in its place; overrides *mask_style*. Disables
+                the result cache, since the function may not be deterministic.
             idempotency_key: ``mode="cloud"`` only. Sent as the request's
                 ``Idempotency-Key``: the same key returns the same job instead
                 of running (and billing) the document again, which is what a
@@ -975,6 +1069,17 @@ class EuRedact:
             raise ValueError(
                 "tokenize and referential_integrity are two label schemes for "
                 "the same spans; pass one of them")
+        # A call's mask_char needs a style to apply to: its own, or the instance's.
+        _check_masking(mask_style if mask_style is not None else self._mask_style,
+                       mask_char, replacement)
+        masking = _masker(
+            mask_style if mask_style is not None else self._mask_style,
+            mask_char if mask_char is not None else self._mask_char,
+            replacement if replacement is not None else self._replacement)
+        if masking is not None and (tokenize or referential_integrity):
+            raise ValueError(
+                "mask_style and replacement choose the replacement themselves; "
+                "they cannot be combined with tokenize or referential_integrity")
         allowed = {**self._allowlist, **_normalize_allowlist(allowlist)}
         domains = {**self._allowlist_domains, **_normalize_domains(allowlist_domains)}
         patterns = _merged_patterns(self._allow_patterns, _compile_allow_patterns(allow_patterns))
@@ -997,7 +1102,7 @@ class EuRedact:
                 context=context, chunk_offset=chunk_offset,
                 referential_integrity=referential_integrity, tokenize=tokenize,
                 allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
-                cache=cache, idempotency_key=idempotency_key, chunking=chunking,
+                masking=masking, cache=cache, idempotency_key=idempotency_key, chunking=chunking,
             )
         if chunking != "auto":
             raise ValueError(
@@ -1016,7 +1121,7 @@ class EuRedact:
             context=context, chunk_offset=chunk_offset,
             referential_integrity=referential_integrity, tokenize=tokenize,
             allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
-            detect_dates=detect_dates, cache=cache,
+            masking=masking, detect_dates=detect_dates, cache=cache,
         )
 
     def _redact_rules(
@@ -1035,6 +1140,7 @@ class EuRedact:
         cache: bool,
         excluded: frozenset[str] = frozenset(),
         patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
+        masking: _Masking | None = None,
     ) -> RedactResult:
         """The local pipeline: normalise, detect, exempt, mask."""
         if len(text) > self._max_input_length:
@@ -1063,6 +1169,13 @@ class EuRedact:
             allow_key += "|excl=" + json.dumps(sorted(excluded))
         if patterns:
             allow_key += "|pat=" + json.dumps([p for p, _ in patterns])
+        if masking is not None:
+            # A caller's function may not be deterministic, so its output is
+            # never reused; a style is keyed like any other output option.
+            if masking.key is None:
+                cache = False
+            else:
+                allow_key += "|mask=" + masking.key
         # The BIC registry decides which BICs are valid, so a new one must not
         # be answered from results computed under the old (rules-engine#150).
         cache_mode = (f"rules|dates={detect_dates}|hint={hint_key}|ri={referential_integrity}"
@@ -1127,7 +1240,7 @@ class EuRedact:
         # Step 15: Apply replacements.
         token_mapper = TokenMapper(text, detections) if tokenize else None
         redacted = _apply_replacements(
-            text, detections, self._label_for(referential_integrity, token_mapper)
+            text, detections, masking or self._label_for(referential_integrity, token_mapper)
         )
 
         # Report the inference so it can be audited. Spans in `evidence` are
@@ -1172,6 +1285,7 @@ class EuRedact:
         chunking: object = "auto",
         excluded: frozenset[str] = frozenset(),
         patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
+        masking: _Masking | None = None,
     ) -> RedactResult:
         """Run the rules here, then send what they left to the cloud tier.
 
@@ -1254,7 +1368,7 @@ class EuRedact:
         return replace(
             local,
             redacted_text=_apply_replacements(
-                text, detections, self._label_for(False, token_mapper)),
+                text, detections, masking or self._label_for(False, token_mapper)),
             detections=detections,
             source="cloud",
             cloud=remote.cloud,
@@ -1279,6 +1393,9 @@ class EuRedact:
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
+        mask_style: str | None = None,
+        mask_char: str | None = None,
+        replacement: Callable[[Detection], str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
         idempotency_key: str | None = None,
@@ -1307,6 +1424,9 @@ class EuRedact:
                 allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
                 include_types=include_types,
+                mask_style=mask_style,
+                mask_char=mask_char,
+                replacement=replacement,
                 detect_dates=detect_dates,
                 cache=cache,
                 idempotency_key=idempotency_key,
@@ -1328,6 +1448,9 @@ class EuRedact:
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
+        mask_style: str | None = None,
+        mask_char: str | None = None,
+        replacement: Callable[[Detection], str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
     ) -> list[RedactResult]:
@@ -1356,6 +1479,9 @@ class EuRedact:
                 allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
                 include_types=include_types,
+                mask_style=mask_style,
+                mask_char=mask_char,
+                replacement=replacement,
                 detect_dates=detect_dates,
                 cache=cache,
             )
@@ -1376,6 +1502,9 @@ class EuRedact:
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
+        mask_style: str | None = None,
+        mask_char: str | None = None,
+        replacement: Callable[[Detection], str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
         max_concurrency: int = 4,
@@ -1408,6 +1537,9 @@ class EuRedact:
                     allow_patterns=allow_patterns,
                     exclude_types=exclude_types,
                     include_types=include_types,
+                    mask_style=mask_style,
+                    mask_char=mask_char,
+                    replacement=replacement,
                     detect_dates=detect_dates,
                     cache=cache,
                 )
@@ -1428,6 +1560,9 @@ class EuRedact:
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
         include_types: list[str] | None = None,
+        mask_style: str | None = None,
+        mask_char: str | None = None,
+        replacement: Callable[[Detection], str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
     ) -> Iterator[RedactResult]:
@@ -1453,6 +1588,9 @@ class EuRedact:
                 allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
                 include_types=include_types,
+                mask_style=mask_style,
+                mask_char=mask_char,
+                replacement=replacement,
                 detect_dates=detect_dates,
                 cache=cache,
             )

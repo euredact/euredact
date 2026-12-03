@@ -669,6 +669,52 @@ function applyAllowPatterns(
   return [kept, exempted];
 }
 
+const MASK_STYLES = ["label", "mask", "partial"];
+/** How many letters and digits "partial" shows, and how many a value must have
+ *  for any to be shown: a four-digit postcode is masked whole. */
+const PARTIAL_VISIBLE = 4;
+const PARTIAL_MINIMUM = 8;
+const ALNUM = /[\p{L}\p{N}]/u;
+
+function countAlnum(value: string): number {
+  let n = 0;
+  for (const c of value) if (ALNUM.test(c)) n++;
+  return n;
+}
+
+/** `value` with every letter and digit but the last `visible` replaced. */
+function maskedValue(value: string, char: string, visible: number): string {
+  let remaining = countAlnum(value);
+  let out = "";
+  for (const c of value) {
+    if (ALNUM.test(c)) {
+      out += remaining <= visible ? c : char;
+      remaining--;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+/** Refuse a masking option the caller cannot have meant (rules-engine#218). */
+function checkMasking(options: Pick<RedactOptions, "maskStyle" | "maskChar" | "replacement">): void {
+  const { maskStyle, maskChar, replacement } = options;
+  if (maskStyle !== null && maskStyle !== undefined && !MASK_STYLES.includes(maskStyle)) {
+    throw new Error(`unknown maskStyle ${JSON.stringify(maskStyle)}; expected one of ${MASK_STYLES.map((s) => JSON.stringify(s)).join(", ")}`);
+  }
+  if (maskChar !== null && maskChar !== undefined && (typeof maskChar !== "string" || [...maskChar].length !== 1)) {
+    throw new Error("maskChar must be a single character");
+  }
+  if (replacement !== null && replacement !== undefined && typeof replacement !== "function") {
+    throw new TypeError("replacement must be a function of the Detection");
+  }
+  if (maskChar !== null && maskChar !== undefined && (maskStyle ?? "label") === "label"
+      && (replacement === null || replacement === undefined)) {
+    throw new Error("maskChar applies to maskStyle 'mask' or 'partial'");
+  }
+}
+
 /** Two label schemes for the same spans cannot both apply. */
 function checkLabelOptions(options: RedactOptions): void {
   if (options.tokenize && options.referentialIntegrity) {
@@ -799,6 +845,23 @@ export interface RedactOptions {
    * Default: every type (rules-engine#220).
    */
   includeTypes?: string[] | null;
+  /**
+   * What replaces a detected value: `"label"` (the default, `[EMAIL]`),
+   * `"mask"` (every letter and digit replaced by `maskChar`, separators kept:
+   * `**** **** ****`) or `"partial"` (as `"mask"`, showing the last four letters
+   * or digits of a value that has at least eight: `**** **** **** 7034`). Not
+   * reversible; cannot be combined with `tokenize` or `referentialIntegrity`
+   * (rules-engine#218).
+   */
+  maskStyle?: "label" | "mask" | "partial" | null;
+  /** The character `"mask"` and `"partial"` write; default `"*"`. */
+  maskChar?: string | null;
+  /**
+   * A function of the `Detection` returning the text to write in its place;
+   * overrides `maskStyle`. Disables the result cache, since the function may
+   * not be deterministic.
+   */
+  replacement?: ((detection: Detection) => string) | null;
   detectDates?: boolean;
   cache?: boolean;
   /**
@@ -860,6 +923,7 @@ export class EuRedact {
   private customNames = new Set<string>();
   private excludeTypes: Set<string>;
   private includeTypes: Set<string> | null;
+  private masking: Pick<RedactOptions, "maskStyle" | "maskChar" | "replacement">;
 
   /**
    * @param options.maxInputLength Longest document `redact` accepts, in characters.
@@ -873,6 +937,9 @@ export class EuRedact {
    *   every call on this instance; the rest are exempted as excluded types
    *   are. Intersected with the per-call value. Unknown names, and an empty
    *   list, throw.
+   * @param options.maskStyle, options.maskChar, options.replacement The default
+   *   replacement for every call on this instance; see `RedactOptions`. A
+   *   per-call value overrides each (rules-engine#218).
    */
   constructor(options?: {
     maxInputLength?: number;
@@ -881,6 +948,9 @@ export class EuRedact {
     allowPatterns?: string[] | null;
     excludeTypes?: string[] | null;
     includeTypes?: string[] | null;
+    maskStyle?: RedactOptions["maskStyle"];
+    maskChar?: string | null;
+    replacement?: RedactOptions["replacement"];
   }) {
     this.maxInputLength = options?.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
     this.allowlist = normalizeAllowlist(options?.allowlist);
@@ -888,6 +958,8 @@ export class EuRedact {
     this.allowPatterns = compileAllowPatterns(options?.allowPatterns);
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
     this.includeTypes = normalizeIncludeTypes(options?.includeTypes);
+    checkMasking(options ?? {});
+    this.masking = { maskStyle: options?.maskStyle, maskChar: options?.maskChar, replacement: options?.replacement };
   }
 
   /**
@@ -976,6 +1048,42 @@ export class EuRedact {
     return domains;
   }
 
+  /**
+   * The label function a call's masking options ask for, with the cache key it
+   * contributes (null: do not cache), or null for the default labels.
+   */
+  private maskingFor(options: RedactOptions): { labelFor: LabelFor; key: string | null } | null {
+    // A call's maskChar needs a style to apply to: its own, or the instance's.
+    checkMasking({ ...options, maskStyle: options.maskStyle ?? this.masking.maskStyle });
+    const style = options.maskStyle ?? this.masking.maskStyle ?? null;
+    const char = options.maskChar ?? this.masking.maskChar ?? null;
+    const replacement = options.replacement ?? this.masking.replacement ?? null;
+    let masking: { labelFor: LabelFor; key: string | null } | null;
+    if (replacement !== null) {
+      masking = {
+        labelFor: (det) => {
+          const out: unknown = replacement(det);
+          if (typeof out !== "string") throw new TypeError(`replacement returned ${typeof out}, not string`);
+          return out;
+        },
+        key: null,
+      };
+    } else if (style === null || style === "label") {
+      masking = null;
+    } else {
+      const c = char ?? "*";
+      masking = style === "mask"
+        ? { labelFor: (_det, value) => maskedValue(value, c, 0), key: `mask:${c}` }
+        : { labelFor: (_det, value) => maskedValue(value, c, countAlnum(value) >= PARTIAL_MINIMUM ? PARTIAL_VISIBLE : 0),
+            key: `partial:${c}` };
+    }
+    if (masking !== null && (options.tokenize || options.referentialIntegrity)) {
+      throw new Error("maskStyle and replacement choose the replacement themselves; "
+        + "they cannot be combined with tokenize or referentialIntegrity");
+    }
+    return masking;
+  }
+
   /** The label function for one call, given its output options. */
   private labelFor(referentialIntegrity: boolean, tokenMapper: TokenMapper | null): LabelFor {
     if (tokenMapper !== null) return tokenMapper.getToken;
@@ -1006,6 +1114,7 @@ export class EuRedact {
    * under-redaction wearing a plausible face.
    */
   private async redactViaCloud(text: string, options: RedactOptions): Promise<RedactResult> {
+    const masking = this.maskingFor(options);
     const { CloudClient } = await import("./cloud/client.js");
     const { CloudError, TooLargeError } = await import("./cloud/errors.js");
     const { resolveChunking, runChunked } = await import("./cloud/chunking.js");
@@ -1076,7 +1185,7 @@ export class EuRedact {
     const tokenMapper = options.tokenize ? new TokenMapper(text, detections) : null;
     return {
       ...local,
-      redactedText: applyReplacements(text, detections, this.labelFor(false, tokenMapper)),
+      redactedText: applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
       detections,
       source: "cloud",
       tokens: tokenMapper ? tokenMapper.tokens : {},
@@ -1156,7 +1265,11 @@ export class EuRedact {
     // cached tokenized result gave a second call on the same text the same
     // tokens, linking the two, and kept the mapping on the instance
     // (rules-engine#177). Neither looked up nor stored.
-    const cache = context !== null || tokenize ? false : (options.cache ?? true);
+    const masking = this.maskingFor(options);
+    // A caller's replacement function may not be deterministic, so its output
+    // is never reused; a mask style is keyed like any other output option.
+    const cache = context !== null || tokenize || (masking !== null && masking.key === null)
+      ? false : (options.cache ?? true);
 
     const [normalizedText, offsetMapping] = normalize(text);
 
@@ -1174,7 +1287,8 @@ export class EuRedact {
     const allowKey = (allowed.size ? JSON.stringify([...allowed.keys()].sort()) : "")
       + (domains.size ? "|dom=" + JSON.stringify([...domains.keys()].sort()) : "")
       + (excluded.size ? "|excl=" + JSON.stringify([...excluded].sort()) : "")
-      + (patterns.length ? "|pat=" + JSON.stringify(patterns.map(([p]) => p)) : "");
+      + (patterns.length ? "|pat=" + JSON.stringify(patterns.map(([p]) => p)) : "")
+      + (masking?.key ? "|mask=" + masking.key : "");
     // The BIC registry decides which BICs are valid, so a new one must not be
     // answered from results computed under the old (rules-engine#150).
     const cacheMode = `rules|dates=${detectDates}|hint=${hintKey}|ri=${referentialIntegrity}`
@@ -1223,7 +1337,7 @@ export class EuRedact {
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 
     const tokenMapper = tokenize ? new TokenMapper(text, detections) : null;
-    const redacted = applyReplacements(text, detections, this.labelFor(referentialIntegrity, tokenMapper));
+    const redacted = applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(referentialIntegrity, tokenMapper));
 
     // Report the inference so it can be audited. Spans in `evidence` are
     // offsets into the normalised text that was scanned; unlike `detections`,

@@ -126,6 +126,9 @@ euredact.redact(
     allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
     include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
     idempotency_key: str | None = None,
@@ -154,6 +157,9 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | *(none)* | — | Default: each span becomes `[ENTITY_TYPE]`. |
 | `referential_integrity` | `False` | Replace each distinct value with a consistent label (`EMAIL_1`). Labels persist **on the instance** across calls, so two documents sharing a value get the same label. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
+| `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `mask_char`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
+| `mask_char` | `"*"` | The character `"mask"` and `"partial"` write. |
+| `replacement` | `None` | A function of the `Detection` returning the text to write in its place; overrides `mask_style` and disables the cache. |
 | `allowlist` | `None` | Values never to redact, matched whole and case-insensitively, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
 | `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`rule_kind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
@@ -187,6 +193,9 @@ euredact.redact_batch(
     allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
     include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
 ) -> list[RedactResult]
@@ -316,6 +325,9 @@ EuRedact(
     allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
     include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
 )
 ```
 
@@ -327,6 +339,7 @@ EuRedact(
 | `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `exclude_types` | `None` | Entity types never reported or masked, for every call on this instance. Merged with the per-call value. See [Excluding entity types](#excluding-entity-types). |
 | `include_types` | `None` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
+| `mask_style`, `mask_char`, `replacement` | `None` | The default replacement for every call on this instance; a per-call value overrides each. |
 
 State held on the instance — the result cache, referential-integrity labels and
 custom patterns — is per instance, which is what makes one instance per tenant
@@ -1782,6 +1795,40 @@ characters (`EMAIL_P4RTs`) — leaving a token behind is the worse failure.
 Works in cloud mode: tokens are minted locally, after the response, over the
 local spans and the service's. What is sent to the service always carries
 `[TYPE]` placeholders, never tokens.
+
+## Masking style
+
+By default a value becomes its type, `[EMAIL]`. When people must still
+recognise it (a support desk confirming a card, a payslip showing an
+account), mask it in place instead:
+
+```python
+doc = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel."
+euredact.redact(doc, countries=["BE"], mask_style="mask").redacted_text
+# 'IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.'
+euredact.redact(doc, countries=["BE"], mask_style="partial").redacted_text
+# 'IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.'
+euredact.redact(doc, countries=["BE"], replacement=lambda d: f"<{d.entity_type.value.lower()}>").redacted_text
+# 'IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel.'
+```
+
+- **`"mask"`** replaces every letter and digit with `mask_char` (`"*"` by
+  default; `"█"` works too) and keeps spaces and punctuation, so the shape
+  stays readable.
+- **`"partial"`** shows the last four letters or digits, and only of a value
+  that has at least eight: a postcode or a short code is masked whole. It shows
+  the end of *every* type, an e-mail address's domain included, so it suits
+  identifiers better than names.
+- **`replacement`** is your own function of the `Detection`; it must return
+  text, and overrides `mask_style`. Its results are never cached, since it may
+  not be deterministic.
+- **Not reversible.** These cannot be combined with `tokenize` or
+  `referential_integrity`, and `restore()` does not apply. `detections` still
+  carries every value and offset.
+- **Cloud mode** applies the style to the result. The text sent to the
+  service is masked with labels as always.
+- Set a default with `EuRedact(mask_style=..., mask_char=..., replacement=...)`;
+  a per-call value overrides each.
 
 ## Allowlist
 

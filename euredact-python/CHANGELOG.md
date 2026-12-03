@@ -121,6 +121,25 @@ narrative lives. Sections here use that vocabulary
   Both exist on the instance and at module level, and `CustomPattern` is
   exported.
 
+- **Masking style** *(rules-engine#218)*. The masked text offered labels
+  (`[EMAIL]`), numbered labels and tokens. Callers who must keep a value
+  recognisable (support desks, payslips) rebuilt the text from `detections`
+  themselves. Per call, or as an instance default:
+  - **`mask_style="mask"`:** every letter and digit replaced by `mask_char`
+    (default `*`), separators kept: `**** **** **** ****`.
+  - **`mask_style="partial"`:** the same, but the last four letters or digits
+    are shown when the value has at least eight (`**** **** **** 7034`); a
+    postcode is masked whole.
+  - **`replacement`:** a function of the `Detection` returning the text to
+    write. It overrides the style, and its results are never cached.
+
+  These are not reversible, so combining them with `tokenize` or
+  `referential_integrity` raises. So do an unknown style, a `mask_char` that
+  is not one character or has no style to apply to, and a replacement that
+  returns something other than text. In cloud mode the style applies to the
+  result, while the request is masked with labels as before. Three vectors
+  (`mask-style-*`) pin the styles in both SDKs.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

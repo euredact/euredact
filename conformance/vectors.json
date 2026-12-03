@@ -7,7 +7,7 @@
     "countries": "list of ISO 3166-1 alpha-2 codes, or null for no country hint",
     "mustDetect": "map of entity type -> exact list of detected texts for that type, in document order",
     "mustNotDetect": "list of entity types that must produce no detection",
-    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked) and `includeTypes` (the only entity types reported and masked)",
+    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked) `includeTypes` (the only entity types reported and masked), `maskStyle` and `maskChar` (what replaces a detected value)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
     "customPatterns": "optional list of {name, pattern, validator?, context?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name, context a list of words one of which must be near a match",
     "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
@@ -9370,6 +9370,43 @@
         "CLAIM_NO"
       ],
       "notes": "rules-engine#219: without one of the words nearby, the match is not kept."
+    },
+    {
+      "id": "mask-style-mask",
+      "text": "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "mask"
+      },
+      "expectRedactedText": "IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.",
+      "notes": "rules-engine#218: every letter and digit masked, separators kept."
+    },
+    {
+      "id": "mask-style-partial",
+      "text": "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "partial"
+      },
+      "expectRedactedText": "IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.",
+      "notes": "rules-engine#218: the last four shown, but only on a value with at least eight letters and digits; the postcode is masked whole."
+    },
+    {
+      "id": "mask-style-mask-char",
+      "text": "Bel 0470 12 34 56.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "mask",
+        "maskChar": "█"
+      },
+      "expectRedactedText": "Bel ████ ██ ██ ██.",
+      "notes": "rules-engine#218: the mask character."
     }
   ]
 }

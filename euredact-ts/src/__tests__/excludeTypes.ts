@@ -225,6 +225,13 @@ testAsync("the instance list reaches cloud mode", () =>
     assert.equal(r.redactedText, "Anna Kowalska, Head of IT, mail [EMAIL]");
   }));
 
+testAsync("maskStyle masks the cloud result but the request keeps its labels (rules-engine#218)", () =>
+  withCloud(async (sent) => {
+    const r = await new EuRedact().redactAsync(CLOUD_DOC, { countries: ["BE"], mode: "cloud", maskStyle: "mask" });
+    assert.deepEqual(sent, ["Anna Kowalska, Head of IT, mail [EMAIL]"]);
+    assert.equal(r.redactedText, "**** ********, **** ** **, mail ****@*******.**");
+  }));
+
 // ── LOCATION, the cloud model's type from gen 13 on (rules-engine#134) ──────
 
 const LOCATION_DOC = "Anna Weber woont in Mechelen.";

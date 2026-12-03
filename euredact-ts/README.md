@@ -119,6 +119,9 @@ interface RedactOptions {
   allowPatterns?: string[] | null;  // regexes a detection may match whole to be kept
   excludeTypes?: string[] | null;   // entity types neither reported nor masked
   includeTypes?: string[] | null;   // the only entity types reported and masked
+  maskStyle?: "label" | "mask" | "partial" | null; // what replaces a value
+  maskChar?: string | null;         // the character "mask" and "partial" write
+  replacement?: ((d: Detection) => string) | null; // your own replacement
   detectDates?: boolean;            // include DOB / date of death
   cache?: boolean;                  // reuse results for identical input
   idempotencyKey?: string;          // mode: "cloud" only; see the table below
@@ -142,6 +145,9 @@ interface RedactOptions {
 | *(none)* | — | Default: each span becomes `[ENTITY_TYPE]`. |
 | `referentialIntegrity` | `false` | Consistent label per distinct value (`EMAIL_1`), persisting **on the instance** across calls. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
+| `maskStyle` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `maskChar`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referentialIntegrity`. See [Masking style](#masking-style). |
+| `maskChar` | `"*"` | The character `"mask"` and `"partial"` write. |
+| `replacement` | `null` | A function of the `Detection` returning the text to write in its place; overrides `maskStyle` and disables the cache. |
 | `allowlist` | `null` | Values never to redact, whole-span and case-insensitive, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlistDomains` | `null` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
 | `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`ruleKind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
@@ -268,6 +274,9 @@ new EuRedact({
   allowPatterns?: string[] | null,
   excludeTypes?: string[] | null,
   includeTypes?: string[] | null,
+  maskStyle?: "label" | "mask" | "partial" | null,
+  maskChar?: string | null,
+  replacement?: ((d: Detection) => string) | null,
 })
 ```
 
@@ -279,6 +288,7 @@ new EuRedact({
 | `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `excludeTypes` | `null` | Entity types never reported or masked, for every call on this instance. See [Excluding entity types](#excluding-entity-types). |
 | `includeTypes` | `null` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
+| `maskStyle`, `maskChar`, `replacement` | `null` | The default replacement for every call on this instance; a per-call value overrides each. |
 
 The result cache, referential-integrity labels and custom patterns are all per
 instance, which is what makes one instance per tenant the right default.
@@ -1595,6 +1605,40 @@ characters (`EMAIL_P4RTs`) — leaving a token behind is the worse failure.
 Works in cloud mode via `redactAsync`: tokens are minted locally, after the
 response, over the local spans and the service's. What is sent to the service
 always carries `[TYPE]` placeholders, never tokens.
+
+## Masking style
+
+By default a value becomes its type, `[EMAIL]`. When people must still
+recognise it (a support desk confirming a card, a payslip showing an
+account), mask it in place instead:
+
+```ts
+const doc = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.";
+redact(doc, { countries: ["BE"], maskStyle: "mask" }).redactedText;
+// 'IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.'
+redact(doc, { countries: ["BE"], maskStyle: "partial" }).redactedText;
+// 'IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.'
+redact(doc, { countries: ["BE"], replacement: (d) => `<${String(d.entityType).toLowerCase()}>` }).redactedText;
+// 'IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel.'
+```
+
+- **`"mask"`** replaces every letter and digit with `maskChar` (`"*"` by
+  default; `"█"` works too) and keeps spaces and punctuation, so the shape
+  stays readable.
+- **`"partial"`** shows the last four letters or digits, and only of a value
+  that has at least eight: a postcode or a short code is masked whole. It shows
+  the end of *every* type, an e-mail address's domain included, so it suits
+  identifiers better than names.
+- **`replacement`** is your own function of the `Detection`; it must return
+  text, and overrides `maskStyle`. Its results are never cached, since it may
+  not be deterministic.
+- **Not reversible.** These cannot be combined with `tokenize` or
+  `referentialIntegrity`, and `restore()` does not apply. `detections` still
+  carries every value and offset.
+- **Cloud mode** applies the style to the result. The text sent to the
+  service is masked with labels as always.
+- Set a default with `new EuRedact({ maskStyle, maskChar, replacement })`;
+  a per-call value overrides each.
 
 ## Allowlist
 
