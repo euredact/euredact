@@ -6,6 +6,7 @@ import bisect
 import re
 import threading
 from dataclasses import replace
+from typing import Callable
 
 from euredact.rules import cues
 from euredact.rules import evidence as evidence_mod
@@ -24,6 +25,7 @@ from euredact.rules.suppressors import (
     should_suppress_claim,
     should_suppress_span,
 )
+from euredact.rules.validators import VALIDATORS
 from euredact.types import CountryEvidence, Detection, DetectionSource, EntityType
 
 
@@ -404,14 +406,30 @@ class RuleEngine:
         self._loaded_countries: set[str] = set()
         self._lock = threading.Lock()
 
-    def add_custom_pattern(self, name: str, pattern: str) -> None:
+    def add_custom_pattern(
+        self, name: str, pattern: str,
+        validator: str | Callable[[str], bool] | None = None,
+    ) -> None:
         """Add a user-defined regex pattern that is detected as *name*.
 
+        *validator* is a built-in validator's name (``"luhn"``, ``"iban"``,
+        ...) or a function of the matched text: a match it rejects is no
+        candidate, and one it accepts ranks as validated (rules-engine#216).
+
         Raises ValueError if the pattern is syntactically invalid or
-        contains constructs likely to cause catastrophic backtracking.
+        contains constructs likely to cause catastrophic backtracking, or if
+        *validator* names no built-in validator; TypeError if it is neither a
+        name nor callable.
         """
         _validate_custom_pattern(pattern)
-        pdef = PatternDef(entity_type=name, pattern=pattern)
+        if isinstance(validator, str):
+            if validator not in VALIDATORS:
+                raise ValueError(
+                    f"unknown validator {validator!r}; the built-in validators are "
+                    + ", ".join(sorted(VALIDATORS)))
+        elif validator is not None and not callable(validator):
+            raise TypeError("validator must be a built-in validator's name or a callable")
+        pdef = PatternDef(entity_type=name, pattern=pattern, validator=validator)
         with self._lock:
             self._matcher.add_pattern(pdef, "CUSTOM")
             self._matcher.compile()
@@ -562,7 +580,10 @@ class RuleEngine:
             is_valid = self._matcher.validate(m)
             if is_valid:
                 validated.append((m, m.pattern_def.validator is not None))
-            elif m.pattern_def.validator is not None:
+            elif m.pattern_def.validator is not None and m.country_code != "CUSTOM":
+                # A custom pattern's validator is the caller's filter, not a
+                # checksum the engine can reason about: its rejection casts no
+                # demotion zone, and no label rescues it (rules-engine#216).
                 cued = (m.pattern_def.entity_type in _RESCUE_TARGETS
                         and cues.cued_type(text, m.start) == m.pattern_def.entity_type)
                 if not m.pattern_def.requires_context:

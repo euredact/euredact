@@ -227,6 +227,8 @@ const result = redact("Contact EMP-123456 for details");
 
 Custom patterns slot into the priority-aware deduplication system between validated built-in patterns and regex-only built-in patterns.
 
+A custom pattern can carry a `validator`, a built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function of the matched text, and the engine filters its matches before overlaps are resolved: `add_custom_pattern("MEMBER_NO", r"\b\d{12}\b", validator="luhn")`, `addCustomPattern("MEMBER_NO", "\\b\\d{12}\\b", { validator: "luhn" })`. See the SDK READMEs.
+
 ## Secret / API Key Detection
 
 Built-in detection for API keys, tokens, and passwords:

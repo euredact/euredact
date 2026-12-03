@@ -719,9 +719,19 @@ class EuRedact:
         self._custom_names: set[str] = set()
         self._exclude_types = normalize_exclude_types(exclude_types)
 
-    def add_custom_pattern(self, name: str, pattern: str) -> None:
-        """Register a custom regex pattern detected as *name*."""
-        self._engine.add_custom_pattern(name, pattern)
+    def add_custom_pattern(
+        self, name: str, pattern: str,
+        validator: str | Callable[[str], bool] | None = None,
+    ) -> None:
+        """Register a custom regex pattern detected as *name*.
+
+        *validator*, optional, filters its matches inside the engine: a
+        built-in validator's name (``"luhn"``, ``"iban"``, ...) or a function
+        that takes the matched text and returns whether it is one. A rejected
+        match leaves its span to the built-in patterns; an accepted one ranks
+        as validated. A function that raises keeps the match, and warns once.
+        """
+        self._engine.add_custom_pattern(name, pattern, validator)
         self._custom_names.add(name)
         self._cache.clear()
 

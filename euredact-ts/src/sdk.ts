@@ -6,7 +6,7 @@ import { RuleEngine } from "./rules/engine.js";
 import { DocumentContext } from "./rules/context.js";
 import { weightsToRanking } from "./rules/evidence.js";
 import { registryGeneration } from "./rules/bicRegistry.js";
-import { DetectionSource, EntityType, canonicalType, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
+import { DetectionSource, EntityType, canonicalType, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
 import type { ChunkingOptions } from "./cloud/chunking.js";
 
 const DATE_TYPES = new Set<EntityType | string>([EntityType.DOB, EntityType.DATE_OF_DEATH]);
@@ -670,6 +670,13 @@ class ReferentialMapper {
   }
 }
 
+/** Options for {@link EuRedact.addCustomPattern} (rules-engine#216). */
+export interface CustomPatternOptions {
+  /** A built-in validator's name ("luhn", "iban", ...) or a function of the
+   *  matched text; a match it rejects is no candidate. */
+  validator?: string | CustomValidator | null;
+}
+
 export interface RedactOptions {
   /**
    * Scope. Detections attributed elsewhere are flagged `outOfScope`, never
@@ -800,8 +807,16 @@ export class EuRedact {
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
   }
 
-  addCustomPattern(name: string, pattern: string): void {
-    this.engine.addCustomPattern(name, pattern);
+  /**
+   * Register a custom regex pattern detected as `name`. `options.validator`,
+   * optional, filters its matches inside the engine: a built-in validator's
+   * name ("luhn", "iban", ...) or a function that takes the matched text and
+   * returns whether it is one. A rejected match leaves its span to the
+   * built-in patterns; an accepted one ranks as validated. A function that
+   * throws keeps the match, and warns once.
+   */
+  addCustomPattern(name: string, pattern: string, options?: CustomPatternOptions): void {
+    this.engine.addCustomPattern(name, pattern, options?.validator ?? null);
     this.customNames.add(name);
     this.cache.clear();
   }

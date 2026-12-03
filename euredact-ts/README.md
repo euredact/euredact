@@ -180,14 +180,20 @@ function redactBatch(texts: string[], options?: RedactOptions): RedactResult[];
 Process multiple texts efficiently. Loads country configs once. Returns results
 in the same order as the input.
 
-#### `addCustomPattern(name, pattern)`
+#### `addCustomPattern(name, pattern, options?)`
 
 ```ts
-function addCustomPattern(name: string, pattern: string): void;
+function addCustomPattern(name: string, pattern: string, options?: CustomPatternOptions): void;
+
+interface CustomPatternOptions {
+  validator?: string | ((value: string) => boolean) | null;
+}
 ```
 
 Register a custom regex pattern. Matches are reported with `name` as the entity
-type. See [Custom Patterns](#custom-patterns) below.
+type. `options.validator`, optional, filters the matches inside the engine: a
+built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function. See
+[Custom Patterns](#custom-patterns) below.
 
 The pattern is a JavaScript regular expression, compiled with the `u` flag, and
 JavaScript's `\w`, `\d` and `\b` are ASCII where Python's are Unicode:
@@ -1353,7 +1359,49 @@ console.log(result.redactedText);
 - Custom patterns are always active regardless of the `countries` option
 - In overlap resolution, custom patterns have higher priority than built-in
   regex-only patterns but lower priority than built-in patterns with a passing
-  checksum validator
+  checksum validator. A custom pattern with a validator that accepts the match
+  ranks with the checksummed patterns; on the same span, the built-in one wins
+
+### Validating Matches
+
+A regex alone often matches too much. Give the pattern a `validator` and the
+engine checks every match itself, before overlaps are resolved:
+
+```ts
+import { addCustomPattern } from "euredact";
+
+// A built-in validator, by name: the same check the engine uses for its own types
+addCustomPattern("MEMBER_NO", String.raw`\b\d{12}\b`, { validator: "luhn" });
+
+// Or your own function: it gets the matched text and returns whether to keep it
+addCustomPattern("POLICY_NO", String.raw`\bPOL-\d{9}\b`, {
+  validator: (value) => {
+    const d = value.slice(4);
+    let sum = 0;
+    for (let i = 0; i < 8; i++) sum += Number(d[i]) * (9 - i);
+    return sum % 11 === Number(d[8]);
+  },
+});
+```
+
+- **A rejected match is not a candidate.** The built-in patterns can still claim
+  its span, so a phone number your pattern also matched is masked as `[PHONE]`.
+  Filtering the results after `redact()` cannot do that: by then the rejected
+  match has already won the span and been masked into `redactedText`.
+- **What the validator sees:** the matched text, as the patterns read it, after
+  Unicode NFC and with digits from other scripts as ASCII. A built-in validator
+  checks the whole match, so keep a prefix such as `POL-` out of the pattern, or
+  write your own function.
+- **Built-in names:** the same names as the Python SDK, such as `luhn`, `iban`,
+  `bsn`, `vin` and `imei`. An unknown name throws an `Error`; anything that is
+  neither a name nor a function throws a `TypeError`.
+- **The function must be synchronous.** Its result is read as a boolean, so a
+  `Promise` counts as `true`.
+- **A function that throws keeps the match**, and warns once with `console.warn`.
+  A broken filter must not leave values in the clear.
+- **No rescue, no demotion:** a rejected custom match is simply dropped. It does
+  not cast the failed-checksum zone a built-in validator's failure does, and no
+  label rescues it.
 
 ### Instance Isolation
 

@@ -1,4 +1,5 @@
-import { DetectionSource, EntityType, type CountryConfig, type CountryEvidence, type Detection, type PatternDef } from "../types.js";
+import { DetectionSource, EntityType, type CountryConfig, type CountryEvidence, type CustomValidator, type Detection, type PatternDef } from "../types.js";
+import { VALIDATORS } from "./validators.js";
 import { MultiPatternMatcher, type RawMatch } from "./matchers.js";
 import { activateScratch, labelledAPassport, shouldSuppress, SuppressionScratch } from "./suppressors.js";
 import { CUE_TARGETS, CUE_WINDOW, RESCUE_TARGETS, cuedType, retypedBy } from "./cues.js";
@@ -134,10 +135,23 @@ export class RuleEngine {
   private matcher = new MultiPatternMatcher();
   private loadedCountries = new Set<string>();
 
-  addCustomPattern(name: string, pattern: string): void {
+  /**
+   * `validator` is a built-in validator's name ("luhn", "iban", ...) or a
+   * function of the matched text: a match it rejects is no candidate, and one
+   * it accepts ranks as validated (rules-engine#216). An unknown name throws.
+   */
+  addCustomPattern(name: string, pattern: string, validator: string | CustomValidator | null = null): void {
     validateCustomPattern(pattern);
+    if (typeof validator === "string") {
+      if (!Object.hasOwn(VALIDATORS, validator)) {
+        throw new Error(`unknown validator ${JSON.stringify(validator)}; the built-in validators are `
+          + Object.keys(VALIDATORS).sort().join(", "));
+      }
+    } else if (validator !== null && typeof validator !== "function") {
+      throw new TypeError("validator must be a built-in validator's name or a function");
+    }
     const pdef: PatternDef = {
-      entityType: name, pattern, validator: null,
+      entityType: name, pattern, validator,
       description: "", contextKeywords: [], requiresContext: false,
     };
     this.matcher.addPattern(pdef, "CUSTOM");
@@ -272,7 +286,9 @@ export class RuleEngine {
     for (const m of rawMatches) {
       if (this.matcher.validate(m)) {
         validated.push({ match: m, hasValidValidator: m.patternDef.validator !== null });
-      } else if (m.patternDef.validator !== null) {
+      } else if (m.patternDef.validator !== null && m.countryCode !== "CUSTOM") {
+        // A custom pattern's validator is the caller's filter, not a checksum:
+        // no demotion zone, no rescue (rules-engine#216).
         const cued = RESCUE_TARGETS.has(String(m.patternDef.entityType))
           && cuedType(text, m.start) === m.patternDef.entityType;
         if (!m.patternDef.requiresContext) {

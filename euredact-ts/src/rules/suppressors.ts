@@ -448,7 +448,7 @@ function suppressReference(text: string, match: RawMatch): boolean {
   // A mod-97 checksum outranks a reference word: "Pay invoice:
   // NL91ABNA0417164300", "Patiënt #85031928479" (rules-engine#152).
   const v = match.patternDef.validator;
-  if (v !== null && STRONG_CHECKSUMS.has(v) && VALIDATORS[v](match.text)) return false;
+  if (typeof v === "string" && STRONG_CHECKSUMS.has(v) && VALIDATORS[v](match.text)) return false;
   // Nor does a Danish CPR: case work files a matter under it ("Sag:
   // 2002085636"), so a reference label is no evidence against it
   // (rules-engine#195).

@@ -42,6 +42,11 @@ _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domain
 
 def _redact(sdk, case):
     options = {_OPTION_NAMES[k]: v for k, v in (case.get("options") or {}).items()}
+    if case.get("customPatterns"):
+        # Registrations are per instance, so a case that makes some gets its own.
+        sdk = EuRedact()
+        for p in case["customPatterns"]:
+            sdk.add_custom_pattern(p["name"], p["pattern"], validator=p.get("validator"))
     return sdk.redact(
         case["text"],
         countries=case.get("countries"),

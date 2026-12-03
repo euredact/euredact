@@ -27,6 +27,10 @@ which both test suites run.
 
 ## [Unreleased]
 
+### Added
+
+- `add_custom_pattern` / `addCustomPattern` take a `validator`: a built-in validator's name (`"luhn"`, `"iban"`, ...) or a function of the matched text. The engine filters the custom matches itself, before overlaps are resolved, so a rejected match leaves its span to the built-in patterns. A function that raises keeps the match and warns once. *(rules-engine#216)*
+
 ### Fixed
 
 - The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*

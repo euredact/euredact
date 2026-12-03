@@ -1,7 +1,7 @@
 export { EntityType, DetectionSource, LEGACY_TYPE_ALIASES, canonicalType } from "./types.js";
-export type { ChunkInfo, CloudInfo, Detection, Exemption, RedactResult, Review, Unlocated, Usage, UsageFactor, CountryEvidence } from "./types.js";
+export type { ChunkInfo, CloudInfo, CustomValidator, Detection, Exemption, RedactResult, Review, Unlocated, Usage, UsageFactor, CountryEvidence } from "./types.js";
 export { DocumentContext } from "./rules/context.js";
-export { EuRedact, restore, type RedactOptions } from "./sdk.js";
+export { EuRedact, restore, type CustomPatternOptions, type RedactOptions } from "./sdk.js";
 export type { ChunkingOptions } from "./cloud/chunking.js";
 // Not COUNTRY_CONFIGS, getBicRegistry or SEED_BIC6_PREFIXES: engine internals, and
 // COUNTRY_CONFIGS is mutable (emptying it disabled detection). 1.0 freezes what is
@@ -50,6 +50,7 @@ export {
 
 import { EuRedact, type RedactOptions } from "./sdk.js";
 import type { RedactResult } from "./types.js";
+import type { CustomPatternOptions } from "./sdk.js";
 import { COUNTRY_CONFIGS } from "./rules/countries/index.js";
 
 let _instance: EuRedact | null = null;
@@ -80,8 +81,8 @@ export function redactAsync(
   return getInstance().redactAsync(text, options);
 }
 
-export function addCustomPattern(name: string, pattern: string): void {
-  getInstance().addCustomPattern(name, pattern);
+export function addCustomPattern(name: string, pattern: string, options?: CustomPatternOptions): void {
+  getInstance().addCustomPattern(name, pattern, options);
 }
 
 export function clear(): void {

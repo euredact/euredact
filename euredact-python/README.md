@@ -231,11 +231,17 @@ the first item.
 #### `euredact.add_custom_pattern()`
 
 ```python
-euredact.add_custom_pattern(name: str, pattern: str) -> None
+euredact.add_custom_pattern(
+    name: str,
+    pattern: str,
+    validator: str | Callable[[str], bool] | None = None,
+) -> None
 ```
 
 Register a custom regex pattern. Matches are reported with `name` as the entity
-type. See [Custom Patterns](#custom-patterns) below for details and examples.
+type. `validator`, optional, filters the matches inside the engine: a built-in
+validator's name (`"luhn"`, `"iban"`, ...) or your own function. See
+[Custom Patterns](#custom-patterns) below for details and examples.
 
 #### `euredact.restore()`
 
@@ -1472,10 +1478,47 @@ for d in result.detections:
   tags (e.g. `[EMPLOYEE_ID]`)
 - `pattern` is a Python regular expression (same syntax as `re` module)
 - Custom patterns are always active regardless of the `countries` parameter
-- Custom patterns have no validator (they are purely regex-based)
 - In overlap resolution, custom patterns have higher priority than built-in
   regex-only patterns but lower priority than built-in patterns with a passing
-  checksum validator
+  checksum validator. A custom pattern with a validator that accepts the match
+  ranks with the checksummed patterns; on the same span, the built-in one wins
+
+### Validating Matches
+
+A regex alone often matches too much. Give the pattern a `validator` and the
+engine checks every match itself, before overlaps are resolved:
+
+```python
+import euredact
+
+# A built-in validator, by name: the same check the engine uses for its own types
+euredact.add_custom_pattern("MEMBER_NO", r"\b\d{12}\b", validator="luhn")
+
+# Or your own function: it gets the matched text and returns whether to keep it
+def policy_check(value: str) -> bool:
+    digits = value.removeprefix("POL-")
+    return sum(int(d) * (9 - i) for i, d in enumerate(digits[:8])) % 11 == int(digits[8])
+
+euredact.add_custom_pattern("POLICY_NO", r"\bPOL-\d{9}\b", validator=policy_check)
+```
+
+- **A rejected match is not a candidate.** The built-in patterns can still claim
+  its span, so a phone number your pattern also matched is masked as `[PHONE]`.
+  Filtering the results after `redact()` cannot do that: by then the rejected
+  match has already won the span and been masked into `redacted_text`.
+- **What the validator sees:** the matched text, as the patterns read it, after
+  Unicode NFC and with digits from other scripts as ASCII. A built-in validator
+  checks the whole match, so keep a prefix such as `POL-` out of the pattern, or
+  write your own function.
+- **Built-in names:** the names in `euredact.rules.validators.VALIDATORS`, such as
+  `luhn`, `iban`, `bsn`, `vin` and `imei`. They are the same in the TypeScript
+  SDK. An unknown name raises `ValueError`; anything that is neither a name nor
+  callable raises `TypeError`.
+- **A function that raises keeps the match**, and warns once with a
+  `RuntimeWarning`. A broken filter must not leave values in the clear.
+- **No rescue, no demotion:** a rejected custom match is simply dropped. It does
+  not cast the failed-checksum zone a built-in validator's failure does, and no
+  label rescues it.
 
 ### Instance Isolation
 
