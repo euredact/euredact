@@ -84,6 +84,12 @@ def test_conformance_vector(conformance_sdk, case):
             f"{case['id']}: {etype} expected {expected}, got {got.get(etype, [])}"
         )
 
+    rules = {d.text: d.rule for d in result.detections}
+    for value, rule in (case.get("expectRules") or {}).items():
+        assert rules.get(value) == rule, (
+            f"{case['id']}: rule of {value!r} expected {rule!r}, got {rules.get(value)!r}"
+        )
+
 
 def test_vector_ids_are_unique():
     ids = [c["id"] for c in CASES]

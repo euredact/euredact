@@ -303,8 +303,16 @@ interface Detection {
   outOfScope?: boolean;            // Attributed outside the declared `countries`.
                                    // Flagged, never dropped.
   score?: number | null;           // Cloud spans: the calibrated score in [0, 1]
+  rule?: string | null;            // Rules detections: the rule that found it; absent for cloud spans
 }
 ```
+
+**`rule`** says why a rules detection was made, in the same words in both SDKs:
+the pattern's description (`"Danish license plate — AA XX XXX, spaced"`),
+`"Custom pattern CASE_REF"`, or a structural detector (`"Card number behind its
+label"`). It ends in `" — retyped by its label"` when a label overruled the
+pattern's type, and `" — check digit failed, kept for its label"` when a label
+kept a value whose checksum failed. Quote it in a false-positive report.
 
 **`confidence`** describes how the *type* was arrived at. It never says anything
 about whether the span is masked — every detection is, at every level.

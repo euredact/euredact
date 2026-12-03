@@ -34,6 +34,7 @@ function detectJsonDob(text: string): Detection[] {
         source: DetectionSource.RULES,
         country: null,
         confidence: "high",
+        rule: "Date of birth in a JSON field named for it",
       });
     }
   }
@@ -84,6 +85,7 @@ function detectCsvDob(text: string): Detection[] {
           source: DetectionSource.RULES,
           country: null,
           confidence: "high",
+          rule: "Date of birth in a column headed for it",
         });
       }
     }
@@ -106,7 +108,7 @@ export function detectUnderscoredCpr(text: string): Detection[] {
     const start = m.index! + 1;
     out.push({
       entityType: EntityType.NATIONAL_ID, start, end: start + m[1].length, text: m[1],
-      source: DetectionSource.RULES, country: "DK", confidence: "high",
+      source: DetectionSource.RULES, country: "DK", confidence: "high", rule: "Danish CPR number after an underscore",
     });
   }
   return out;
@@ -216,14 +218,20 @@ function wordBeforeValue(text: string, at: number, stop: number): string {
   return text.slice(j, i).toLowerCase();
 }
 
+/** `Detection.rule` of a partial value found behind its label (rules-engine#222). */
+const PARTIAL_RULES: Partial<Record<string, string>> = {
+  [EntityType.VIN]: "Partial VIN behind its label",
+  [EntityType.CREDIT_CARD]: "Partial card number behind its label",
+};
+
 export function detectPartialValues(text: string): Detection[] {
   const found = new Map<number, Detection>();
-  const add = (start: number, end: number, entityType: EntityType): void => {
+  const add = (start: number, end: number, entityType: EntityType, rule: string): void => {
     const prev = found.get(start);
     if (prev === undefined || prev.end < end) {
       found.set(start, {
         entityType, start, end, text: text.slice(start, end),
-        source: DetectionSource.RULES, country: null, confidence: "high",
+        source: DetectionSource.RULES, country: null, confidence: "high", rule,
       });
     }
   };
@@ -235,7 +243,7 @@ export function detectPartialValues(text: string): Detection[] {
       if (window + m.index! + m[0].length !== dEnd) continue;
       const entityType = partialType(text, window + m.index!, m[2]);
       if (entityType !== null) {
-        add(dEnd - m[2].length - (m[1]?.length ?? 0), dEnd, entityType);
+        add(dEnd - m[2].length - (m[1]?.length ?? 0), dEnd, entityType, PARTIAL_RULES[entityType]!);
       }
       break;
     }
@@ -245,13 +253,13 @@ export function detectPartialValues(text: string): Detection[] {
     for (const m of text.matchAll(PARTIAL_AFTER_MASK)) {
       const at = m.index!;
       if (maskStartsHere(text, at) && partialType(text, at, m[2]) === EntityType.CREDIT_CARD) {
-        add(at, at + m[0].length, EntityType.CREDIT_CARD);
+        add(at, at + m[0].length, EntityType.CREDIT_CARD, PARTIAL_RULES[EntityType.CREDIT_CARD]!);
       }
     }
     for (const m of text.matchAll(MASKED_PAN)) {
       const at = m.index!;
       if (maskStartsHere(text, at)) {
-        add(at, at + m[0].length, EntityType.CREDIT_CARD);
+        add(at, at + m[0].length, EntityType.CREDIT_CARD, "Masked card number");
       }
     }
   }
@@ -291,6 +299,7 @@ export function detectLabelledCardNumbers(text: string): Detection[] {
     out.push({
       entityType: EntityType.CREDIT_CARD, start, end, text: m[0],
       source: DetectionSource.RULES, country: null, confidence: "high",
+      rule: "Card number behind its label",
     });
   }
   return out;

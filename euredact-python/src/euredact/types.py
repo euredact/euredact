@@ -189,6 +189,14 @@ class Detection:
     A review aid only. It covers what the model found, never what it missed,
     so it must not be used to drop a redaction.
     """
+    rule: str | None = None
+    """For a rules detection, the rule that found it: the pattern's description
+    ("Danish license plate — AA XX XXX, spaced"), ``"Custom pattern NAME"``,
+    or a structural detector ("Card number behind its label"). It is suffixed
+    " — retyped by its label" when a label overruled the pattern's type, and
+    " — check digit failed, kept for its label" when a label kept a value whose
+    checksum failed. The same text in both SDKs. ``None`` for a cloud
+    detection (rules-engine#222)."""
 
 
 @dataclass(frozen=True)

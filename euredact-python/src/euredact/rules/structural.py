@@ -60,6 +60,7 @@ def detect_json_dob(text: str) -> list[Detection]:
                 source=DetectionSource.RULES,
                 country=None,
                 confidence="high",
+                rule="Date of birth in a JSON field named for it",
             ))
     return detections
 
@@ -131,6 +132,7 @@ def detect_csv_dob(text: str) -> list[Detection]:
                     source=DetectionSource.RULES,
                     country=None,
                     confidence="high",
+                    rule="Date of birth in a column headed for it",
                 ))
 
         offset += len(line) + 1
@@ -174,6 +176,7 @@ def detect_underscored_cpr(text: str) -> list[Detection]:
             source=DetectionSource.RULES,
             country="DK",
             confidence="high",
+            rule="Danish CPR number after an underscore",
         )
         for m in _UNDERSCORED_CPR.finditer(text)
     ]
@@ -342,6 +345,13 @@ def _word_before_value(text: str, at: int, stop: int) -> str:
     return text[j:i].lower()
 
 
+#: ``Detection.rule`` of a partial value found behind its label (rules-engine#222).
+_PARTIAL_RULES = {
+    EntityType.VIN: "Partial VIN behind its label",
+    EntityType.CREDIT_CARD: "Partial card number behind its label",
+}
+
+
 def detect_partial_values(text: str) -> list[Detection]:
     """The visible end of a VIN or card number behind its label (rules-engine#212).
 
@@ -352,12 +362,12 @@ def detect_partial_values(text: str) -> list[Detection]:
     """
     found: dict[int, Detection] = {}
 
-    def add(start: int, end: int, entity_type: EntityType) -> None:
+    def add(start: int, end: int, entity_type: EntityType, rule: str) -> None:
         if start not in found or found[start].end < end:
             found[start] = Detection(
                 entity_type=entity_type, start=start, end=end,
                 text=text[start:end], source=DetectionSource.RULES,
-                country=None, confidence="high",
+                country=None, confidence="high", rule=rule,
             )
 
     for d in _FOUR_DIGITS.finditer(text):
@@ -370,7 +380,8 @@ def detect_partial_values(text: str) -> list[Detection]:
                 continue
             entity_type = _partial_type(text, window + m.start(), m.group(2))
             if entity_type is not None:
-                add(window + m.start(1 if m.group(1) else 2), d.end(), entity_type)
+                add(window + m.start(1 if m.group(1) else 2), d.end(), entity_type,
+                    _PARTIAL_RULES[entity_type])
             break
     # Every mask the two patterns below accept has one of these in it.
     if any(mask in text for mask in ("***", "•••", "…", "xxxx", "XXXX")):
@@ -378,10 +389,10 @@ def detect_partial_values(text: str) -> list[Detection]:
         for m in _PARTIAL_AFTER_MASK.finditer(text):
             if (_mask_starts_here(text, m.start())
                     and _partial_type(text, m.start(), m.group(2)) is card):
-                add(m.start(1), m.end(2), card)
+                add(m.start(1), m.end(2), card, _PARTIAL_RULES[card])
         for m in _MASKED_PAN.finditer(text):
             if _mask_starts_here(text, m.start()):
-                add(m.start(), m.end(), EntityType.CREDIT_CARD)
+                add(m.start(), m.end(), EntityType.CREDIT_CARD, "Masked card number")
     return sorted(found.values(), key=lambda d: d.start)
 
 
@@ -456,6 +467,7 @@ def detect_labelled_card_numbers(text: str) -> list[Detection]:
         out.append(Detection(
             entity_type=EntityType.CREDIT_CARD, start=start, end=end, text=m.group(),
             source=DetectionSource.RULES, country=None, confidence="high",
+            rule="Card number behind its label",
         ))
     return out
 

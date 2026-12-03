@@ -47,6 +47,25 @@ narrative lives. Sections here use that vocabulary
   reads as `true`. New exported types: `CustomPatternOptions`,
   `CustomValidator`.
 
+- **Which rule found a detection** *(rules-engine#222)*. `Detection.rule` is the
+  description of the pattern or detector behind a rules detection:
+  - a pattern: `"Danish license plate — AA XX XXX, spaced"`;
+  - a custom pattern: `"Custom pattern CASE_REF"`;
+  - a structural detector: `"Card number behind its label"`.
+
+  It gets `" — retyped by its label"` when a label overruled the pattern's
+  type, and `" — check digit failed, kept for its label"` for a rescued value.
+  It is absent for a cloud detection. A false-positive report can now quote the
+  rule instead of needing the engine's source.
+
+  The text is the same in both SDKs. 316 of the 381 TypeScript patterns had no
+  description and now carry the Python one (no pattern changed).
+  `conformance/pattern_descriptions.json`, written by
+  `scripts/pattern_descriptions.py`, is checked by both test suites. Five
+  vectors pin `rule` end to end (`expectRules`). On 7,000 sampled documents
+  the two SDKs give the same rule wherever they give the same span; the 7
+  documents where they differ are span differences already on main.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

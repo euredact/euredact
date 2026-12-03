@@ -268,6 +268,11 @@ _CUE_TARGETS: frozenset[EntityType] = frozenset({
     EntityType.SECRET, EntityType.RESIDENCE_PERMIT,
 })
 
+#: Appended to ``Detection.rule`` when a label kept a value whose check digit
+#: failed, or overruled the pattern's type (rules-engine#222).
+_RULE_RESCUED = " — check digit failed, kept for its label"
+_RULE_RETYPED = " — retyped by its label"
+
 # Which of those a label may also *rescue* — re-admit after its checksum
 # failed. Until 0.3.9 this was the same set as _CUE_TARGETS, and it cannot stay
 # that way: re-typing a span the engine already decided to mask is cheap to be
@@ -429,7 +434,8 @@ class RuleEngine:
                     + ", ".join(sorted(VALIDATORS)))
         elif validator is not None and not callable(validator):
             raise TypeError("validator must be a built-in validator's name or a callable")
-        pdef = PatternDef(entity_type=name, pattern=pattern, validator=validator)
+        pdef = PatternDef(entity_type=name, pattern=pattern, validator=validator,
+                          description=f"Custom pattern {name}")
         with self._lock:
             self._matcher.add_pattern(pdef, "CUSTOM")
             self._matcher.compile()
@@ -1042,6 +1048,12 @@ class RuleEngine:
                     # belongs to a country the caller did not declare while
                     # naming no country at all.
                     entity_type, country, out_of_scope = retyped, None, False
+
+                rule = match.pattern_def.description
+                if confidence == "low":
+                    rule += _RULE_RESCUED
+                if retyped is not None:
+                    rule += _RULE_RETYPED
                     confidence = "medium"
 
                 detection = Detection(
@@ -1053,6 +1065,7 @@ class RuleEngine:
                     country=country,
                     confidence=confidence,
                     out_of_scope=out_of_scope,
+                    rule=rule,
                 )
             else:
                 assert prebuilt is not None

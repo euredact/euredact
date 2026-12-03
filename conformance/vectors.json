@@ -9,7 +9,8 @@
     "mustNotDetect": "list of entity types that must produce no detection",
     "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted) and `excludeTypes` (entity types neither reported nor masked)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
-    "customPatterns": "optional list of {name, pattern, validator?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name"
+    "customPatterns": "optional list of {name, pattern, validator?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name",
+    "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
   },
   "cases": [
     {
@@ -9171,6 +9172,100 @@
       ],
       "expectRedactedText": "Bel [PHONE] morgen.",
       "notes": "rules-engine#216: a rejected custom match is no candidate, so the phone pattern claims the span it would have won."
+    },
+    {
+      "id": "rule-names-the-pattern",
+      "text": "Kenteken: GU92 KPD, IBAN NL91ABNA0417164300.",
+      "countries": [
+        "GB"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "GU92 KPD"
+        ],
+        "BANK_ACCOUNT": [
+          "NL91ABNA0417164300"
+        ]
+      },
+      "expectRules": {
+        "GU92 KPD": "UK licence plate — AA99 AAA",
+        "NL91ABNA0417164300": "Dutch IBAN — NLxx BANK 0123456789"
+      },
+      "notes": "rules-engine#222: Detection.rule is the pattern's description, the same in both SDKs."
+    },
+    {
+      "id": "rule-notes-a-rescued-check-digit",
+      "text": "Rijksregisternummer: 85.03.19-284.73",
+      "countries": [
+        "BE"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "85.03.19-284.73"
+        ]
+      },
+      "expectRules": {
+        "85.03.19-284.73": "Belgian Rijksregisternummer — 11 digits with mod-97 check — check digit failed, kept for its label"
+      },
+      "notes": "rules-engine#222: a label kept a value whose checksum failed."
+    },
+    {
+      "id": "rule-notes-a-retype-by-label",
+      "text": "Αρ. Ταυτότητας: 00892341",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "00892341"
+        ]
+      },
+      "expectRules": {
+        "00892341": "Finnish national phone — retyped by its label"
+      },
+      "notes": "rules-engine#222: the label overruled the pattern's type."
+    },
+    {
+      "id": "rule-names-a-structural-detector",
+      "text": "Kartennummer: 3714496359590, VIN ending 4471",
+      "countries": [
+        "DE"
+      ],
+      "mustDetect": {
+        "CREDIT_CARD": [
+          "3714496359590"
+        ],
+        "VIN": [
+          "4471"
+        ]
+      },
+      "expectRules": {
+        "3714496359590": "Card number behind its label",
+        "4471": "Partial VIN behind its label"
+      },
+      "notes": "rules-engine#222: structural detectors name themselves."
+    },
+    {
+      "id": "rule-names-a-custom-pattern",
+      "text": "Dossier CASE-20260401 geopend.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "CASE_REF",
+          "pattern": "CASE-\\d{8}"
+        }
+      ],
+      "mustDetect": {
+        "CASE_REF": [
+          "CASE-20260401"
+        ]
+      },
+      "expectRules": {
+        "CASE-20260401": "Custom pattern CASE_REF"
+      },
+      "notes": "rules-engine#222: a custom pattern is named as such."
     }
   ]
 }

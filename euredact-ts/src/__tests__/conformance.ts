@@ -25,6 +25,7 @@ interface Case {
   mustNotDetect?: string[];
   options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes">;
   customPatterns?: Array<{ name: string; pattern: string; validator?: string }>;
+  expectRules?: Record<string, string>;
   expectRedactedText?: string;
 }
 
@@ -87,6 +88,10 @@ for (const c of cases) {
     }
     for (const [etype, expected] of Object.entries(c.mustDetect ?? {})) {
       assert.deepEqual(got[etype] ?? [], expected, `${etype} mismatch`);
+    }
+    const rules = new Map(result.detections.map((d) => [d.text, d.rule]));
+    for (const [value, rule] of Object.entries(c.expectRules ?? {})) {
+      assert.equal(rules.get(value), rule, `rule of ${JSON.stringify(value)} mismatch`);
     }
   });
 }

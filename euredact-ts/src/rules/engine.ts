@@ -7,6 +7,11 @@ import { detectLabelledCardNumbers, detectPartialValues, detectStructuralDob, de
 import { COUNTRY_CONFIGS } from "./countries/index.js";
 import * as evidenceMod from "./evidence.js";
 
+/** Appended to `Detection.rule` when a label kept a value whose check digit
+ *  failed, or overruled the pattern's type (rules-engine#222). */
+const RULE_RESCUED = " — check digit failed, kept for its label";
+const RULE_RETYPED = " — retyped by its label";
+
 /**
  * Heuristic to detect nested quantifiers that cause catastrophic backtracking.
  * After stripping escaped chars and character classes, look for an unbounded
@@ -152,7 +157,7 @@ export class RuleEngine {
     }
     const pdef: PatternDef = {
       entityType: name, pattern, validator,
-      description: "", contextKeywords: [], requiresContext: false,
+      description: `Custom pattern ${name}`, contextKeywords: [], requiresContext: false,
     };
     this.matcher.addPattern(pdef, "CUSTOM");
     this.matcher.compile();
@@ -571,6 +576,7 @@ export class RuleEngine {
           country,
           confidence,
           outOfScope,
+          rule: match.patternDef.description + (relabel !== null ? RULE_RETYPED : ""),
         },
       });
     }
@@ -610,6 +616,7 @@ export class RuleEngine {
           country,
           confidence: "low",
           outOfScope: declared !== null && country !== null && !declared.has(match.countryCode),
+          rule: match.patternDef.description + RULE_RESCUED,
         },
       });
     }
