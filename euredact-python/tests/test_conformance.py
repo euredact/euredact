@@ -47,7 +47,8 @@ def _redact(sdk, case):
         # Registrations are per instance, so a case that makes some gets its own.
         sdk = EuRedact()
         for p in case["customPatterns"]:
-            sdk.add_custom_pattern(p["name"], p["pattern"], validator=p.get("validator"))
+            sdk.add_custom_pattern(p["name"], p["pattern"], validator=p.get("validator"),
+                                   context=p.get("context"))
     return sdk.redact(
         case["text"],
         countries=case.get("countries"),

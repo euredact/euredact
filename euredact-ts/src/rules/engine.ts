@@ -144,8 +144,14 @@ export class RuleEngine {
    * `validator` is a built-in validator's name ("luhn", "iban", ...) or a
    * function of the matched text: a match it rejects is no candidate, and one
    * it accepts ranks as validated (rules-engine#216). An unknown name throws.
+   *
+   * `context`, if given, gates the pattern on a nearby label, as the built-in
+   * label-gated patterns are: a match is kept only with one of the words
+   * within 150 characters of it, or in its column header, compared
+   * case-insensitively (rules-engine#219).
    */
-  addCustomPattern(name: string, pattern: string, validator: string | CustomValidator | null = null): void {
+  addCustomPattern(name: string, pattern: string, validator: string | CustomValidator | null = null,
+                   context: string[] | null = null): void {
     validateCustomPattern(pattern);
     if (typeof validator === "string") {
       if (!Object.hasOwn(VALIDATORS, validator)) {
@@ -155,9 +161,18 @@ export class RuleEngine {
     } else if (validator !== null && typeof validator !== "function") {
       throw new TypeError("validator must be a built-in validator's name or a function");
     }
+    if (context !== null) {
+      if (!Array.isArray(context) || !context.every((w) => typeof w === "string" && w.trim() !== "")) {
+        throw new TypeError("context must be an array of non-empty words");
+      }
+      if (context.length === 0) {
+        throw new Error("context is empty, so no match could be kept; pass null for an ungated pattern");
+      }
+    }
     const pdef: PatternDef = {
       entityType: name, pattern, validator,
-      description: `Custom pattern ${name}`, contextKeywords: [], requiresContext: false,
+      description: `Custom pattern ${name}`,
+      contextKeywords: [...(context ?? [])], requiresContext: context !== null,
     };
     this.matcher.addPattern(pdef, "CUSTOM");
     this.matcher.compile();

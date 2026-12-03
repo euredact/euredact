@@ -243,12 +243,14 @@ euredact.add_custom_pattern(
     name: str,
     pattern: str,
     validator: str | Callable[[str], bool] | None = None,
+    context: list[str] | None = None,
 ) -> None
 ```
 
 Register a custom regex pattern. Matches are reported with `name` as the entity
 type. `validator`, optional, filters the matches inside the engine: a built-in
-validator's name (`"luhn"`, `"iban"`, ...) or your own function. See
+validator's name (`"luhn"`, `"iban"`, ...) or your own function. `context`,
+optional, keeps a match only when one of its words is nearby. See
 [Custom Patterns](#custom-patterns) below for details and examples.
 
 #### `euredact.restore()`
@@ -1539,6 +1541,25 @@ euredact.add_custom_pattern("POLICY_NO", r"\bPOL-\d{9}\b", validator=policy_chec
 - **No rescue, no demotion:** a rejected custom match is simply dropped. It does
   not cast the failed-checksum zone a built-in validator's failure does, and no
   label rescues it.
+
+### Gating on a Nearby Label
+
+A broad pattern, such as eight digits for a claim number, also matches every
+other eight-digit number. Give it the words that name it, and a match is kept
+only when one of them is nearby:
+
+```python
+euredact.add_custom_pattern("CLAIM_NO", r"\b\d{8}\b", context=["claim", "schadenummer"])
+
+euredact.redact("Schadenummer: 20260417").redacted_text   # 'Schadenummer: [CLAIM_NO]'
+euredact.redact("Order 20260417 shipped.").redacted_text  # 'Order 20260417 shipped.'
+```
+
+This is the gate the built-in label-gated patterns use: one of the words within
+150 characters of the match, either side, or in the header of the column the
+match is in, compared case-insensitively. A word matches inside a longer one
+(`claim` in `claim_id`), so prefer words that do not occur in ordinary prose.
+An empty list raises `ValueError`. `context` and `validator` can be combined.
 
 ### Instance Isolation
 

@@ -95,6 +95,18 @@ narrative lives. Sections here use that vocabulary
   share with `exclude_types`: an over-broad pattern turns redaction off
   silently.
 
+- **A custom pattern gated on a nearby label** *(rules-engine#219)*.
+  `add_custom_pattern(name, pattern, context=["claim", "schadenummer"])`.
+  The engine gates its own broad patterns on a label; a caller's custom
+  pattern matched everywhere, so eight digits for a claim number caught every
+  eight-digit number.
+
+  With `context`, a match is kept only when one of the words is within 150
+  characters of it, or in its column header, compared case-insensitively.
+  That is the `requires_context` gate of the built-in patterns, now exposed.
+  An empty list raises; a value that is not a list of words raises
+  `TypeError`. The conformance vectors' `customPatterns` take `context`.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

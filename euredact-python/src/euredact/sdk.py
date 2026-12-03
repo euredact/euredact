@@ -819,6 +819,7 @@ class EuRedact:
     def add_custom_pattern(
         self, name: str, pattern: str,
         validator: str | Callable[[str], bool] | None = None,
+        context: list[str] | None = None,
     ) -> None:
         """Register a custom regex pattern detected as *name*.
 
@@ -827,8 +828,12 @@ class EuRedact:
         that takes the matched text and returns whether it is one. A rejected
         match leaves its span to the built-in patterns; an accepted one ranks
         as validated. A function that raises keeps the match, and warns once.
+
+        *context*, optional, gates the pattern on a nearby label: a match is
+        kept only with one of these words within 150 characters of it, or in
+        its column header, compared case-insensitively.
         """
-        self._engine.add_custom_pattern(name, pattern, validator)
+        self._engine.add_custom_pattern(name, pattern, validator, context)
         self._custom_names.add(name)
         self._cache.clear()
 

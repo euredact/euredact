@@ -24,7 +24,7 @@ interface Case {
   mustDetect?: Record<string, string[]>;
   mustNotDetect?: string[];
   options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes" | "includeTypes" | "allowPatterns">;
-  customPatterns?: Array<{ name: string; pattern: string; validator?: string }>;
+  customPatterns?: Array<{ name: string; pattern: string; validator?: string; context?: string[] }>;
   expectRules?: Record<string, string>;
   expectRedactedText?: string;
 }
@@ -57,7 +57,7 @@ function run(c: Case): RedactResult {
   if (c.customPatterns?.length) {
     // Registrations are per instance, so a case that makes some gets its own.
     target = new EuRedact();
-    for (const p of c.customPatterns) target.addCustomPattern(p.name, p.pattern, { validator: p.validator ?? null });
+    for (const p of c.customPatterns) target.addCustomPattern(p.name, p.pattern, { validator: p.validator ?? null, context: p.context ?? null });
   }
   return target.redact(c.text, {
     countries: c.countries,

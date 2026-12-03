@@ -193,13 +193,15 @@ function addCustomPattern(name: string, pattern: string, options?: CustomPattern
 
 interface CustomPatternOptions {
   validator?: string | ((value: string) => boolean) | null;
+  context?: string[] | null;
 }
 ```
 
 Register a custom regex pattern. Matches are reported with `name` as the entity
 type. `options.validator`, optional, filters the matches inside the engine: a
-built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function. See
-[Custom Patterns](#custom-patterns) below.
+built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function.
+`options.context`, optional, keeps a match only when one of its words is
+nearby. See [Custom Patterns](#custom-patterns) below.
 
 The pattern is a JavaScript regular expression, compiled with the `u` flag, and
 JavaScript's `\w`, `\d` and `\b` are ASCII where Python's are Unicode:
@@ -1420,6 +1422,25 @@ addCustomPattern("POLICY_NO", String.raw`\bPOL-\d{9}\b`, {
 - **No rescue, no demotion:** a rejected custom match is simply dropped. It does
   not cast the failed-checksum zone a built-in validator's failure does, and no
   label rescues it.
+
+### Gating on a Nearby Label
+
+A broad pattern, such as eight digits for a claim number, also matches every
+other eight-digit number. Give it the words that name it, and a match is kept
+only when one of them is nearby:
+
+```ts
+addCustomPattern("CLAIM_NO", String.raw`\b\d{8}\b`, { context: ["claim", "schadenummer"] });
+
+redact("Schadenummer: 20260417").redactedText;   // 'Schadenummer: [CLAIM_NO]'
+redact("Order 20260417 shipped.").redactedText;  // 'Order 20260417 shipped.'
+```
+
+This is the gate the built-in label-gated patterns use: one of the words within
+150 characters of the match, either side, or in the header of the column the
+match is in, compared case-insensitively. A word matches inside a longer one
+(`claim` in `claim_id`), so prefer words that do not occur in ordinary prose.
+An empty array throws. `context` and `validator` can be combined.
 
 ### Instance Isolation
 

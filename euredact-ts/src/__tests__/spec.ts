@@ -555,6 +555,23 @@ test("custom validator: the module-level helper takes the options", () => {
   assert.equal(api.addCustomPattern.length, 3);
 });
 
+test("custom pattern context: a nearby label gates the match (rules-engine#219)", () => {
+  const e = new EuRedact();
+  e.addCustomPattern("CLAIM_NO", String.raw`\b\d{8}\b`, { context: ["claim", "schadenummer"] });
+  const r = (t: string) => e.redact(t, { countries: ["NL"], cache: false }).redactedText;
+  assert.equal(r("Claim 20260417 is open."), "Claim [CLAIM_NO] is open.");
+  assert.equal(r("Schadenummer: 20260417"), "Schadenummer: [CLAIM_NO]");
+  assert.equal(r("claim_id,amount\n20260417,100"), "claim_id,amount\n[CLAIM_NO],100");
+  assert.equal(r("Order 20260417 shipped."), "Order 20260417 shipped.");
+});
+
+test("custom pattern context: a bad context is refused", () => {
+  for (const bad of ["claim", [""], [3]]) {
+    assert.throws(() => new EuRedact().addCustomPattern("X", String.raw`\bX\d\b`, { context: bad as unknown as string[] }), TypeError);
+  }
+  assert.throws(() => new EuRedact().addCustomPattern("X", String.raw`\bX\d\b`, { context: [] }), /empty/);
+});
+
 // ── Pattern descriptions match the Python SDK's (rules-engine#222) ─────
 
 test("every pattern's description matches conformance/pattern_descriptions.json", () => {

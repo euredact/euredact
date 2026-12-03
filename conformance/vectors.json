@@ -9,7 +9,7 @@
     "mustNotDetect": "list of entity types that must produce no detection",
     "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked) and `includeTypes` (the only entity types reported and masked)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
-    "customPatterns": "optional list of {name, pattern, validator?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name",
+    "customPatterns": "optional list of {name, pattern, validator?, context?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name, context a list of words one of which must be near a match",
     "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
   },
   "cases": [
@@ -9330,6 +9330,46 @@
       },
       "expectRedactedText": "Mail jan@example.be of [EMAIL]",
       "notes": "rules-engine#221: a pattern matching only part of a detection keeps nothing."
+    },
+    {
+      "id": "custom-pattern-context-keeps-a-labelled-match",
+      "text": "Schadenummer: 20260417, ingediend op maandag.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "CLAIM_NO",
+          "pattern": "\\b\\d{8}\\b",
+          "context": [
+            "claim",
+            "schadenummer"
+          ]
+        }
+      ],
+      "expectRedactedText": "Schadenummer: [CLAIM_NO], ingediend op maandag.",
+      "notes": "rules-engine#219: a label near the match keeps it."
+    },
+    {
+      "id": "custom-pattern-context-drops-an-unlabelled-match",
+      "text": "Bestelling 20260417 is verzonden.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "CLAIM_NO",
+          "pattern": "\\b\\d{8}\\b",
+          "context": [
+            "claim",
+            "schadenummer"
+          ]
+        }
+      ],
+      "mustNotDetect": [
+        "CLAIM_NO"
+      ],
+      "notes": "rules-engine#219: without one of the words nearby, the match is not kept."
     }
   ]
 }

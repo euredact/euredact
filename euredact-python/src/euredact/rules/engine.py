@@ -414,12 +414,18 @@ class RuleEngine:
     def add_custom_pattern(
         self, name: str, pattern: str,
         validator: str | Callable[[str], bool] | None = None,
+        context: list[str] | None = None,
     ) -> None:
         """Add a user-defined regex pattern that is detected as *name*.
 
         *validator* is a built-in validator's name (``"luhn"``, ``"iban"``,
         ...) or a function of the matched text: a match it rejects is no
         candidate, and one it accepts ranks as validated (rules-engine#216).
+
+        *context*, if given, gates the pattern on a nearby label, as the
+        built-in label-gated patterns are: a match is kept only with one of
+        the words within 150 characters of it, or in its column header,
+        compared case-insensitively (rules-engine#219).
 
         Raises ValueError if the pattern is syntactically invalid or
         contains constructs likely to cause catastrophic backtracking, or if
@@ -434,8 +440,17 @@ class RuleEngine:
                     + ", ".join(sorted(VALIDATORS)))
         elif validator is not None and not callable(validator):
             raise TypeError("validator must be a built-in validator's name or a callable")
+        if context is not None:
+            if isinstance(context, str) or not all(
+                    isinstance(w, str) and w.strip() for w in context):
+                raise TypeError("context must be a list of non-empty words")
+            if not context:
+                raise ValueError("context is empty, so no match could be kept; "
+                                 "pass None for an ungated pattern")
         pdef = PatternDef(entity_type=name, pattern=pattern, validator=validator,
-                          description=f"Custom pattern {name}")
+                          description=f"Custom pattern {name}",
+                          context_keywords=list(context or []),
+                          requires_context=context is not None)
         with self._lock:
             self._matcher.add_pattern(pdef, "CUSTOM")
             self._matcher.compile()

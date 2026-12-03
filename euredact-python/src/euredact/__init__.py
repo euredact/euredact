@@ -106,14 +106,15 @@ def _get_instance() -> EuRedact:
 
 def add_custom_pattern(
     name: str, pattern: str, validator: str | Callable[[str], bool] | None = None,
+    context: list[str] | None = None,
 ) -> None:
     """Register a custom regex pattern detected as *name*.
 
     *validator*, optional: a built-in validator's name or a function of the
-    matched text that filters its matches (see
-    :meth:`EuRedact.add_custom_pattern`).
+    matched text that filters its matches; *context*, optional: words one of
+    which must be near a match (see :meth:`EuRedact.add_custom_pattern`).
     """
-    _get_instance().add_custom_pattern(name, pattern, validator)
+    _get_instance().add_custom_pattern(name, pattern, validator, context)
 
 
 def clear() -> None:

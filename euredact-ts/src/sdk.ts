@@ -729,6 +729,9 @@ export interface CustomPatternOptions {
   /** A built-in validator's name ("luhn", "iban", ...) or a function of the
    *  matched text; a match it rejects is no candidate. */
   validator?: string | CustomValidator | null;
+  /** Words one of which must be near a match, within 150 characters or in its
+   *  column header, compared case-insensitively (rules-engine#219). */
+  context?: string[] | null;
 }
 
 export interface RedactOptions {
@@ -893,10 +896,12 @@ export class EuRedact {
    * name ("luhn", "iban", ...) or a function that takes the matched text and
    * returns whether it is one. A rejected match leaves its span to the
    * built-in patterns; an accepted one ranks as validated. A function that
-   * throws keeps the match, and warns once.
+   * throws keeps the match, and warns once. `options.context` gates the
+   * pattern on a nearby label: one of the words within 150 characters of a
+   * match, or in its column header.
    */
   addCustomPattern(name: string, pattern: string, options?: CustomPatternOptions): void {
-    this.engine.addCustomPattern(name, pattern, options?.validator ?? null);
+    this.engine.addCustomPattern(name, pattern, options?.validator ?? null, options?.context ?? null);
     this.customNames.add(name);
     this.cache.clear();
   }
