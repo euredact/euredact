@@ -8,6 +8,8 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { COUNTRY_CONFIGS } from "../rules/countries/index.js";
 import { EuRedact } from "../sdk.js";
 import { EntityType, LEGACY_TYPE_ALIASES } from "../types.js";
 import { setBicRegistry } from "../rules/bicRegistry.js";
@@ -551,6 +553,20 @@ test("custom validator: an unknown name or another type is refused", () => {
 
 test("custom validator: the module-level helper takes the options", () => {
   assert.equal(api.addCustomPattern.length, 3);
+});
+
+// ── Pattern descriptions match the Python SDK's (rules-engine#222) ─────
+
+test("every pattern's description matches conformance/pattern_descriptions.json", () => {
+  const shared = JSON.parse(readFileSync(new URL("../../../conformance/pattern_descriptions.json", import.meta.url), "utf8"));
+  const ours: Record<string, Record<string, string[]>> = {};
+  for (const config of Object.values(COUNTRY_CONFIGS)) {
+    for (const p of config.patterns) {
+      ((ours[config.code] ??= {})[String(p.entityType)] ??= []).push(p.description);
+    }
+  }
+  for (const types of Object.values(ours)) for (const t of Object.keys(types)) types[t].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  assert.deepEqual(ours, shared);
 });
 
 // ── Report ─────────────────────────────────────────────────────────────

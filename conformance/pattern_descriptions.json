@@ -1,0 +1,893 @@
+{
+ "AT": {
+  "BANK_ACCOUNT": [
+   "Austrian IBAN — AT + 18 digits"
+  ],
+  "LICENSE_PLATE": [
+   "Austrian license plate — district + number + letters"
+  ],
+  "PHONE": [
+   "Austrian international phone — +43",
+   "Austrian national phone",
+   "Austrian national phone — short area code, grouped"
+  ],
+  "POSTAL_CODE": [
+   "Austrian postal code — 4 digits",
+   "Austrian postal code — in address structure"
+  ],
+  "SSN": [
+   "Austrian SVNR — 10 digits with check digit"
+  ],
+  "VAT": [
+   "Austrian VAT (UID) — ATU + 8 digits"
+  ]
+ },
+ "BE": {
+  "BANK_ACCOUNT": [
+   "Belgian IBAN — BE + 14 digits"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Belgian KBO/BCE enterprise number — 0XXX.XXX.XXX"
+  ],
+  "DRIVERS_LICENSE": [
+   "Belgian driving licence — 10 digits"
+  ],
+  "HEALTHCARE_PROVIDER": [
+   "Belgian RIZIV/INAMI provider number"
+  ],
+  "LICENSE_PLATE": [
+   "Belgian license plate — 1-ABC-234 format"
+  ],
+  "NATIONAL_ID": [
+   "Belgian Rijksregisternummer — 11 digits with mod-97 check"
+  ],
+  "PASSPORT": [
+   "Belgian passport — 2 letters + 6 digits"
+  ],
+  "PHONE": [
+   "Belgian international phone number (+32)",
+   "Belgian national phone number"
+  ],
+  "POSTAL_CODE": [
+   "Belgian postal code — 4 digits (1000-9999)",
+   "Belgian postal code — in address structure (comma + city)"
+  ],
+  "VAT": [
+   "Belgian VAT / enterprise number — BE0XXX.XXX.XXX"
+  ]
+ },
+ "BG": {
+  "BANK_ACCOUNT": [
+   "Bulgarian IBAN — spaced/compact"
+  ],
+  "NATIONAL_ID": [
+   "Bulgarian EGN — 10 digits"
+  ],
+  "PHONE": [
+   "Bulgarian international phone — +359",
+   "Bulgarian phone — 08X/09X XXX XXX(X)",
+   "Bulgarian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Bulgarian postal code — 4 digits",
+   "Bulgarian postal code — in address structure"
+  ],
+  "VAT": [
+   "Bulgarian VAT — BG + 9/10 digits"
+  ]
+ },
+ "CH": {
+  "BANK_ACCOUNT": [
+   "Swiss IBAN — CH + 19 alphanumeric"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Swiss UID — CHE-XXX.XXX.XXX"
+  ],
+  "LICENSE_PLATE": [
+   "Swiss license plate — canton + number"
+  ],
+  "NATIONAL_ID": [
+   "Swiss AHV number — 756.XXXX.XXXX.XY with EAN-13 check",
+   "Swiss AHV number — compact 13 digits",
+   "Swiss AHV number — dotted, check digit not required beside AVS/AHV"
+  ],
+  "PHONE": [
+   "Swiss international phone — +41",
+   "Swiss national phone — 0XX XXX XX XX"
+  ],
+  "POSTAL_CODE": [
+   "Swiss postal code — 4 digits",
+   "Swiss postal code — in address structure"
+  ],
+  "VAT": [
+   "Swiss VAT — CHE + digits + MWST/TVA/IVA"
+  ]
+ },
+ "CY": {
+  "BANK_ACCOUNT": [
+   "Cypriot IBAN — compact",
+   "Cypriot IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Cypriot TIC / ID — 8 digits + letter"
+  ],
+  "PHONE": [
+   "Cypriot international phone — +357",
+   "Cypriot phone — XX XXX XXX",
+   "Cypriot phone — XXXX XXXX",
+   "Cypriot phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Cypriot postal code — 4 digits",
+   "Cypriot postal code — address structure"
+  ],
+  "VAT": [
+   "Cypriot VAT — CY + 8 digits + letter"
+  ]
+ },
+ "CZ": {
+  "BANK_ACCOUNT": [
+   "Czech IBAN — compact",
+   "Czech IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Czech rodné číslo — YYMMDD/SSSC"
+  ],
+  "PHONE": [
+   "Czech international phone — +420",
+   "Czech phone — 9 digits",
+   "Czech phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Czech postal code — XXX XX"
+  ],
+  "VAT": [
+   "Czech DIČ — CZ + 8-10 digits"
+  ]
+ },
+ "DE": {
+  "BANK_ACCOUNT": [
+   "German IBAN — DE + 20 digits"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "German Handelsregisternummer — HRA/HRB + digits"
+  ],
+  "HEALTHCARE_PROVIDER": [
+   "German BSNR — 9 digits",
+   "German LANR — 9 digits"
+  ],
+  "HEALTH_INSURANCE": [
+   "German Versichertennummer — letter + 9 digits"
+  ],
+  "LICENSE_PLATE": [
+   "German license plate — city code + letters + digits"
+  ],
+  "NATIONAL_ID": [
+   "German Personalausweisnummer — 9 characters, ID-card alphabet, optional check digit"
+  ],
+  "PASSPORT": [
+   "German passport number — same alphabet as the ID card"
+  ],
+  "PHONE": [
+   "German international phone — +49",
+   "German national phone number"
+  ],
+  "POSTAL_CODE": [
+   "German postal code — 5 digits"
+  ],
+  "SSN": [
+   "German Rentenversicherungsnummer — 12 chars"
+  ],
+  "TAX_ID": [
+   "German Steuer-ID — 11 digits compact",
+   "German Steuer-ID — 11 digits with spaces/dots",
+   "German Steuernummer — 13-digit ELSTER format",
+   "German Steuernummer — FF/BBB/UUUUP format"
+  ],
+  "VAT": [
+   "German VAT — DE + 9 digits"
+  ]
+ },
+ "DK": {
+  "BANK_ACCOUNT": [
+   "Danish IBAN — DK + 16 digits",
+   "Danish domestic account — reg.nr. + kontonr. (label required)"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Danish CVR number — 8 digits with mod-11"
+  ],
+  "DRIVERS_LICENSE": [
+   "Danish driving licence — 8 digits (label required)"
+  ],
+  "LICENSE_PLATE": [
+   "Danish license plate — AA XX XXX (label required)",
+   "Danish license plate — AA XX XXX, spaced"
+  ],
+  "NATIONAL_ID": [
+   "Danish CPR-nummer — 10 digits compact (date-validated)",
+   "Danish CPR-nummer — DDMMYY XXXX with a space (label required)",
+   "Danish CPR-nummer — DDMMYY-XXXX with dash"
+  ],
+  "PHONE": [
+   "Danish international phone — +45",
+   "Danish phone — 8 digits"
+  ],
+  "POSTAL_CODE": [
+   "Danish postal code — 4 digits (1000-9999)",
+   "Danish postal code — DK-NNNN before a town"
+  ],
+  "VAT": [
+   "Danish VAT (CVR) — DK + 8 digits with mod-11"
+  ]
+ },
+ "EE": {
+  "BANK_ACCOUNT": [
+   "Estonian IBAN — compact",
+   "Estonian IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Estonian isikukood — 11 digits with mod-11 check"
+  ],
+  "PHONE": [
+   "Estonian international phone — +372",
+   "Estonian phone — 5XXX XXXX",
+   "Estonian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Estonian postal code — 5 digits"
+  ],
+  "VAT": [
+   "Estonian VAT (KMKR) — EE + 9 digits"
+  ]
+ },
+ "EL": {
+  "BANK_ACCOUNT": [
+   "Greek IBAN — compact",
+   "Greek IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Greek AMKA — 11 digits with Luhn check"
+  ],
+  "PHONE": [
+   "Greek international phone — +30",
+   "Greek landline — 2XX XXX XXXX",
+   "Greek mobile phone — 69X XXXX XXXX",
+   "Greek mobile phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Greek postal code — XXX XX"
+  ],
+  "TAX_ID": [
+   "Greek AFM — 9 digits with mod-11 check"
+  ],
+  "VAT": [
+   "Greek VAT — EL + 9 digits"
+  ]
+ },
+ "ES": {
+  "BANK_ACCOUNT": [
+   "Spanish IBAN — ES + 22 digits"
+  ],
+  "LICENSE_PLATE": [
+   "Spanish license plate — 4 digits + 3 letters"
+  ],
+  "NATIONAL_ID": [
+   "Spanish DNI — 8 digits + mod-23 check letter",
+   "Spanish NIE — X/Y/Z + 7 digits + check letter"
+  ],
+  "PHONE": [
+   "Spanish international phone — +34",
+   "Spanish mobile/landline — 3-2-2-2 grouping",
+   "Spanish phone — 9 digits compact",
+   "Spanish phone — XX XXX XX XX",
+   "Spanish phone — XXX XXX XXX"
+  ],
+  "POSTAL_CODE": [
+   "Spanish postal code — 5 digits (01000-52999)"
+  ],
+  "VAT": [
+   "Spanish VAT (NIF/CIF) — ES + letter/digit + 7 digits + letter/digit"
+  ]
+ },
+ "FI": {
+  "BANK_ACCOUNT": [
+   "Finnish IBAN — FI + 16 digits"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Finnish Y-tunnus — 7 digits + check digit"
+  ],
+  "LICENSE_PLATE": [
+   "Finnish license plate — ABC-123"
+  ],
+  "NATIONAL_ID": [
+   "Finnish HETU — DDMMYYCZZZQ with mod-31 check"
+  ],
+  "PHONE": [
+   "Finnish international phone — +358",
+   "Finnish national phone"
+  ],
+  "POSTAL_CODE": [
+   "Finnish postal code — 5 digits"
+  ],
+  "VAT": [
+   "Finnish VAT — FI + 8 digits"
+  ]
+ },
+ "FR": {
+  "BANK_ACCOUNT": [
+   "French IBAN — FR + 25 digits/letters"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "French SIREN — 9 digits",
+   "French SIRET — 14 digits (SIREN + NIC)"
+  ],
+  "HEALTHCARE_PROVIDER": [
+   "French ADELI — 9 digits",
+   "French RPPS — 11 digits"
+  ],
+  "LICENSE_PLATE": [
+   "French license plate — AA-123-AA"
+  ],
+  "NATIONAL_ID": [
+   "French CNI (old format) — 12 digits",
+   "French NIR/INSEE — 15 digits with mod-97 check"
+  ],
+  "PASSPORT": [
+   "French passport — 2 digits + 2 letters + 5 digits"
+  ],
+  "PHONE": [
+   "French international phone — +33",
+   "French national phone — 0x xx xx xx xx"
+  ],
+  "POSTAL_CODE": [
+   "French postal code — 5 digits (department prefix)"
+  ],
+  "TAX_ID": [
+   "French numéro fiscal (SPI) — 13 digits"
+  ],
+  "VAT": [
+   "French VAT — FR + 2 chars + 9 digits (SIREN)"
+  ]
+ },
+ "HR": {
+  "BANK_ACCOUNT": [
+   "Croatian IBAN — 4+4+4+4+3 grouped",
+   "Croatian IBAN — 4+4+4+5 grouped",
+   "Croatian IBAN — compact"
+  ],
+  "NATIONAL_ID": [
+   "Croatian OIB — 11 digits ISO 7064"
+  ],
+  "PHONE": [
+   "Croatian international phone — +385",
+   "Croatian phone — 09X XXX XXX(X)",
+   "Croatian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Croatian postal code — 5 digits"
+  ],
+  "VAT": [
+   "Croatian PDV — HR + 11 digits"
+  ]
+ },
+ "HU": {
+  "BANK_ACCOUNT": [
+   "Hungarian IBAN — compact",
+   "Hungarian IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Hungarian TAJ — 9 digits compact",
+   "Hungarian TAJ — 9 digits spaced"
+  ],
+  "PHONE": [
+   "Hungarian international phone — +36",
+   "Hungarian phone — 06 XX XXX XXXX"
+  ],
+  "POSTAL_CODE": [
+   "Hungarian postal code — 4 digits",
+   "Hungarian postal code — in address structure"
+  ],
+  "TAX_ID": [
+   "Hungarian tax ID — 10 digits starting with 8"
+  ],
+  "VAT": [
+   "Hungarian VAT — HU + 8-11 digits"
+  ]
+ },
+ "IE": {
+  "BANK_ACCOUNT": [
+   "Irish IBAN — compact",
+   "Irish IBAN — grouped"
+  ],
+  "LICENSE_PLATE": [
+   "Irish licence plate — 211-D-34872"
+  ],
+  "PHONE": [
+   "Irish international phone — +353",
+   "Irish landline — 0XX XXXXXXX",
+   "Irish mobile — 08X XXX XXXX",
+   "Irish mobile — compact"
+  ],
+  "POSTAL_CODE": [
+   "Irish Eircode — A65 F4E2"
+  ],
+  "SSN": [
+   "Irish PPS Number — 7 digits + check letter(s)"
+  ],
+  "VAT": [
+   "Irish VAT — IE + 7 digits + letter"
+  ]
+ },
+ "IS": {
+  "BANK_ACCOUNT": [
+   "Icelandic IBAN — IS + 24 digits"
+  ],
+  "LICENSE_PLATE": [
+   "Icelandic license plate — XX 123"
+  ],
+  "NATIONAL_ID": [
+   "Icelandic kennitala — 10 digits with mod-11 check"
+  ],
+  "PHONE": [
+   "Icelandic international phone — +354",
+   "Icelandic phone — 7 digits compact",
+   "Icelandic phone — XXX XXXX (space-separated)"
+  ],
+  "POSTAL_CODE": [
+   "Icelandic postal code — 3 digits"
+  ]
+ },
+ "IT": {
+  "BANK_ACCOUNT": [
+   "Italian IBAN — IT + 25 chars (grouped)",
+   "Italian IBAN — compact"
+  ],
+  "LICENSE_PLATE": [
+   "Italian license plate — AA XXX AA"
+  ],
+  "NATIONAL_ID": [
+   "Italian Codice Fiscale — 16 chars with check letter"
+  ],
+  "PHONE": [
+   "Italian international phone — +39",
+   "Italian landline phone — 0XX XXX XXXX",
+   "Italian landline phone — compact",
+   "Italian mobile phone — 3XX XXXXXXX"
+  ],
+  "POSTAL_CODE": [
+   "Italian CAP — 5 digits"
+  ],
+  "VAT": [
+   "Italian Partita IVA — IT + 11 digits"
+  ]
+ },
+ "LT": {
+  "BANK_ACCOUNT": [
+   "Lithuanian IBAN — compact",
+   "Lithuanian IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Lithuanian asmens kodas — 11 digits with mod-11 check"
+  ],
+  "PHONE": [
+   "Lithuanian international phone — +370",
+   "Lithuanian phone — 6XX XX XXX",
+   "Lithuanian phone — 8 6XX XX XXX (legacy)",
+   "Lithuanian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Lithuanian postal code — LT-XXXXX"
+  ],
+  "VAT": [
+   "Lithuanian VAT (PVM) — LT + 9 or 12 digits"
+  ]
+ },
+ "LU": {
+  "BANK_ACCOUNT": [
+   "Luxembourg IBAN — LU + 2 check digits + 16 alphanumeric"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Luxembourg RCS number — letter + digits"
+  ],
+  "LICENSE_PLATE": [
+   "Luxembourg license plate — 2 letters + 3-5 digits"
+  ],
+  "NATIONAL_ID": [
+   "Luxembourg Matricule — 13 digits compact",
+   "Luxembourg Matricule — grouped (YYYY MM DD XXX XX, any spaces)"
+  ],
+  "PHONE": [
+   "Luxembourg international phone — +352",
+   "Luxembourg mobile phone — 6xx xxx xxx",
+   "Luxembourg national phone — 8 digits compact",
+   "Luxembourg national phone — 8 digits with separators"
+  ],
+  "POSTAL_CODE": [
+   "Luxembourg postal code — L-XXXX"
+  ],
+  "VAT": [
+   "Luxembourg VAT — LU + 8 digits"
+  ]
+ },
+ "LV": {
+  "BANK_ACCOUNT": [
+   "Latvian IBAN — compact",
+   "Latvian IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Latvian personas kods — 11 digits compact",
+   "Latvian personas kods — DDMMYY-XXXXX with dash"
+  ],
+  "PHONE": [
+   "Latvian international phone — +371",
+   "Latvian phone — XXXX XXXX",
+   "Latvian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Latvian postal code — LV-XXXX"
+  ],
+  "VAT": [
+   "Latvian VAT (PVN) — LV + 11 digits"
+  ]
+ },
+ "MT": {
+  "BANK_ACCOUNT": [
+   "Maltese IBAN — 4-char grouped",
+   "Maltese IBAN — compact"
+  ],
+  "NATIONAL_ID": [
+   "Maltese ID card — 5-7 digits + letter"
+  ],
+  "PHONE": [
+   "Maltese international phone — +356",
+   "Maltese phone — XXXX XXXX",
+   "Maltese phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Maltese postal code — XXX XXXX"
+  ],
+  "VAT": [
+   "Maltese VAT — MT + 8 digits"
+  ]
+ },
+ "NL": {
+  "BANK_ACCOUNT": [
+   "Dutch IBAN — NLxx BANK 0123456789"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Dutch KvK number — 8 digits"
+  ],
+  "HEALTHCARE_PROVIDER": [
+   "Dutch BIG-registratienummer — 8-11 digits"
+  ],
+  "LICENSE_PLATE": [
+   "Dutch license plate — various formats"
+  ],
+  "NATIONAL_ID": [
+   "BSN (Burgerservicenummer) — 9 digits with 11-proof check",
+   "BSN formatted with dots"
+  ],
+  "PASSPORT": [
+   "Dutch passport — letter + 8 alphanumeric"
+  ],
+  "PHONE": [
+   "Dutch international phone — +31",
+   "Dutch landline — 0xx xxx xxxx (3-digit area)",
+   "Dutch landline — 0xxx xxxxxxx (4-digit area)",
+   "Dutch landline — flexible separator pattern",
+   "Dutch mobile phone — 06 xx xx xx xx",
+   "Dutch mobile phone — 06 xxxx xxxx",
+   "Dutch mobile phone — 06xxxxxxxx compact"
+  ],
+  "POSTAL_CODE": [
+   "Dutch postal code — 4 digits + 2 letters"
+  ],
+  "VAT": [
+   "Dutch VAT number — NL + 9 digits + B + 2 digits"
+  ]
+ },
+ "NO": {
+  "BANK_ACCOUNT": [
+   "Norwegian IBAN — NO + 13 digits"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Norwegian organisasjonsnummer — 9 digits (starts 8/9)"
+  ],
+  "LICENSE_PLATE": [
+   "Norwegian license plate — AA XXXXX"
+  ],
+  "NATIONAL_ID": [
+   "Norwegian fødselsnummer — 11 digits compact",
+   "Norwegian fødselsnummer — with space"
+  ],
+  "PHONE": [
+   "Norwegian international phone — +47",
+   "Norwegian phone — 8 digits"
+  ],
+  "POSTAL_CODE": [
+   "Norwegian postal code — 4 digits"
+  ],
+  "VAT": [
+   "Norwegian VAT — NO + 9 digits + MVA"
+  ]
+ },
+ "PL": {
+  "BANK_ACCOUNT": [
+   "Polish IBAN — PL + 26 digits",
+   "Polish IBAN — compact",
+   "Polish NRB — 26 digits, IBAN without PL"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Polish KRS — 10 digits with leading zeros",
+   "Polish REGON — 9 or 14 digits"
+  ],
+  "DRIVERS_LICENSE": [
+   "Polish driving licence document number",
+   "Polish driving licence number — field 5"
+  ],
+  "HEALTHCARE_PROVIDER": [
+   "Polish PWZ — 7 digits"
+  ],
+  "INTERNAL_ID": [
+   "Polish case reference (znak sprawy) — prefix.class.number.year",
+   "Polish military booklet — series + 7 digits"
+  ],
+  "NATIONAL_ID": [
+   "Polish PESEL — 11 digits",
+   "Polish identity card — 3 letters + 6 digits"
+  ],
+  "PHONE": [
+   "Polish international phone — +48",
+   "Polish phone — 9 digits",
+   "Polish phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Polish postal code — XX-XXX"
+  ],
+  "RESIDENCE_PERMIT": [
+   "Polish residence card or visa sticker — 2 letters + 7 digits"
+  ],
+  "TAX_ID": [
+   "Polish NIP — 10 digits"
+  ],
+  "VAT": [
+   "Polish VAT — PL + 10 digits"
+  ]
+ },
+ "PT": {
+  "BANK_ACCOUNT": [
+   "Portuguese IBAN — PT + 23 digits"
+  ],
+  "LICENSE_PLATE": [
+   "Portuguese license plate — AA-XX-XX",
+   "Portuguese license plate — AA-XX-XX, behind its label"
+  ],
+  "NATIONAL_ID": [
+   "Portuguese NIF — 9 digits compact",
+   "Portuguese NIF — spaced (XXX XXX XXX)"
+  ],
+  "PHONE": [
+   "Portuguese international phone — +351",
+   "Portuguese phone — 9 digits",
+   "Portuguese phone — 9 digits compact"
+  ],
+  "POSTAL_CODE": [
+   "Portuguese postal code — XXXX-XXX"
+  ],
+  "VAT": [
+   "Portuguese VAT — PT + 9 digits"
+  ]
+ },
+ "RO": {
+  "BANK_ACCOUNT": [
+   "Romanian IBAN — RO + 4 letters + 16 digits"
+  ],
+  "NATIONAL_ID": [
+   "Romanian CNP — 13 digits"
+  ],
+  "PHONE": [
+   "Romanian international phone — +40",
+   "Romanian phone — 07XX XXX XXX(X)",
+   "Romanian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Romanian postal code — 6 digits"
+  ],
+  "VAT": [
+   "Romanian CUI — RO + 2-10 digits"
+  ]
+ },
+ "SE": {
+  "BANK_ACCOUNT": [
+   "Swedish IBAN — SE + 22 digits"
+  ],
+  "CHAMBER_OF_COMMERCE": [
+   "Swedish organisationsnummer — 10 digits"
+  ],
+  "LICENSE_PLATE": [
+   "Swedish license plate — ABC 123 or ABC 12A"
+  ],
+  "NATIONAL_ID": [
+   "Swedish personnummer — 10-digit compact (Luhn-validated)",
+   "Swedish personnummer — 10-digit with separator",
+   "Swedish personnummer — 12-digit form with Luhn check"
+  ],
+  "PHONE": [
+   "Swedish international phone — +46",
+   "Swedish national phone"
+  ],
+  "POSTAL_CODE": [
+   "Swedish postal code — 5 digits (XXX XX)",
+   "Swedish postal code — 6-digit compact",
+   "Swedish postal code — XXXX XX variant"
+  ],
+  "VAT": [
+   "Swedish VAT — SE + 12 digits"
+  ]
+ },
+ "SHARED": {
+  "BANK_ACCOUNT": [
+   "IBAN — any country (ISO 13616, mod-97 validated)"
+  ],
+  "BIC": [
+   "BIC/SWIFT code (8 or 11 characters)",
+   "BIC/SWIFT code (space-separated groups)"
+  ],
+  "CREDIT_CARD": [
+   "Credit card number (Visa, Mastercard, Amex, Discover) with Luhn"
+  ],
+  "DATE_OF_DEATH": [
+   "Date of death with a written month — requires context",
+   "Date of death — requires context"
+  ],
+  "DOB": [
+   "Date in DD/MM/YYYY format (EU standard) — requires context",
+   "Date in YYYY-MM-DD format (ISO) — requires context",
+   "Date with a written month — requires context"
+  ],
+  "EMAIL": [
+   "Email address (RFC 5322 simplified)"
+  ],
+  "GPS_COORDINATES": [
+   "GPS coordinates — decimal degrees (lat, lon) with 4+ decimals"
+  ],
+  "IMEI": [
+   "IMEI / IMEISV — 14-16 digits, behind its label",
+   "IMEI — 15 digits with Luhn check",
+   "IMEI — formatted with separators"
+  ],
+  "IPV6_ADDRESS": [
+   "IPv6 address, including RFC 4291 zero-compression, IPv4-embedded and zone-index forms"
+  ],
+  "IP_ADDRESS": [
+   "IPv4 address"
+  ],
+  "MAC_ADDRESS": [
+   "MAC address (Cisco dot notation)",
+   "MAC address (colon or dash separated)"
+  ],
+  "PASSPORT": [
+   "Passport number — any country, label-gated"
+  ],
+  "PHONE": [
+   "International phone number (E.164) — any country"
+  ],
+  "SECRET": [
+   "AWS Access Key ID",
+   "AWS Secret Access Key",
+   "Assigned secret value",
+   "Connection string with embedded credentials",
+   "Databricks PAT",
+   "DigitalOcean token",
+   "Discord bot token",
+   "GitHub fine-grained personal access token",
+   "GitHub token (PAT, OAuth, app, server)",
+   "GitLab PAT",
+   "GitLab token",
+   "Google API key",
+   "High-entropy token near context keyword",
+   "JWT token (3-part base64url)",
+   "Mailgun key",
+   "OpenAI / Anthropic API key",
+   "PEM private key",
+   "SendGrid API key",
+   "Slack app numeric token",
+   "Slack app token",
+   "Slack numeric token",
+   "Slack token",
+   "Stripe secret or publishable key",
+   "Twilio Account SID",
+   "Vault token",
+   "npm token"
+  ],
+  "SOCIAL_HANDLE": [
+   "Social media handle (@username)"
+  ],
+  "UUID": [
+   "UUID (RFC 4122, versions 1-5)"
+  ],
+  "VIN": [
+   "VIN — any case, behind its label",
+   "VIN — in sections (3-6-8), behind its label",
+   "Vehicle Identification Number (ISO 3779)"
+  ]
+ },
+ "SI": {
+  "BANK_ACCOUNT": [
+   "Slovenian IBAN — compact",
+   "Slovenian IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Slovenian EMŠO — 13 digits"
+  ],
+  "PHONE": [
+   "Slovenian international phone — +386",
+   "Slovenian phone — 0XX XXX XXX",
+   "Slovenian phone — compact"
+  ],
+  "POSTAL_CODE": [
+   "Slovenian postal code — 4 digits",
+   "Slovenian postal code — in address structure"
+  ],
+  "VAT": [
+   "Slovenian DDV — SI + 8 digits"
+  ]
+ },
+ "SK": {
+  "BANK_ACCOUNT": [
+   "Slovak IBAN — compact",
+   "Slovak IBAN — grouped"
+  ],
+  "NATIONAL_ID": [
+   "Slovak rodné číslo — same as Czech"
+  ],
+  "PHONE": [
+   "Slovak international phone — +421",
+   "Slovak phone — 09XX XXX XXX"
+  ],
+  "POSTAL_CODE": [
+   "Slovak postal code — XXX XX"
+  ],
+  "VAT": [
+   "Slovak VAT — SK + 10 digits"
+  ]
+ },
+ "UK": {
+  "BANK_ACCOUNT": [
+   "UK IBAN — compact",
+   "UK IBAN — grouped",
+   "UK sort code — NN-NN-NN, behind its label"
+  ],
+  "HEALTHCARE_PROVIDER": [
+   "UK GMC number — 7 digits"
+  ],
+  "HEALTH_INSURANCE": [
+   "UK NHS Number — 10 digits with mod-11 check"
+  ],
+  "LICENSE_PLATE": [
+   "UK licence plate — AA99 AAA",
+   "UK licence plate — AA99AAA, behind its label"
+  ],
+  "PHONE": [
+   "UK international phone — +44",
+   "UK landline — 01XX XXXX XXXX",
+   "UK landline — 01XX/02XX XXX XXXX",
+   "UK landline — compact",
+   "UK mobile — 07XXX XXX XXX",
+   "UK mobile — compact"
+  ],
+  "POSTAL_CODE": [
+   "UK postcode"
+  ],
+  "SSN": [
+   "UK National Insurance Number — NINO"
+  ],
+  "TAX_ID": [
+   "UK UTR — 10 digits with check digit, behind its label",
+   "UK UTR — 10 digits, check digit not required beside its label"
+  ],
+  "VAT": [
+   "UK VAT — GB + 9 digits"
+  ]
+ }
+}
