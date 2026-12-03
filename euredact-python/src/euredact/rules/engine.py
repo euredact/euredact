@@ -455,6 +455,22 @@ class RuleEngine:
             self._matcher.add_pattern(pdef, "CUSTOM")
             self._matcher.compile()
 
+    def remove_custom_pattern(self, name: str) -> bool:
+        """Remove every custom pattern registered as *name* (rules-engine#223).
+
+        Returns whether anything was removed.
+        """
+        with self._lock:
+            removed = self._matcher.remove_patterns("CUSTOM", name)
+            if removed:
+                self._matcher.compile()
+        return removed > 0
+
+    def custom_patterns(self) -> list[PatternDef]:
+        """The custom patterns registered, in the order they were added."""
+        with self._lock:
+            return self._matcher.patterns_of("CUSTOM")
+
     def load_countries(self, country_codes: list[str] | None = None) -> None:
         """Load country configs into the matcher. Idempotent per country."""
         with self._lock:

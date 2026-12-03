@@ -210,6 +210,17 @@ Python SDK. For a pattern that behaves the same in both, spell the characters
 out in a class both engines read alike, such as `[A-Za-zÀ-ÖØ-öø-ÿ0-9_]`
 (Python's `re` has no `\p{…}`) (rules-engine#151).
 
+#### `removeCustomPattern(name)` and `customPatterns()`
+
+```ts
+function removeCustomPattern(name: string): boolean;
+function customPatterns(): CustomPattern[];   // { name, pattern, validator, context }
+```
+
+`removeCustomPattern` removes every custom pattern registered under `name` and
+clears the result cache; it returns whether any was removed. `customPatterns`
+lists what is registered, in order. A service that reloads its configuration
+can drop and re-add patterns without a new instance.
 #### `restore(text, tokens)`
 
 ```ts

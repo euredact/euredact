@@ -6,7 +6,7 @@ import { RuleEngine, validateCustomPattern } from "./rules/engine.js";
 import { DocumentContext } from "./rules/context.js";
 import { weightsToRanking } from "./rules/evidence.js";
 import { registryGeneration } from "./rules/bicRegistry.js";
-import { DetectionSource, EntityType, canonicalType, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
+import { DetectionSource, EntityType, canonicalType, type CustomPattern, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
 import type { ChunkingOptions } from "./cloud/chunking.js";
 
 const DATE_TYPES = new Set<EntityType | string>([EntityType.DOB, EntityType.DATE_OF_DEATH]);
@@ -904,6 +904,28 @@ export class EuRedact {
     this.engine.addCustomPattern(name, pattern, options?.validator ?? null, options?.context ?? null);
     this.customNames.add(name);
     this.cache.clear();
+  }
+
+  /**
+   * Remove every custom pattern registered as `name`. Returns whether anything
+   * was removed; the result cache is cleared when something was
+   * (rules-engine#223).
+   */
+  removeCustomPattern(name: string): boolean {
+    const removed = this.engine.removeCustomPattern(name);
+    if (removed) {
+      this.customNames.delete(name);
+      this.cache.clear();
+    }
+    return removed;
+  }
+
+  /** The custom patterns registered on this instance, in the order added. */
+  customPatterns(): CustomPattern[] {
+    return this.engine.customPatterns().map((p) => ({
+      name: String(p.entityType), pattern: p.pattern, validator: p.validator,
+      context: p.requiresContext ? [...p.contextKeywords] : null,
+    }));
   }
 
   /** Clear the result cache and referential integrity mappings.

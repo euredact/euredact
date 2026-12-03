@@ -35,6 +35,7 @@ from euredact.types import (
     ChunkInfo,
     CloudInfo,
     CountryEvidence,
+    CustomPattern,
     Detection,
     DetectionSource,
     EntityType,
@@ -50,6 +51,9 @@ from euredact.types import (
 __all__ = [
     "__version__",
     "add_custom_pattern",
+    "remove_custom_pattern",
+    "custom_patterns",
+    "CustomPattern",
     "configure",
     "aredact",
     "aredact_batch",
@@ -115,6 +119,16 @@ def add_custom_pattern(
     which must be near a match (see :meth:`EuRedact.add_custom_pattern`).
     """
     _get_instance().add_custom_pattern(name, pattern, validator, context)
+
+
+def remove_custom_pattern(name: str) -> bool:
+    """Remove every custom pattern registered as *name*; whether any was."""
+    return _get_instance().remove_custom_pattern(name)
+
+
+def custom_patterns() -> list[CustomPattern]:
+    """The custom patterns registered with :func:`add_custom_pattern`."""
+    return _get_instance().custom_patterns()
 
 
 def clear() -> None:

@@ -345,6 +345,16 @@ export interface RedactResult {
   review?: Review | null;
 }
 
+/** A custom pattern as registered, from `customPatterns()` (rules-engine#223). */
+export interface CustomPattern {
+  name: string;
+  pattern: string;
+  /** The built-in validator's name or the caller's function, or null. */
+  validator: string | CustomValidator | null;
+  /** The words one of which must be near a match, or null for an ungated pattern. */
+  context: string[] | null;
+}
+
 /** A custom pattern's own validator: is this matched text one? (rules-engine#216) */
 export type CustomValidator = (value: string) => boolean;
 

@@ -110,6 +110,20 @@ narrative lives. Sections here use that vocabulary
   An empty array throws; a value that is not an array of words throws
   `TypeError`. The conformance vectors' `customPatterns` take `context`.
 
+- **Removing and listing custom patterns** *(rules-engine#223)*. A custom
+  pattern could be added but not removed, so a service reloading its
+  configuration had to build a new `EuRedact`, losing its cache and
+  referential labels.
+  - **`removeCustomPattern(name)`:** removes every pattern registered
+    under that name, clears the result cache, and returns whether anything was
+    removed. A removed name is no longer accepted in `excludeTypes` or
+    `includeTypes`, and can be registered again.
+  - **`customPatterns()`:** lists the registrations in order, as
+    `CustomPattern` objects (`name`, `pattern`, `validator`, `context`).
+
+  Both exist on the instance and at module level, and the `CustomPattern` type is
+  exported.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

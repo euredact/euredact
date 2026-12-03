@@ -25,6 +25,7 @@ from euredact.rules.engine import (
 )
 from euredact.rules.evidence import weights_to_ranking
 from euredact.types import (
+    CustomPattern,
     Detection,
     DetectionSource,
     EntityType,
@@ -836,6 +837,27 @@ class EuRedact:
         self._engine.add_custom_pattern(name, pattern, validator, context)
         self._custom_names.add(name)
         self._cache.clear()
+
+    def remove_custom_pattern(self, name: str) -> bool:
+        """Remove every custom pattern registered as *name*.
+
+        Returns whether anything was removed; the result cache is cleared when
+        something was (rules-engine#223).
+        """
+        removed = self._engine.remove_custom_pattern(name)
+        if removed:
+            self._custom_names.discard(name)
+            self._cache.clear()
+        return removed
+
+    def custom_patterns(self) -> list[CustomPattern]:
+        """The custom patterns registered on this instance, in the order added."""
+        return [
+            CustomPattern(
+                name=str(p.entity_type), pattern=p.pattern, validator=p.validator,
+                context=tuple(p.context_keywords) if p.requires_context else None)
+            for p in self._engine.custom_patterns()
+        ]
 
     def clear(self) -> None:
         """Clear the result cache and referential integrity mappings.

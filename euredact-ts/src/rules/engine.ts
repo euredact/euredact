@@ -178,6 +178,18 @@ export class RuleEngine {
     this.matcher.compile();
   }
 
+  /** Remove every custom pattern registered as `name` (rules-engine#223); whether any was. */
+  removeCustomPattern(name: string): boolean {
+    const removed = this.matcher.removePatterns("CUSTOM", name);
+    if (removed) this.matcher.compile();
+    return removed > 0;
+  }
+
+  /** The custom patterns registered, in the order they were added. */
+  customPatterns(): PatternDef[] {
+    return this.matcher.patternsOf("CUSTOM");
+  }
+
   loadCountries(countryCodes: string[] | null): void {
     let configs: CountryConfig[];
     if (countryCodes === null) {

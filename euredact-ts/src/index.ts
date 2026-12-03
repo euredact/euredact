@@ -1,5 +1,5 @@
 export { EntityType, DetectionSource, LEGACY_TYPE_ALIASES, canonicalType } from "./types.js";
-export type { ChunkInfo, CloudInfo, CustomValidator, Detection, Exemption, RedactResult, Review, Unlocated, Usage, UsageFactor, CountryEvidence } from "./types.js";
+export type { ChunkInfo, CloudInfo, CustomPattern, CustomValidator, Detection, Exemption, RedactResult, Review, Unlocated, Usage, UsageFactor, CountryEvidence } from "./types.js";
 export { DocumentContext } from "./rules/context.js";
 export { EuRedact, restore, type CustomPatternOptions, type RedactOptions } from "./sdk.js";
 export type { ChunkingOptions } from "./cloud/chunking.js";
@@ -49,7 +49,7 @@ export {
 } from "./cloud/index.js";
 
 import { EuRedact, type RedactOptions } from "./sdk.js";
-import type { RedactResult } from "./types.js";
+import type { CustomPattern, RedactResult } from "./types.js";
 import type { CustomPatternOptions } from "./sdk.js";
 import { COUNTRY_CONFIGS } from "./rules/countries/index.js";
 
@@ -83,6 +83,16 @@ export function redactAsync(
 
 export function addCustomPattern(name: string, pattern: string, options?: CustomPatternOptions): void {
   getInstance().addCustomPattern(name, pattern, options);
+}
+
+/** Remove every custom pattern registered as `name`; whether any was (rules-engine#223). */
+export function removeCustomPattern(name: string): boolean {
+  return getInstance().removeCustomPattern(name);
+}
+
+/** The custom patterns registered with `addCustomPattern`. */
+export function customPatterns(): CustomPattern[] {
+  return getInstance().customPatterns();
 }
 
 export function clear(): void {

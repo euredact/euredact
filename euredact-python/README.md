@@ -253,6 +253,19 @@ validator's name (`"luhn"`, `"iban"`, ...) or your own function. `context`,
 optional, keeps a match only when one of its words is nearby. See
 [Custom Patterns](#custom-patterns) below for details and examples.
 
+#### `euredact.remove_custom_pattern()` and `euredact.custom_patterns()`
+
+```python
+euredact.remove_custom_pattern(name: str) -> bool
+euredact.custom_patterns() -> list[CustomPattern]
+```
+
+`remove_custom_pattern` removes every custom pattern registered under `name`
+and clears the result cache; it returns whether any was removed.
+`custom_patterns` lists what is registered, in order, as `CustomPattern(name,
+pattern, validator, context)`. A service that reloads its configuration can
+drop and re-add patterns without a new instance.
+
 #### `euredact.restore()`
 
 ```python

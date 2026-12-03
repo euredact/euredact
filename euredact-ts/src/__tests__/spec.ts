@@ -572,6 +572,29 @@ test("custom pattern context: a bad context is refused", () => {
   assert.throws(() => new EuRedact().addCustomPattern("X", String.raw`\bX\d\b`, { context: [] }), /empty/);
 });
 
+test("custom patterns: listed in order, removed by name (rules-engine#223)", () => {
+  const e = new EuRedact();
+  e.addCustomPattern("CASE_REF", String.raw`CASE-\d{8}`);
+  e.addCustomPattern("CASE_REF", String.raw`DOS-\d{6}`, { context: ["dossier"] });
+  e.addCustomPattern("TICKET", String.raw`T\d{12}`, { validator: "luhn" });
+  assert.deepEqual(e.customPatterns(), [
+    { name: "CASE_REF", pattern: String.raw`CASE-\d{8}`, validator: null, context: null },
+    { name: "CASE_REF", pattern: String.raw`DOS-\d{6}`, validator: null, context: ["dossier"] },
+    { name: "TICKET", pattern: String.raw`T\d{12}`, validator: "luhn", context: null },
+  ]);
+  const text = "CASE-20260401 en dossier DOS-123456";
+  assert.equal(e.redact(text).redactedText, "[CASE_REF] en dossier [CASE_REF]");
+  assert.equal(e.removeCustomPattern("CASE_REF"), true);
+  assert.equal(e.redact(text).redactedText, text);
+  assert.equal(e.removeCustomPattern("CASE_REF"), false);
+  assert.deepEqual(e.customPatterns().map((p) => p.name), ["TICKET"]);
+  assert.throws(() => e.redact(text, { excludeTypes: ["CASE_REF"] }), /CASE_REF/);
+  e.addCustomPattern("CASE_REF", String.raw`DOS-\d{6}`);
+  assert.equal(e.redact(text).redactedText, "CASE-20260401 en dossier [CASE_REF]");
+  assert.equal(typeof api.removeCustomPattern, "function");
+  assert.equal(typeof api.customPatterns, "function");
+});
+
 // ── Pattern descriptions match the Python SDK's (rules-engine#222) ─────
 
 test("every pattern's description matches conformance/pattern_descriptions.json", () => {

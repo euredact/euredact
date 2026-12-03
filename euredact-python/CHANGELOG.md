@@ -107,6 +107,20 @@ narrative lives. Sections here use that vocabulary
   An empty list raises; a value that is not a list of words raises
   `TypeError`. The conformance vectors' `customPatterns` take `context`.
 
+- **Removing and listing custom patterns** *(rules-engine#223)*. A custom
+  pattern could be added but not removed, so a service reloading its
+  configuration had to build a new `EuRedact`, losing its cache and
+  referential labels.
+  - **`remove_custom_pattern(name)`:** removes every pattern registered
+    under that name, clears the result cache, and returns whether anything was
+    removed. A removed name is no longer accepted in `exclude_types` or
+    `include_types`, and can be registered again.
+  - **`custom_patterns()`:** lists the registrations in order, as
+    `CustomPattern(name, pattern, validator, context)`.
+
+  Both exist on the instance and at module level, and `CustomPattern` is
+  exported.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

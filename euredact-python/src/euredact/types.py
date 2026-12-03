@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Callable
 
 
 class EntityType(str, Enum):
@@ -220,6 +221,18 @@ class Exemption:
     #: ``"pattern"`` for allow_patterns (rules-engine#221), ``"type"`` for
     #: exclude_types and include_types (rules-engine#125, #220).
     rule_kind: str = "value"
+
+
+@dataclass(frozen=True)
+class CustomPattern:
+    """A custom pattern as registered, from ``custom_patterns()`` (rules-engine#223)."""
+
+    name: str
+    pattern: str
+    #: The built-in validator's name or the caller's function, or None.
+    validator: str | Callable[[str], bool] | None = None
+    #: The words one of which must be near a match, or None for an ungated pattern.
+    context: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
