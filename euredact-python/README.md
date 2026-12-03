@@ -90,6 +90,7 @@ print(result.detections)
 | never redact my own company name or addresses | `allowlist=[...]`, or `EuRedact(allowlist=[...])` |
 | never redact anything at my own domain | `allowlist_domains=["acme.be"]` |
 | leave whole types in the text (job titles, amounts) | `exclude_types=["JOB_TITLE", "FINANCIAL_AMOUNT"]`, or `EuRedact(exclude_types=[...])` — see [Excluding entity types](#excluding-entity-types) |
+| mask only some types, for a downstream with a fixed taxonomy | `include_types=["EMAIL", "PHONE"]` |
 | audit what the allowlist or `exclude_types` kept in the document | `result.exempted` |
 | catch person names, employers, job titles, diagnoses | `mode="cloud"` — see [Cloud tier](#cloud-tier) |
 | include dates of birth | `detect_dates=True` |
@@ -122,6 +123,7 @@ euredact.redact(
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
     idempotency_key: str | None = None,
@@ -153,6 +155,7 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | `allowlist` | `None` | Values never to redact, matched whole and case-insensitively, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
 | `exclude_types` | `None` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names raise. See [Excluding entity types](#excluding-entity-types). |
+| `include_types` | `None` | The only entity types reported and masked; every other detection is left in the text and listed in `exempted`. Narrowed by the instance's list. A type a later release adds stays **unmasked** under it. See [Including only some types](#including-only-some-types). |
 
 **Long documents and tiers**
 
@@ -179,6 +182,7 @@ euredact.redact_batch(
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
 ) -> list[RedactResult]
@@ -291,6 +295,7 @@ EuRedact(
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
 )
 ```
 
@@ -300,6 +305,7 @@ EuRedact(
 | `allowlist` | `None` | Values never to redact, for every call on this instance: your own organisation's name, its own addresses. Merged with the per-call `allowlist`. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains never to redact, for every call on this instance. Merged with the per-call value. |
 | `exclude_types` | `None` | Entity types never reported or masked, for every call on this instance. Merged with the per-call value. See [Excluding entity types](#excluding-entity-types). |
+| `include_types` | `None` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
 
 State held on the instance — the result cache, referential-integrity labels and
 custom patterns — is per instance, which is what makes one instance per tenant
@@ -1878,10 +1884,32 @@ list is merged with it.
   placeholder names the non-sensitive type (`Imam` is `[JOB_TITLE]`), so the
   mask does not disclose the special category. `detections` still lists every
   span with its own type.
-- **There is no include-list.** A list of types to keep would leave every type
-  a later release adds unmasked for you, without notice.
+- **Prefer it to `include_types`.** An exclude list fails safe: a type a later
+  release adds is masked. An include list does not (next section).
 - **A type is one switch.** `INTERNAL_ID` covers employee and customer numbers
   as well as ticket and case numbers; excluding it leaves all of them in.
+
+### Including only some types
+
+When a downstream system accepts a fixed set of types, name those instead:
+
+```python
+r = euredact.redact("Mail anna@acme.be, call +32 470 12 34 56, IBAN BE71 0961 2345 6769.",
+                    countries=["BE"], include_types=["EMAIL", "PHONE"])
+r.redacted_text
+# 'Mail [EMAIL], call [PHONE], IBAN BE71 0961 2345 6769.'
+```
+
+- **Every other type is left in the text**, and each such detection is recorded
+  in `result.exempted` with `rule_kind="type"`, exactly as an excluded type is.
+- **A type a later release adds is left in clear.** That is the trade-off: an
+  exclude list masks what it does not know, an include list keeps it. Use
+  `include_types` only when the downstream cannot take any other type, and
+  check `exempted` after an upgrade.
+- **Names are checked** as for `exclude_types`. An empty list raises (it would
+  mask nothing), and so do an instance list and a call list with no type in
+  common. `exclude_types` still applies within the included types.
+- **Custom patterns** count only when listed by name.
 
 ## Architecture
 

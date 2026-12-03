@@ -23,7 +23,7 @@ interface Case {
   countries: string[] | null;
   mustDetect?: Record<string, string[]>;
   mustNotDetect?: string[];
-  options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes">;
+  options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes" | "includeTypes">;
   customPatterns?: Array<{ name: string; pattern: string; validator?: string }>;
   expectRules?: Record<string, string>;
   expectRedactedText?: string;

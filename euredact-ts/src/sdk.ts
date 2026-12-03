@@ -581,6 +581,20 @@ export function normalizeExcludeTypes(
 }
 
 /**
+ * The entity types a caller asked for exclusively, or null for all of them.
+ * Validated as `excludeTypes` is (rules-engine#220); an empty list throws
+ * rather than meaning "mask nothing", which no caller means.
+ */
+function normalizeIncludeTypes(values: unknown, customNames: ReadonlySet<string> = new Set()): Set<string> | null {
+  if (values === null || values === undefined) return null;
+  const types = normalizeExcludeTypes(values, customNames, "includeTypes");
+  if (types.size === 0) {
+    throw new Error("includeTypes is empty, so nothing would be masked; pass null to mask every type");
+  }
+  return types;
+}
+
+/**
  * Split off the detections of the types the caller excluded. Applied to each
  * span's final type, after ranking: dropping an excluded type's candidates
  * earlier would let the next-best type claim the same span.
@@ -726,6 +740,14 @@ export interface RedactOptions {
    * to the service — this decides what comes back, not what may leave.
    */
   excludeTypes?: string[] | null;
+  /**
+   * The only entity types to report and mask; every other detection is left in
+   * the text and reported in `RedactResult.exempted` (`ruleKind: "type"`), as
+   * with `excludeTypes`, which still applies within it. Narrowed by the
+   * instance's list. Names as for `excludeTypes`; an empty list throws.
+   * Default: every type (rules-engine#220).
+   */
+  includeTypes?: string[] | null;
   detectDates?: boolean;
   cache?: boolean;
   /**
@@ -785,6 +807,7 @@ export class EuRedact {
   private allowlistDomains: Map<string, string>;
   private customNames = new Set<string>();
   private excludeTypes: Set<string>;
+  private includeTypes: Set<string> | null;
 
   /**
    * @param options.maxInputLength Longest document `redact` accepts, in characters.
@@ -794,17 +817,23 @@ export class EuRedact {
    * @param options.excludeTypes Entity types never reported or masked, for
    *   every call on this instance, e.g. `["JOB_TITLE", "FINANCIAL_AMOUNT"]`.
    *   Merged with the per-call value. Unknown names throw.
+   * @param options.includeTypes The only entity types reported or masked, for
+   *   every call on this instance; the rest are exempted as excluded types
+   *   are. Intersected with the per-call value. Unknown names, and an empty
+   *   list, throw.
    */
   constructor(options?: {
     maxInputLength?: number;
     allowlist?: string[] | null;
     allowlistDomains?: string[] | null;
     excludeTypes?: string[] | null;
+    includeTypes?: string[] | null;
   }) {
     this.maxInputLength = options?.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
     this.allowlist = normalizeAllowlist(options?.allowlist);
     this.allowlistDomains = normalizeDomains(options?.allowlistDomains);
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
+    this.includeTypes = normalizeIncludeTypes(options?.includeTypes);
   }
 
   /**
@@ -835,10 +864,24 @@ export class EuRedact {
     return allowed;
   }
 
-  /** The instance's excluded types merged with a call's. */
+  /** The instance's excluded types merged with a call's, and everything an
+   *  include list leaves out (rules-engine#220). */
   private excludedFor(options: RedactOptions): Set<string> {
     const excluded = new Set(this.excludeTypes);
     for (const t of normalizeExcludeTypes(options.excludeTypes, this.customNames)) excluded.add(t);
+    const call = normalizeIncludeTypes(options.includeTypes, this.customNames);
+    const included = this.includeTypes === null ? call
+      : call === null ? this.includeTypes : new Set([...this.includeTypes].filter((t) => call.has(t)));
+    if (included !== null) {
+      if (included.size === 0) {
+        throw new Error("includeTypes and the instance's includeTypes share no type, so nothing would be masked");
+      }
+      // Everything not included is excluded, so includeTypes takes the
+      // excludeTypes path from here on: same exemptions, same cache key.
+      for (const t of [...new Set(Object.values(EntityType) as string[]), ...this.customNames]) {
+        if (!included.has(t)) excluded.add(t);
+      }
+    }
     return excluded;
   }
 

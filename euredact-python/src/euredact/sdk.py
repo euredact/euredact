@@ -557,6 +557,38 @@ def normalize_exclude_types(
     return frozenset(out)
 
 
+def _normalize_include_types(
+    values: object, custom_names: set[str] | frozenset[str] = frozenset(),
+) -> frozenset[str] | None:
+    """The entity types a caller asked for exclusively, or None for all of them.
+
+    Validated as ``exclude_types`` is (rules-engine#220). An empty list is
+    refused rather than read as "mask nothing", which no caller means.
+    """
+    if values is None:
+        return None
+    types = normalize_exclude_types(values, custom_names, param="include_types")
+    if not types:
+        raise ValueError("include_types is empty, so nothing would be masked; "
+                         "pass None to mask every type")
+    return types
+
+
+def _narrowed(
+    a: frozenset[str] | None, b: frozenset[str] | None,
+) -> frozenset[str] | None:
+    """Two include lists combined: each narrows the other."""
+    if a is None or b is None:
+        return a if b is None else b
+    return a & b
+
+
+def _types_outside(included: frozenset[str], custom_names: set[str]) -> frozenset[str]:
+    """Every entity type and custom pattern name not in *included*."""
+    every = {t.value for t in EntityType} | set(custom_names)
+    return frozenset(every - included)
+
+
 def _apply_type_exclusion(
     text: str, detections: list[Detection], excluded: frozenset[str],
 ) -> tuple[list[Detection], list[Exemption]]:
@@ -694,6 +726,7 @@ class EuRedact:
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
+        include_types: list[str] | None = None,
     ) -> None:
         """
         Args:
@@ -709,6 +742,11 @@ class EuRedact:
                 "FINANCIAL_AMOUNT"]`` for a taxonomy without them. Merged with
                 the per-call value. Each excluded detection is reported in
                 ``RedactResult.exempted``. Unknown names raise.
+            include_types: The only entity types reported or masked, for every
+                call on this instance; every other detection is left in the
+                text and reported in ``RedactResult.exempted``, as an excluded
+                type is. Intersected with the per-call value. Unknown names
+                raise; an empty list raises (it would mask nothing).
         """
         self._engine = RuleEngine()
         self._cache = ResultCache()
@@ -718,6 +756,7 @@ class EuRedact:
         self._allowlist_domains = _normalize_domains(allowlist_domains)
         self._custom_names: set[str] = set()
         self._exclude_types = normalize_exclude_types(exclude_types)
+        self._include_types = _normalize_include_types(include_types)
 
     def add_custom_pattern(
         self, name: str, pattern: str,
@@ -772,6 +811,7 @@ class EuRedact:
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
+        include_types: list[str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
         idempotency_key: str | None = None,
@@ -807,6 +847,12 @@ class EuRedact:
             allowlist: Values never to redact, matched whole and
                 case-insensitively against each detection. Merged with the
                 instance's allowlist.
+            include_types: The only entity types to report and mask; every
+                other detection is left in the text and reported in
+                ``RedactResult.exempted`` (``rule_kind="type"``), as with
+                *exclude_types*, which still applies within it. Narrowed by
+                the instance's list. Names as for *exclude_types*; an empty list
+                raises. Default: every type.
             exclude_types: Entity types to leave in the text: neither in
                 ``detections`` nor masked, and each such detection reported in
                 ``RedactResult.exempted`` (``rule_kind="type"``). Names are
@@ -841,6 +887,16 @@ class EuRedact:
         domains = {**self._allowlist_domains, **_normalize_domains(allowlist_domains)}
         excluded = self._exclude_types | normalize_exclude_types(
             exclude_types, self._custom_names)
+        included = _narrowed(self._include_types,
+                             _normalize_include_types(include_types, self._custom_names))
+        if included is not None:
+            if not included:
+                raise ValueError(
+                    "include_types and the instance's include_types share no type, "
+                    "so nothing would be masked")
+            # Everything not included is excluded, so include_types takes the
+            # exclude_types path from here on: same exemptions, same cache key.
+            excluded |= _types_outside(included, self._custom_names)
 
         if mode == "cloud":
             return self._redact_cloud(
@@ -1124,6 +1180,7 @@ class EuRedact:
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
+        include_types: list[str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
         idempotency_key: str | None = None,
@@ -1150,6 +1207,7 @@ class EuRedact:
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 exclude_types=exclude_types,
+                include_types=include_types,
                 detect_dates=detect_dates,
                 cache=cache,
                 idempotency_key=idempotency_key,
@@ -1169,6 +1227,7 @@ class EuRedact:
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
+        include_types: list[str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
     ) -> list[RedactResult]:
@@ -1195,6 +1254,7 @@ class EuRedact:
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 exclude_types=exclude_types,
+                include_types=include_types,
                 detect_dates=detect_dates,
                 cache=cache,
             )
@@ -1213,6 +1273,7 @@ class EuRedact:
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
+        include_types: list[str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
         max_concurrency: int = 4,
@@ -1243,6 +1304,7 @@ class EuRedact:
                     allowlist=allowlist,
                     allowlist_domains=allowlist_domains,
                     exclude_types=exclude_types,
+                    include_types=include_types,
                     detect_dates=detect_dates,
                     cache=cache,
                 )
@@ -1261,6 +1323,7 @@ class EuRedact:
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         exclude_types: list[str] | None = None,
+        include_types: list[str] | None = None,
         detect_dates: bool = False,
         cache: bool = True,
     ) -> Iterator[RedactResult]:
@@ -1284,6 +1347,7 @@ class EuRedact:
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 exclude_types=exclude_types,
+                include_types=include_types,
                 detect_dates=detect_dates,
                 cache=cache,
             )

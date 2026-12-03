@@ -31,6 +31,7 @@ which both test suites run.
 
 - `add_custom_pattern` / `addCustomPattern` take a `validator`: a built-in validator's name (`"luhn"`, `"iban"`, ...) or a function of the matched text. The engine filters the custom matches itself, before overlaps are resolved, so a rejected match leaves its span to the built-in patterns. A function that raises keeps the match and warns once. *(rules-engine#216)*
 - `Detection.rule` names the rule behind a rules detection: the pattern's description, `Custom pattern NAME`, or a structural detector, noting a retype or a rescue by its label. It reads the same in both SDKs: the TypeScript patterns now carry the Python descriptions, checked against `conformance/pattern_descriptions.json`. *(rules-engine#222)*
+- `include_types` / `includeTypes`: report and mask only the listed types; every other detection is exempted as an excluded type is. A type a later release adds stays unmasked under it, so `exclude_types` remains the safer default. *(rules-engine#220)*
 
 ### Fixed
 

@@ -63,6 +63,22 @@ narrative lives. Sections here use that vocabulary
   the two SDKs give the same rule wherever they give the same span; the 7
   documents where they differ are span differences already on main.
 
+- **Masking only the listed types** *(rules-engine#220)*. `include_types`,
+  per call and on the instance (the two lists narrow each other). Every
+  detection of another type is left in the text and recorded in `exempted`
+  (`rule_kind="type"`).
+
+  It is the complement of the list fed to the `exclude_types` path, so the
+  exemptions, the cache key and cloud mode are those of an excluded type.
+  `exclude_types` still applies within the included types. Names are checked
+  as for `exclude_types`. An empty list, and two lists with no type in
+  common, raise: they would mask nothing.
+
+  The README's "there is no include-list" note is replaced by the trade-off
+  it named: a type a later release adds stays **unmasked** under an include
+  list, where an exclude list masks it. Prefer `exclude_types` unless a
+  downstream takes a fixed set of types.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
