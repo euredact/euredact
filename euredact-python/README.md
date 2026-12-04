@@ -39,12 +39,22 @@ print(result.detections)
   OpenAI, Slack, JWT, SendGrid, plus Shannon entropy-based detection for generic
   high-entropy tokens near context keywords
 - **Custom patterns:** register your own regex patterns for domain-specific PII
-  types at runtime via `add_custom_pattern()`
+  types at runtime via `add_custom_pattern()`, with an optional checksum or
+  function to validate each match and words that must appear near it; list and
+  remove them with `custom_patterns()` and `remove_custom_pattern()`
+- **Masking style:** labels (`[EMAIL]`) by default, or masked in place
+  (`**** **** **** ****`), with the last four visible (`**** **** **** 7034`),
+  or your own replacement function
+- **Explainable detections:** every rules detection names the rule that found
+  it (`detection.rule`)
 - **Reversible tokenization:** `tokenize=True` swaps values for `EMAIL_K7Q2`-style
   tokens and `restore()` puts them back — for prompts that go to an LLM and
   come back
 - **Allowlist:** values that are never redacted, such as your own organisation's
-  name and addresses, per call or per instance
+  name and addresses, per call or per instance; whole domains; and regular
+  expressions for ranges (`allow_patterns`)
+- **Type filters:** `exclude_types` leaves whole types in the text;
+  `include_types` masks only the listed ones
 - **Checksum validation:** IBAN mod-97, Luhn (credit cards), and 30+ country-specific
   national ID checksums (e.g., Dutch BSN 11-proof, Belgian national number modulo)
 - **Priority-aware deduplication:** when matches overlap, validated patterns
@@ -97,6 +107,12 @@ print(result.detections)
 | include dates of birth | `detect_dates=True` |
 | redact a document too large for one call | `context=` + `chunk_offset=` — see [Chunked documents](#chunked-documents) |
 | detect an identifier the engine does not know | [`add_custom_pattern()`](#euredactadd_custom_pattern) |
+| check each custom match with a checksum or my own function | `add_custom_pattern(..., validator="luhn")` — see [Validating Matches](#validating-matches) |
+| match a broad custom pattern only next to its label | `add_custom_pattern(..., context=["claim"])` — see [Gating on a Nearby Label](#gating-on-a-nearby-label) |
+| drop or list custom patterns at runtime | `remove_custom_pattern(name)`, `custom_patterns()` |
+| keep a value recognisable: `**** 7034` instead of `[CREDIT_CARD]` | `mask_style="partial"` — see [Masking style](#masking-style) |
+| write my own replacement for each value | `replacement=lambda d: ...` |
+| see why something was masked | `detection.rule` — see [`Detection`](#detection) |
 | isolate tenants from each other | one `EuRedact()` instance each — see [Instance Isolation](#instance-isolation) |
 | free PII held in memory | `clear()` |
 
@@ -210,12 +226,17 @@ as the input.
 ```python
 async euredact.aredact(
     text: str,
-    **kwargs,
+    *,
+    # every keyword argument of redact(), with the same defaults:
+    countries, country_hint, context, chunk_offset, mode,
+    referential_integrity, tokenize, allowlist, allowlist_domains,
+    allow_patterns, exclude_types, include_types, mask_style, mask_char,
+    replacement, detect_dates, cache, idempotency_key, chunking,
 ) -> RedactResult
 ```
 
-Async version of `redact()`. Offloads CPU-bound work to a thread pool so it
-doesn't block the event loop. Accepts the same keyword arguments.
+Async version of `redact()`, with exactly its keyword arguments. Offloads
+CPU-bound work to a thread pool so it doesn't block the event loop.
 
 #### `euredact.aredact_batch()`
 
@@ -223,8 +244,11 @@ doesn't block the event loop. Accepts the same keyword arguments.
 async euredact.aredact_batch(
     texts: list[str],
     *,
+    # the keyword arguments of redact_batch(), with the same defaults:
+    countries, country_hint, mode, referential_integrity, tokenize,
+    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    include_types, mask_style, mask_char, replacement, detect_dates, cache,
     max_concurrency: int = 4,
-    **kwargs,
 ) -> list[RedactResult]
 ```
 
@@ -237,9 +261,17 @@ results in input order.
 ```python
 euredact.redact_iter(
     texts: Iterator[str],
-    **kwargs,
+    *,
+    # the keyword arguments of redact_batch(), with the same defaults:
+    countries, country_hint, mode, referential_integrity, tokenize,
+    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    include_types, mask_style, mask_char, replacement, detect_dates, cache,
 ) -> Iterator[RedactResult]
 ```
+
+The batch forms (`redact_batch`, `aredact_batch`, `redact_iter`) take no
+`context`, `chunk_offset`, `idempotency_key` or `chunking`: those belong to one
+document. For one call per chunk, see [Chunked documents](#chunked-documents).
 
 Lazy iterator that yields results one at a time. Useful for processing large
 datasets without loading all results into memory. Loads country configs once on
@@ -274,6 +306,16 @@ and clears the result cache; it returns whether any was removed.
 `custom_patterns` lists what is registered, in order, as `CustomPattern(name,
 pattern, validator, context)`. A service that reloads its configuration can
 drop and re-add patterns without a new instance.
+
+#### `euredact.clear()`
+
+```python
+euredact.clear() -> None
+```
+
+Releases the shared instance's result cache and referential-integrity labels,
+for long-running processes that must not keep PII in memory. Custom patterns
+stay registered.
 
 #### `euredact.restore()`
 
@@ -313,8 +355,8 @@ print(result.redacted_text)
 ```
 
 The `EuRedact` class exposes the same methods as the module-level API: `redact()`,
-`redact_batch()`, `aredact()`, `aredact_batch()`, `redact_iter()`, `clear()` and
-`add_custom_pattern()`.
+`redact_batch()`, `aredact()`, `aredact_batch()`, `redact_iter()`, `clear()`,
+`add_custom_pattern()`, `remove_custom_pattern()` and `custom_patterns()`.
 
 ```python
 EuRedact(
@@ -397,6 +439,20 @@ class RedactResult:
     review: Review | None = None                            # mode="cloud" only: the review recommendation
                                                             # — see "Confidence and review"
 ```
+
+#### `CountryEvidence`
+
+```python
+@dataclass(frozen=True)
+class CountryEvidence:
+    country: str               # ISO code the signal points to
+    source: str                # what carried it: "iban_prefix", "e164_prefix", "vat_prefix", "bic_country" or "email_tld"
+    log_odds: float            # how strongly, as a log-odds weight; the weights add up per country
+    span: tuple[int, int]      # offsets in the normalised text that was scanned
+```
+
+One signal behind `result.inferred_countries`. See [Which country a value
+belongs to](#which-country-a-value-belongs-to).
 
 #### `Detection`
 
@@ -1239,7 +1295,8 @@ except CloudError as exc:
 
 The canonical type name is `PERSON_NAME`; `NAME` is a legacy alias, exactly as
 `IBAN` aliases `BANK_ACCOUNT`. The placeholder written into redacted text is
-`[PERSON_NAME]`.
+`[PERSON_NAME]`. `canonical_type("NAME")` returns the canonical name of any
+type name, legacy or current (`"PERSON_NAME"`).
 
 Nothing could have depended on the old value: the type is cloud-only and the
 cloud tier was stubbed until this release, so it was never emitted. Code
@@ -1607,6 +1664,60 @@ b.add_custom_pattern("CASE_REF", r"CASE-\d{8}")
 result_a = a.redact("EMP-123456 CASE-20260401")
 result_b = b.redact("EMP-123456 CASE-20260401")
 ```
+
+## Card numbers, VINs and licence plates
+
+**Card numbers** (`CREDIT_CARD`) are found in three ways:
+
+- **On their own, by issuer shape and Luhn check:** Visa (16 digits),
+  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
+  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
+  be separated by spaces or dashes.
+- **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
+  compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
+  (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
+  `Mastercard`, `Amex`, `Discover`, `CB`, `PAN`, …) must be on the same line,
+  at most 45 characters before the number, with no run of six digits, account,
+  IBAN, order or invoice word, or sentence break in between. The number of a
+  health, ID, loyalty or SIM card (`Carte Vitale`, `e-card`, `carte grise`, …)
+  is not a card number. A label never rescues a failed Luhn check.
+- **As a masked number:** three masked groups and four digits
+  (`**** **** **** 0947`, `xxxx-xxxx-xxxx-1192`) or visible issuer digits
+  (`6759 ****** 4412`, `4539 22•• •••• 8804`) need no label; a shorter mask
+  (`Visa **** 4419`, `…4471`) needs a card label in front of it.
+
+**The visible end of a card number or VIN** is masked when its label stands in
+front of it: `card ending 4417`, `Visa se terminant par 9082`,
+`VIN ending 4471`, `VIN (last six): 4K2287`. The label must be at most 45
+(card) or 30 (VIN) characters before a connector, on the same line:
+
+| Language | Connectors |
+|---|---|
+| English | `ending`, `ends in`, `ending with`, `(last six)`, `last four digits`, `final four` |
+| German | `endend auf`, `endet auf`, `Endziffern`, `letzte vier Stellen` |
+| French | `se terminant par`, `finissant par`, `les quatre derniers chiffres` |
+| Dutch | `eindigend op`, `eindigt op`, `laatste vier cijfers` |
+| Italian | `che termina con`, `terminante in`, `ultime quattro cifre` |
+| Spanish / Portuguese | `terminada en`, `que termina en`, `últimos cuatro dígitos`, `terminado em` |
+| Polish | `kończący się na` |
+| Danish / Norwegian / Swedish | `der ender på`, `som slutter på`, `som slutar på` |
+
+The value is 4–8 characters ending in four digits for a VIN, exactly four
+digits for a card. A connector without a label (`order ending 4417`), a date
+word between label and connector (`the year ending 2025`), and lower-case `vin`
+or `fin` are not evidence. `CB`, `PAN`, `VIN` and `FIN` count only in capitals.
+
+**VINs** (`VIN`): the 17-character ISO 3779 form anywhere (no I, O or Q; the
+North American check digit is deliberately not enforced, since a mistyped VIN
+is still a VIN); in lower case or in its 3-6-8 sections only behind a VIN label
+(`VIN`, `FIN`, `Fahrgestellnummer`, `châssis`, `telaio`, `bastidor`, …).
+
+**Licence plates** (`LICENSE_PLATE`) have patterns for AT, BE, CH, DE, DK, ES,
+FI, FR, IE, IS, IT, LU, NL, NO, PT, SE and UK. For the UK, the current format
+`AB12 CDE` (no I or Q) needs no label and the compact `AB12CDE` needs one
+(`registration`, `reg.`, `VRM`, …). Irish plates (`211-D-34872`, `08-KY-1234`)
+are matched by year, county code and sequence, not inside a dashed run such as
+a MAC address.
 
 ## Secret and API Key Detection
 
@@ -2243,7 +2354,7 @@ the table above).
 
 ## Versioning
 
-From 1.0.0 the public API follows Semantic Versioning: within 1.x nothing in it
+The installed version is `euredact.__version__` (`"1.1.0"`). From 1.0.0 the public API follows Semantic Versioning: within 1.x nothing in it
 is removed, renamed or changed in meaning. It covers:
 
 - the exported functions, classes and options, result fields, `EntityType`

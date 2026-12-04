@@ -42,11 +42,22 @@ console.log(result.detections);
   OpenAI, Slack, JWT, SendGrid, plus Shannon entropy-based detection for generic
   high-entropy tokens near context keywords
 - **Custom patterns:** register your own regex patterns for domain-specific PII
+  types at runtime via `addCustomPattern()`, with an optional checksum or
+  function to validate each match and words that must appear near it; list and
+  remove them with `customPatterns()` and `removeCustomPattern()`
+- **Masking style:** labels (`[EMAIL]`) by default, or masked in place
+  (`**** **** **** ****`), with the last four visible (`**** **** **** 7034`),
+  or your own replacement function
+- **Explainable detections:** every rules detection names the rule that found
+  it (`detection.rule`)
 - **Reversible tokenization:** `tokenize: true` swaps values for `EMAIL_K7Q2`-style
   tokens and `restore()` puts them back — for prompts that go to an LLM and
   come back
 - **Allowlist:** values that are never redacted, such as your own organisation's
-  name and addresses, per call or per instance
+  name and addresses, per call or per instance; whole domains; and regular
+  expressions for ranges (`allowPatterns`)
+- **Type filters:** `excludeTypes` leaves whole types in the text;
+  `includeTypes` masks only the listed ones
 - **Checksum validation:** IBAN mod-97, Luhn (credit cards/IMEI), and 30+
   country-specific validators
 - **Priority-aware deduplication:** validated (checksum, corroborated by the
@@ -90,7 +101,13 @@ console.log(result.detections);
 | catch person names, employers, job titles, diagnoses | `redactAsync(text, { mode: "cloud" })` — see [Cloud tier](#cloud-tier) |
 | include dates of birth | `{ detectDates: true }` |
 | redact a document too large for one call | `context` + `chunkOffset` — see [Chunked documents](#chunked-documents) |
-| detect an identifier the engine does not know | [`addCustomPattern()`](#addcustompatternname-pattern) |
+| detect an identifier the engine does not know | [`addCustomPattern()`](#addcustompatternname-pattern-options) |
+| check each custom match with a checksum or my own function | `addCustomPattern(..., { validator: "luhn" })` — see [Validating Matches](#validating-matches) |
+| match a broad custom pattern only next to its label | `addCustomPattern(..., { context: ["claim"] })` — see [Gating on a Nearby Label](#gating-on-a-nearby-label) |
+| drop or list custom patterns at runtime | `removeCustomPattern(name)`, `customPatterns()` |
+| keep a value recognisable: `**** 7034` instead of `[CREDIT_CARD]` | `{ maskStyle: "partial" }` — see [Masking style](#masking-style) |
+| write my own replacement for each value | `{ replacement: (d) => ... }` |
+| see why something was masked | `detection.rule` — see [`Detection`](#detection) |
 | isolate tenants from each other | one `new EuRedact()` each |
 | free PII held in memory | `clear()` |
 
@@ -227,6 +244,16 @@ function customPatterns(): CustomPattern[];   // { name, pattern, validator, con
 clears the result cache; it returns whether any was removed. `customPatterns`
 lists what is registered, in order. A service that reloads its configuration
 can drop and re-add patterns without a new instance.
+#### `clear()`
+
+```ts
+function clear(): void;
+```
+
+Releases the shared instance's result cache and referential-integrity labels,
+for long-running processes that must not keep PII in memory. Custom patterns
+stay registered.
+
 #### `restore(text, tokens)`
 
 ```ts
@@ -264,7 +291,7 @@ console.log(result.redactedText);
 ```
 
 The `EuRedact` class exposes `redact()`, `redactAsync()`, `redactBatch()`,
-`clear()` and `addCustomPattern()`.
+`clear()`, `addCustomPattern()`, `removeCustomPattern()` and `customPatterns()`.
 
 ```ts
 new EuRedact({
@@ -294,6 +321,21 @@ The result cache, referential-integrity labels and custom patterns are all per
 instance, which is what makes one instance per tenant the right default.
 `clear()` releases the cache and the label mapping.
 
+### Everything the package exports
+
+Anything not listed here is internal and may change in a minor release.
+
+| Group | Exports |
+|---|---|
+| Redaction | `redact`, `redactAsync`, `redactBatch`, `restore`, `clear`, `availableCountries`, `EuRedact`, `DocumentContext` |
+| Custom patterns | `addCustomPattern`, `removeCustomPattern`, `customPatterns`; types `CustomPattern`, `CustomPatternOptions`, `CustomValidator` |
+| Types and names | `EntityType`, `DetectionSource`, `LEGACY_TYPE_ALIASES`, `canonicalType`; types `Detection`, `RedactResult`, `RedactOptions`, `Exemption`, `CountryEvidence`, `Review`, `ChunkInfo`, `ChunkingOptions` |
+| BIC registry | `setBicRegistry`; type `BicRegistryProvider` — see [BIC detection](#bic-detection) |
+| Cloud configuration | `configure`, `getConfig`; types `ConfigureOptions`, `CloudConfig`, `CloudRedactOptions`, `CloudInfo`, `Unlocated`, `Usage`, `UsageFactor` — see [`configure()`](#configureoptions) |
+| Cloud clients | `CloudClient`, `Account`, `Jobs`, `CUSTOM_ID`; types `ApiClientOptions`, `AccountSummary`, `ApiKey`, `Budget`, `CreditEntry`, `Credits`, `Extra`, `Job`, `KeyRevocation`, `KeyUsage`, `UsageDay` — see [Account, past jobs and the batch list](#account-past-jobs-and-the-batch-list) |
+| Batches | `Batches`, `BatchError`; types `Batch`, `BatchDocument`, `BatchResults`, `BatchStore`, `BatchesOptions`, `Cipher`, `DocumentOutcome` — see [Batches](#batches) |
+| Errors | `CloudError`, `NotConfiguredError`, `NotFoundError`, `InferenceFailedError`, `InsufficientCreditsError`, `QuotaExceededError`, `RateLimitedError`, `ResultExpiredError`, `TooLargeError` — see [Handling errors](#handling-errors) |
+
 ### Return Types
 
 #### `RedactResult`
@@ -318,6 +360,20 @@ interface RedactResult {
                                   // — see "Confidence and review"
 }
 ```
+
+#### `CountryEvidence`
+
+```ts
+interface CountryEvidence {
+  country: string;          // ISO code the signal points to
+  source: string;           // what carried it: "ibanPrefix", "e164Prefix", "vatPrefix", "bicCountry" or "emailTld"
+  logOdds: number;          // how strongly, as a log-odds weight; the weights add up per country
+  span: [number, number];   // offsets in the normalised text that was scanned
+}
+```
+
+One signal behind `result.inferredCountries`. See [Which country a value
+belongs to](#which-country-a-value-belongs-to).
 
 #### `Detection`
 
@@ -1036,6 +1092,34 @@ covered by the 1.x promise. The batch
 calls, `list()` included, answer `NotFoundError` until batches are enabled on
 the service (see [Batches](#batches)).
 
+### `configure(options?)`
+
+```ts
+function configure(options?: {
+  apiKey?: string;
+  baseUrl?: string;
+  timeoutMs?: number;       // default 90_000
+  pollTimeoutMs?: number;   // default 900_000
+  maxRetries?: number;      // default 3
+  headers?: Record<string, string>;
+}): CloudConfig;
+
+function getConfig(): CloudConfig | null;   // the active configuration; never throws
+```
+
+| Option | Default | Environment variable | Description |
+|---|---|---|---|
+| `apiKey` | — | `EUREDACT_API_KEY` | Your API key. Required; `configure()` throws without one. The variable is read by `configure()`, not by the cloud calls. |
+| `baseUrl` | `https://api.euredact.dev` | `EUREDACT_BASE_URL` | Service endpoint. Must be `https://`; plain `http://` is refused except to `localhost`, `127.0.0.1` or `::1`, so the key and the text never travel unencrypted. |
+| `timeoutMs` | `90000` | — | Per-request timeout. |
+| `pollTimeoutMs` | `900000` | — | Ceiling for polling a document that outlives the synchronous window. |
+| `maxRetries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it throws `QuotaExceededError` at once, and a `402` throws `InsufficientCreditsError` at once. |
+| `headers` | `{}` | — | Extra headers sent with every request. |
+
+`configure()` reads the two environment variables itself, so it must still be
+called — with no arguments if the environment is set. The errors are listed in
+[Handling errors](#handling-errors).
+
 ### Batches
 
 > **Availability:** public beta, like the rest of the cloud tier. Batches
@@ -1121,7 +1205,8 @@ try {
 
 The canonical type name is `PERSON_NAME`; `NAME` is a legacy alias, exactly as
 `IBAN` aliases `BANK_ACCOUNT`. The placeholder written into redacted text is
-`[PERSON_NAME]`.
+`[PERSON_NAME]`. `canonicalType("NAME")` returns the canonical name of any type
+name, legacy or current (`"PERSON_NAME"`).
 
 Nothing could have depended on the old value: the type is cloud-only and the
 cloud tier was stubbed until this release, so it was never emitted. Code
@@ -1477,6 +1562,60 @@ a.addCustomPattern("EMPLOYEE_ID", "EMP-\\d{6}");
 const b = new EuRedact();
 b.addCustomPattern("CASE_REF", "CASE-\\d{8}");
 ```
+
+## Card numbers, VINs and licence plates
+
+**Card numbers** (`CREDIT_CARD`) are found in three ways:
+
+- **On their own, by issuer shape and Luhn check:** Visa (16 digits),
+  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
+  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
+  be separated by spaces or dashes.
+- **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
+  compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
+  (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
+  `Mastercard`, `Amex`, `Discover`, `CB`, `PAN`, …) must be on the same line,
+  at most 45 characters before the number, with no run of six digits, account,
+  IBAN, order or invoice word, or sentence break in between. The number of a
+  health, ID, loyalty or SIM card (`Carte Vitale`, `e-card`, `carte grise`, …)
+  is not a card number. A label never rescues a failed Luhn check.
+- **As a masked number:** three masked groups and four digits
+  (`**** **** **** 0947`, `xxxx-xxxx-xxxx-1192`) or visible issuer digits
+  (`6759 ****** 4412`, `4539 22•• •••• 8804`) need no label; a shorter mask
+  (`Visa **** 4419`, `…4471`) needs a card label in front of it.
+
+**The visible end of a card number or VIN** is masked when its label stands in
+front of it: `card ending 4417`, `Visa se terminant par 9082`,
+`VIN ending 4471`, `VIN (last six): 4K2287`. The label must be at most 45
+(card) or 30 (VIN) characters before a connector, on the same line:
+
+| Language | Connectors |
+|---|---|
+| English | `ending`, `ends in`, `ending with`, `(last six)`, `last four digits`, `final four` |
+| German | `endend auf`, `endet auf`, `Endziffern`, `letzte vier Stellen` |
+| French | `se terminant par`, `finissant par`, `les quatre derniers chiffres` |
+| Dutch | `eindigend op`, `eindigt op`, `laatste vier cijfers` |
+| Italian | `che termina con`, `terminante in`, `ultime quattro cifre` |
+| Spanish / Portuguese | `terminada en`, `que termina en`, `últimos cuatro dígitos`, `terminado em` |
+| Polish | `kończący się na` |
+| Danish / Norwegian / Swedish | `der ender på`, `som slutter på`, `som slutar på` |
+
+The value is 4–8 characters ending in four digits for a VIN, exactly four
+digits for a card. A connector without a label (`order ending 4417`), a date
+word between label and connector (`the year ending 2025`), and lower-case `vin`
+or `fin` are not evidence. `CB`, `PAN`, `VIN` and `FIN` count only in capitals.
+
+**VINs** (`VIN`): the 17-character ISO 3779 form anywhere (no I, O or Q; the
+North American check digit is deliberately not enforced, since a mistyped VIN
+is still a VIN); in lower case or in its 3-6-8 sections only behind a VIN label
+(`VIN`, `FIN`, `Fahrgestellnummer`, `châssis`, `telaio`, `bastidor`, …).
+
+**Licence plates** (`LICENSE_PLATE`) have patterns for AT, BE, CH, DE, DK, ES,
+FI, FR, IE, IS, IT, LU, NL, NO, PT, SE and UK. For the UK, the current format
+`AB12 CDE` (no I or Q) needs no label and the compact `AB12CDE` needs one
+(`registration`, `reg.`, `VRM`, …). Irish plates (`211-D-34872`, `08-KY-1234`)
+are matched by year, county code and sequence, not inside a dashed run such as
+a MAC address.
 
 ## Secret and API Key Detection
 
