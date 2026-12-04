@@ -37,6 +37,41 @@ function testAsync(name: string, fn: () => Promise<void>): void {
 
 const types = (r: RedactResult) => r.detections.map(d => String(d.entityType));
 
+// ── includeTypes (rules-engine#220) ────────────────────────────────────────
+
+test("includeTypes: only the listed types are reported and masked", () => {
+  const r = new EuRedact().redact(DOC, { countries: ["BE"], includeTypes: ["email", "PHONE"] });
+  assert.deepEqual(types(r), ["EMAIL", "PHONE"]);
+  assert.ok(r.redactedText.includes("BE71 0961 2345 6769"));
+  assert.deepEqual(r.exempted.map((e) => [e.rule, e.ruleKind]), [["BANK_ACCOUNT", "type"]]);
+});
+test("includeTypes: excludeTypes applies within it", () =>
+  assert.deepEqual(types(new EuRedact().redact(DOC, { countries: ["BE"], includeTypes: ["EMAIL", "PHONE"], excludeTypes: ["PHONE"] })), ["EMAIL"]));
+test("includeTypes: the instance list narrows the call list", () => {
+  const sdk = new EuRedact({ includeTypes: ["EMAIL", "IBAN"] });
+  assert.deepEqual(types(sdk.redact(DOC, { countries: ["BE"] })), ["EMAIL", "BANK_ACCOUNT"]);
+  assert.deepEqual(types(sdk.redact(DOC, { countries: ["BE"], includeTypes: ["BANK_ACCOUNT", "PHONE"] })), ["BANK_ACCOUNT"]);
+});
+test("includeTypes: a custom pattern is masked only when listed", () => {
+  const sdk = new EuRedact();
+  sdk.addCustomPattern("CASE_REF", String.raw`CASE-\d{8}`);
+  const text = "Ref CASE-20260401, mail jan@example.be";
+  assert.equal(sdk.redact(text, { includeTypes: ["EMAIL"] }).redactedText, "Ref CASE-20260401, mail [EMAIL]");
+  assert.equal(sdk.redact(text, { includeTypes: ["CASE_REF"] }).redactedText, "Ref [CASE_REF], mail jan@example.be");
+});
+test("includeTypes: the cache keeps an included call apart", () => {
+  const sdk = new EuRedact();
+  assert.ok(sdk.redact(DOC, { countries: ["BE"] }).redactedText.includes("[BANK_ACCOUNT]"));
+  assert.ok(!sdk.redact(DOC, { countries: ["BE"], includeTypes: ["EMAIL"] }).redactedText.includes("[BANK_ACCOUNT]"));
+  assert.ok(sdk.redact(DOC, { countries: ["BE"] }).redactedText.includes("[BANK_ACCOUNT]"));
+});
+test("includeTypes: an empty list, an unknown name or disjoint lists throw", () => {
+  assert.throws(() => new EuRedact().redact(DOC, { includeTypes: [] }));
+  assert.throws(() => new EuRedact().redact(DOC, { includeTypes: ["EMAILS"] }));
+  assert.throws(() => new EuRedact({ includeTypes: [] }));
+  assert.throws(() => new EuRedact({ includeTypes: ["EMAIL"] }).redact(DOC, { includeTypes: ["PHONE"] }), /share no type/);
+});
+
 // ── Filtering ──────────────────────────────────────────────────────────────
 
 test("default excludes nothing", () => {
@@ -188,6 +223,13 @@ testAsync("the instance list reaches cloud mode", () =>
   withCloud(async () => {
     const r = await new EuRedact({ excludeTypes: ["JOB_TITLE", "PERSON_NAME"] }).redactAsync(CLOUD_DOC, { countries: ["BE"], mode: "cloud" });
     assert.equal(r.redactedText, "Anna Kowalska, Head of IT, mail [EMAIL]");
+  }));
+
+testAsync("maskStyle masks the cloud result but the request keeps its labels (rules-engine#218)", () =>
+  withCloud(async (sent) => {
+    const r = await new EuRedact().redactAsync(CLOUD_DOC, { countries: ["BE"], mode: "cloud", maskStyle: "mask" });
+    assert.deepEqual(sent, ["Anna Kowalska, Head of IT, mail [EMAIL]"]);
+    assert.equal(r.redactedText, "**** ********, **** ** **, mail ****@*******.**");
   }));
 
 // ── LOCATION, the cloud model's type from gen 13 on (rules-engine#134) ──────

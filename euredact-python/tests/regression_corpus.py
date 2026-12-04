@@ -929,6 +929,81 @@ def _vat_printed_grouping(country: str, label: str):
     return build
 
 
+def _partial_value(template: str, kind: str, country: str):
+    """The visible end of a VIN or a card number behind its label (#212).
+
+    *kind* is "vin4" ("4471"), "vin6" ("4K2287"), "card" ("4417") or
+    "masked" ("xxxx-xxxx-xxxx-6620").
+    """
+    def build(rng):
+        if kind == "vin4":
+            v, t = _digits(rng, 4), "VIN"
+        elif kind == "vin6":
+            v, t = f"{rng.randrange(1, 10)}{rng.choice('ABCDEFGHJKLMNPRSTUVWXYZ')}{_digits(rng, 4)}", "VIN"
+        elif kind == "card":
+            v, t = _digits(rng, 4), "CREDIT_CARD"
+        else:
+            v, t = f"xxxx-xxxx-xxxx-{_digits(rng, 4)}", "CREDIT_CARD"
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, t, country), pii(e, "EMAIL", country)], []
+    return build
+
+
+def _partial_without_label(rng):
+    """A connector with no VIN or card label before it is not evidence (#212)."""
+    v, e = _digits(rng, 4), email(rng)
+    return f"The order ending {v} ships today. Contact: {e}", [pii(e, "EMAIL", "GB")], [v]
+
+
+def _luhn_complete(body: str) -> str:
+    """*body* with the digit that makes it pass Luhn appended."""
+    for d in "0123456789":
+        if VALIDATORS["luhn"](body + d):
+            return body + d
+    raise AssertionError(body)
+
+
+def _card_shape(template: str, kind: str, country: str):
+    """A card number in a shape the pattern did not know (#213).
+
+    *kind*: "discover" (6011 + 12, grouped 4-4-4-4), "amex4443" (an Amex
+    printed 4-4-4-3), "13" (13 digits, behind a card label in *template*).
+    """
+    def build(rng):
+        if kind == "discover":
+            n = _luhn_complete("6011" + _digits(rng, 11))
+            v = " ".join(n[i:i + 4] for i in range(0, 16, 4))
+        elif kind == "amex4443":
+            n = _luhn_complete("37" + _digits(rng, 12))
+            v = "-".join((n[:4], n[4:8], n[8:12], n[12:]))
+        else:
+            v = _luhn_complete("4539" + _digits(rng, 8))
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "CREDIT_CARD", country), pii(e, "EMAIL", country)], []
+    return build
+
+
+def _uk_plate(template: str):
+    """A UK registration mark, AA99 AAA (#214)."""
+    def build(rng):
+        letters = "ABCDEFGHJKLMNPRSTUVWXY"
+        v = (rng.choice(letters) + rng.choice(letters) + _digits(rng, 2) + " "
+             + "".join(rng.choice(letters + "Z") for _ in range(3)))
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "LICENSE_PLATE", "UK"), pii(e, "EMAIL", "UK")], []
+    return build
+
+
+def _ie_plate(template: str):
+    """An Irish plate, year-county-sequence (#214)."""
+    def build(rng):
+        year = rng.choice([f"{rng.randrange(13, 26)}{rng.choice('12')}", f"{rng.randrange(0, 13):02d}"])
+        v = f"{year}-{rng.choice(['D', 'C', 'G', 'MH', 'KY', 'WX', 'L'])}-{rng.randrange(1, 99999)}"
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "LICENSE_PLATE", "IE"), pii(e, "EMAIL", "IE")], []
+    return build
+
+
 TEMPLATES: list[tuple[str, object]] = [
     # #82: AVS/AHV with a bad check digit, named as such.
     ("rules-engine#82: label touching", _avs("Numéro AVS {v}.", valid=False)),
@@ -1100,6 +1175,24 @@ TEMPLATES: list[tuple[str, object]] = [
     ("rules-engine#193: FR VAT grouped after N° TVA", _vat_printed_grouping("FR", "N° TVA : ")),
     ("rules-engine#193: FR VAT grouped after TVA intracommunautaire", _vat_printed_grouping("FR", "TVA intracommunautaire : ")),
     ("rules-engine#193: LU VAT grouped", _vat_printed_grouping("LU", "TVA : ")),
+    # #212: partial VINs and card endings behind their label. Appended last, as above.
+    ("rules-engine#212: VIN ending", _partial_value("Registration mark: GU92 KPD — VIN ending {v} — contact {e}.", "vin4", "GB")),
+    ("rules-engine#212: VIN (last six)", _partial_value("VIN (last six): {v}\nContact: {e}", "vin6", "GB")),
+    ("rules-engine#212: card ending", _partial_value("Initial rental (card ending {v}): £779.00. Contact: {e}", "card", "GB")),
+    ("rules-engine#212: carte se terminant par", _partial_value("Carte enregistrée : Visa se terminant par {v}, contact : {e}", "card", "FR")),
+    ("rules-engine#212: Karte endend auf", _partial_value("Kreditkarte (Visa, endend auf {v}), Kontakt: {e}", "card", "DE")),
+    ("rules-engine#212: masked card ending", _partial_value("Visa Debit ending {v}. Contact: {e}", "masked", "GB")),
+    ("rules-engine#212: connector without label stays unmasked", _partial_without_label),
+    # #213: card numbers in shapes the pattern did not know. Appended last, as above.
+    ("rules-engine#213: Discover", _card_shape("Carte de crédit (numéro {v}), contact : {e}", "discover", "FR")),
+    ("rules-engine#213: Amex 4-4-4-3", _card_shape("Card on file: {v}. Contact: {e}", "amex4443", "GB")),
+    ("rules-engine#213: 13 digits behind Kartennummer", _card_shape("Kartennummer: {v}\nKontakt: {e}", "13", "DE")),
+    ("rules-engine#213: 13 digits behind PAN", _card_shape("PAN as passed to us by the PSP: {v}. Contact: {e}", "13", "GB")),
+    # #214: UK and Irish plates. Appended last, as above.
+    ("rules-engine#214: UK plate after Registration mark", _uk_plate("Registration mark: {v} — contact {e}.")),
+    ("rules-engine#214: UK plate in prose", _uk_plate("The hirer returned the van, {v}, on Monday. Contact: {e}")),
+    ("rules-engine#214: Irish plate after Registration", _ie_plate("Vehicle: Toyota Corolla, Registration: {v}\nContact: {e}")),
+    ("rules-engine#214: Irish plate after reg:", _ie_plate("Collision with vehicle (reg: {v}). Contact: {e}")),
 ]
 
 

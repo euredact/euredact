@@ -311,6 +311,38 @@ test("the rule is reported as the caller wrote it", () => {
 test("no allowlist means no exemptions", () =>
   assert.deepEqual(new EuRedact().redact(DOC, { countries: ["NL"] }).exempted, []));
 
+// ── allowPatterns (rules-engine#221) ───────────────────────────────────────
+
+const PDOC = "Bel +32 2 555 1234 (centrale) of +32 470 12 34 56, mail jan@example.be.";
+const SWITCHBOARD = String.raw`\+32 2 555 \d{4}`;
+
+test("allowPatterns: a matching detection is kept and reported", () => {
+  const r = new EuRedact().redact(PDOC, { countries: ["BE"], allowPatterns: [SWITCHBOARD] });
+  assert.equal(r.redactedText, "Bel +32 2 555 1234 (centrale) of [PHONE], mail [EMAIL].");
+  assert.deepEqual(r.exempted.map((e) => [e.text, e.rule, e.ruleKind]), [["+32 2 555 1234", SWITCHBOARD, "pattern"]]);
+});
+test("allowPatterns: the pattern must match the whole detection", () =>
+  assert.ok(new EuRedact().redact(PDOC, { countries: ["BE"], allowPatterns: [String.raw`\+32 2 555`] })
+    .redactedText.includes("[PHONE] (centrale)")));
+test("allowPatterns: instance and call patterns are merged", () =>
+  assert.equal(new EuRedact({ allowPatterns: [String.raw`.*@example\.be`] })
+    .redact(PDOC, { countries: ["BE"], allowPatterns: [SWITCHBOARD] }).redactedText,
+  "Bel +32 2 555 1234 (centrale) of [PHONE], mail jan@example.be."));
+test("allowPatterns: the cache keeps a call with patterns apart", () => {
+  const sdk = new EuRedact();
+  assert.ok(sdk.redact(PDOC, { countries: ["BE"] }).redactedText.includes("[PHONE] (centrale)"));
+  assert.ok(sdk.redact(PDOC, { countries: ["BE"], allowPatterns: [SWITCHBOARD] }).redactedText.includes("1234 (centrale)"));
+  assert.ok(sdk.redact(PDOC, { countries: ["BE"] }).redactedText.includes("[PHONE] (centrale)"));
+});
+test("allowPatterns: bad patterns are refused", () => {
+  for (const bad of [["(a+)+b"], ["("]]) {
+    assert.throws(() => new EuRedact().redact(PDOC, { allowPatterns: bad }));
+    assert.throws(() => new EuRedact({ allowPatterns: bad }));
+  }
+  assert.throws(() => new EuRedact().redact(PDOC, { allowPatterns: "x" as unknown as string[] }), TypeError);
+  assert.throws(() => new EuRedact().redact(PDOC, { allowPatterns: [3] as unknown as string[] }), TypeError);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) {
     try {

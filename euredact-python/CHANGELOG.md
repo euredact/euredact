@@ -26,6 +26,217 @@ narrative lives. Sections here use that vocabulary
   tokens. Without a key nothing changes. Shared conformance vectors pin the
   exact tokens in both SDKs.
 
+- **A validator for a custom pattern** *(rules-engine#216)*.
+  `add_custom_pattern(name, pattern, validator=...)` takes a built-in
+  validator's name (`"luhn"`, `"iban"`, `"bsn"`, ...) or a function that gets
+  the matched text and returns whether to keep it.
+
+  A package built on euredact had to post-filter euredact's custom matches
+  with its own functions. That came too late: a match it then rejected had
+  already won its span over the built-in patterns, so a phone number the
+  custom regex also matched was left unmasked once the rejected match was
+  dropped. `redacted_text` was already built, too, with the rejected match
+  masked in it.
+
+  Now the engine runs the validator where it runs its own checksums:
+  - a rejected match is no candidate;
+  - an accepted one ranks with the checksummed built-in patterns;
+  - a rejected custom match casts no failed-checksum zone, and no label
+    rescues it: the caller's function is a filter, not a checksum the engine
+    can reason about.
+
+  Errors:
+  - an unknown name raises `ValueError`, and a value that is neither a name
+    nor callable `TypeError`;
+  - a function that raises keeps the match and warns once (`RuntimeWarning`),
+    as a BIC registry that raises does: a broken filter must not leave values
+    in the clear.
+
+  Covered by three conformance vectors (`custom-pattern-*`, which also gives
+  the vectors a `customPatterns` field) and `tests/test_custom_pattern_validator.py`.
+
+- **Which rule found a detection** *(rules-engine#222)*. `Detection.rule` is the
+  description of the pattern or detector behind a rules detection:
+  - a pattern: `"Danish license plate — AA XX XXX, spaced"`;
+  - a custom pattern: `"Custom pattern CASE_REF"`;
+  - a structural detector: `"Card number behind its label"`.
+
+  It gets `" — retyped by its label"` when a label overruled the pattern's
+  type, and `" — check digit failed, kept for its label"` for a rescued value.
+  It is `None` for a cloud detection. A false-positive report can now quote the
+  rule instead of needing the engine's source.
+
+  The text is the same in both SDKs. 316 of the 381 TypeScript patterns had no
+  description and now carry the Python one (no pattern changed).
+  `conformance/pattern_descriptions.json`, written by
+  `scripts/pattern_descriptions.py`, is checked by both test suites. Five
+  vectors pin `rule` end to end (`expectRules`). On 7,000 sampled documents
+  the two SDKs give the same rule wherever they give the same span; the 7
+  documents where they differ are span differences already on main.
+
+- **Masking only the listed types** *(rules-engine#220)*. `include_types`,
+  per call and on the instance (the two lists narrow each other). Every
+  detection of another type is left in the text and recorded in `exempted`
+  (`rule_kind="type"`).
+
+  It is the complement of the list fed to the `exclude_types` path, so the
+  exemptions, the cache key and cloud mode are those of an excluded type.
+  `exclude_types` still applies within the included types. Names are checked
+  as for `exclude_types`. An empty list, and two lists with no type in
+  common, raise: they would mask nothing.
+
+  The README's "there is no include-list" note is replaced by the trade-off
+  it named: a type a later release adds stays **unmasked** under an include
+  list, where an exclude list masks it. Prefer `exclude_types` unless a
+  downstream takes a fixed set of types.
+
+- **Allow patterns** *(rules-engine#221)*. The allowlist keeps exact values, so
+  a range (a company's own switchboard numbers, test data) could not be kept
+  without listing every value. `allow_patterns`, per call and on the instance
+  (merged), takes regular expressions.
+  - **What is kept:** a detection whose **whole** text, as written in the
+    document, matches one. It is reported in `exempted` with
+    `rule_kind="pattern"` and the pattern as `rule`.
+  - **Checks:** a pattern goes through the custom-pattern ReDoS screen, and an
+    invalid one raises at the call.
+  - **Cache and cloud mode:** the patterns key the cache, and in cloud mode
+    they apply to the merged result, as the allowlist does.
+
+  The README's "no wildcards" paragraph now describes them, and the risk they
+  share with `exclude_types`: an over-broad pattern turns redaction off
+  silently.
+
+- **A custom pattern gated on a nearby label** *(rules-engine#219)*.
+  `add_custom_pattern(name, pattern, context=["claim", "schadenummer"])`.
+  The engine gates its own broad patterns on a label; a caller's custom
+  pattern matched everywhere, so eight digits for a claim number caught every
+  eight-digit number.
+
+  With `context`, a match is kept only when one of the words is within 150
+  characters of it, or in its column header, compared case-insensitively.
+  That is the `requires_context` gate of the built-in patterns, now exposed.
+  An empty list raises; a value that is not a list of words raises
+  `TypeError`. The conformance vectors' `customPatterns` take `context`.
+
+- **Removing and listing custom patterns** *(rules-engine#223)*. A custom
+  pattern could be added but not removed, so a service reloading its
+  configuration had to build a new `EuRedact`, losing its cache and
+  referential labels.
+  - **`remove_custom_pattern(name)`:** removes every pattern registered
+    under that name, clears the result cache, and returns whether anything was
+    removed. A removed name is no longer accepted in `exclude_types` or
+    `include_types`, and can be registered again.
+  - **`custom_patterns()`:** lists the registrations in order, as
+    `CustomPattern(name, pattern, validator, context)`.
+
+  Both exist on the instance and at module level, and `CustomPattern` is
+  exported.
+
+- **Masking style** *(rules-engine#218)*. The masked text offered labels
+  (`[EMAIL]`), numbered labels and tokens. Callers who must keep a value
+  recognisable (support desks, payslips) rebuilt the text from `detections`
+  themselves. Per call, or as an instance default:
+  - **`mask_style="mask"`:** every letter and digit replaced by `mask_char`
+    (default `*`), separators kept: `**** **** **** ****`.
+  - **`mask_style="partial"`:** the same, but the last four letters or digits
+    are shown when the value has at least eight (`**** **** **** 7034`); a
+    postcode is masked whole.
+  - **`replacement`:** a function of the `Detection` returning the text to
+    write. It overrides the style, and its results are never cached.
+
+  These are not reversible, so combining them with `tokenize` or
+  `referential_integrity` raises. So do an unknown style, a `mask_char` that
+  is not one character or has no style to apply to, and a replacement that
+  returns something other than text. In cloud mode the style applies to the
+  result, while the request is masked with labels as before. Three vectors
+  (`mask-style-*`) pin the styles in both SDKs.
+
+### Fixed
+
+- **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
+  The end of a VIN or card number that a document prints instead of the whole
+  value stayed in clear: `VIN ending 4471`, `VIN (last six): 4K2287`,
+  `card ending 4417`, `Visa Debit ending xxxx-xxxx-xxxx-6620`,
+  `Mastercard se terminant par 9082`, `Visa **** 4419`,
+  `**** **** **** 0947`. The cloud tier's model finds these, but VIN is a
+  rules-only type at the gateway, so its catch was dropped. They are now
+  masked as `VIN` or `CREDIT_CARD`, the span covering any masking printed
+  with the digits. The label is the evidence, as for the label-gated IMEI and
+  VIN of #110: a VIN or card label (`VIN`, `FIN`, `chassis`,
+  `Fahrgestellnummer`, `card`, `carte`, `Karte`, `kaart`, `Visa`,
+  `Mastercard`, …) at most 30 (VIN) or 45 (card) characters before a
+  connector (`ending`, `(last six)`, `se terminant par`, `endend auf`,
+  `eindigend op`, `che termina con`, `terminada en`, `der ender på`, …), on
+  the same line, then 4–8 characters ending in four digits (exactly four
+  digits for a card). A masked number with three masked groups, or with its
+  issuer digits visible (`6759 ****** 4412`), needs no label. Not masked: a
+  connector without a label (`order ending 4417`), a date word between label
+  and connector (`card statement for the year ending 2025`), `vin` and `fin`
+  in lower case (French "wine", "end"), and the tail of a masked IBAN
+  (`NL91 XXXX XXXX XXXX 4300`).
+
+  On the training pipeline's post-processing export (3,201 documents)
+  the gold's partial card and VIN values masked go from 7 of 104 to 88: all
+  10 partial VINs of the issue. Of the other 16, 7 are PINs, which this does
+  not cover, 7 are the same digits found elsewhere in the text by the count,
+  and 2 have no card label before them. The 9 new spans outside the gold are
+  all card endings the gold missed. On the v22 source splits (23,267
+  documents) 587 of 602 detections agree with the gold's type. Of the other
+  15, 4 are fuel, transit and other cards the gold types as a reference or an
+  account (masked, under a different type), 10 are format examples and test
+  cards in documentation (`XXXX XXXX XXXX 1234`, `4111 •••• •••• 1111`), and
+  1 is a masked card the gold missed. No document of the evaluation corpus
+  (153,158) has such a value, so its figures do not move. Searched from
+  four-digit runs, not with a pattern over the whole text, which had cost 15%
+  of the scan of a prose document; the cost is now within noise.
+
+- **Card numbers in shapes the pattern did not know** *(rules-engine#213)*.
+  The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
+  these were left in clear:
+  - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
+    which are now in the pattern;
+  - an Amex printed 4-4-4-3 (`3707-2435-1841-108`), also in the pattern;
+  - a 12–19-digit number behind a card label, in a shape no issuer pattern
+    covers (`Kartennummer: 3714496359590`, `full PAN as held on file
+    3714496357362`).
+
+  The last is a structural detector next to the #212 partial values. The same
+  card label must be on the same line, at most 45 characters before the
+  number. Between them, no run of six digits, no account, IBAN, order or
+  invoice word, and no sentence break. The number must pass Luhn. Not a
+  payment card: `Carte Vitale`, `e-card`, `Versichertenkarte`, `carte grise`,
+  a loyalty, member or SIM card. `CB`, `PAN`, `VIN` and `FIN` count as
+  labels only in capitals, and `CB` only as a word of its own, not inside a
+  MAC address. A label still does not rescue a failed check digit
+  (`_RESCUE_TARGETS`). The card label now also accepts a run-on
+  (`Kartennummer`, `kaartnummer`, `Kortnummer`), which lets #212 find
+  `Kartennummer endet auf 1234` too.
+
+  On the post-processing export, the gold's card numbers of 12 or more digits
+  that the engine misses go from 25 of 63 to 4. Three of the four fail Luhn,
+  and the fourth has its label further back. On the v22 splits, all 322
+  numbers found behind a label are gold CREDIT_CARD. On the evaluation
+  corpus, the label detector finds only cards the pattern already found. The
+  new issuer shapes match inside IBANs there and in v22, where the IBAN, the
+  longer validated span, wins.
+
+- **UK and Irish licence plates** *(rules-engine#214)*. Neither country had a
+  plate pattern, so `Registration mark: GU92 KPD` and `Registration:
+  211-D-34872` stayed in clear in every mode.
+  - **UK:** the current format `AA99 AAA` needs no label. Two letters
+    without I or Q, two digits and three letters is not a word or a
+    postcode. The compact `AA99AAA` needs one (`registration`, `reg.`,
+    `VRM`, …).
+  - **Ireland:** year, county code from the official list, sequence. Not
+    inside a dashed run, which keeps MAC addresses out
+    (`64-74-64-CE-11-E0`).
+
+  On the v22 splits, 307 of the gold's 316 UK and Irish plates are now
+  masked (none before). Of the 395 detections in these shapes, 369 are gold
+  plates. Most of the rest are format examples in documentation
+  (`e.g. AB12 CDE`). The evaluation corpus has no UK or Irish plates; one
+  detection there, a real plate.
+
 ## 1.1.0 (2026-11-21)
 
 ### Added

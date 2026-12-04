@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import threading
+import warnings
 from dataclasses import dataclass
 from typing import Any, Iterator
 
@@ -594,6 +595,29 @@ def _for_re2(pattern: str) -> str | None:
     return "".join(out)
 
 
+#: Custom validators that have raised, by id, so each warns once.
+_warned_validators: set[int] = set()
+
+
+def _run_custom_validator(pattern_def: PatternDef, text: str) -> bool:
+    """A custom pattern's own validator, failing closed (rules-engine#216).
+
+    A validator that raises keeps the match, as a BIC registry that raises
+    does (rules-engine#152): a broken filter must not leave values in the clear.
+    It warns once per validator, not once per match.
+    """
+    validator = pattern_def.validator
+    try:
+        return bool(validator(text))  # type: ignore[operator]
+    except Exception as exc:  # noqa: BLE001 - a broken validator must not break detection
+        if id(validator) not in _warned_validators:
+            _warned_validators.add(id(validator))
+            warnings.warn(
+                f"the validator of custom pattern {pattern_def.entity_type!r} raised "
+                f"{exc!r}; its matches are kept and masked", RuntimeWarning, stacklevel=2)
+        return True
+
+
 class MultiPatternMatcher:
     """Compiles all active patterns and scans text adaptively."""
 
@@ -614,6 +638,23 @@ class MultiPatternMatcher:
         compiled = re.compile(_ascii_word_boundaries(pattern_def.pattern), re.UNICODE)
         self._patterns.append((compiled, pattern_def, country_code))
         self._compiled = False
+
+    def remove_patterns(self, country_code: str, entity_type: str) -> int:
+        """Drop every pattern added under *country_code* as *entity_type*.
+
+        Like :meth:`add_pattern`, it leaves the active plan in place until
+        :meth:`compile` publishes a new one. Returns how many were dropped.
+        """
+        before = len(self._patterns)
+        self._patterns = [
+            entry for entry in self._patterns
+            if not (entry[2] == country_code and entry[1].entity_type == entity_type)]
+        self._compiled = False
+        return before - len(self._patterns)
+
+    def patterns_of(self, country_code: str) -> list[PatternDef]:
+        """The patterns added under *country_code*, in the order they were added."""
+        return [pdef for _rx, pdef, cc in self._patterns if cc == country_code]
 
     def add_country(self, config: CountryConfig) -> None:
         """Add a country's patterns."""
@@ -892,6 +933,8 @@ class MultiPatternMatcher:
         """Run checksum validator on a raw match. Returns True if valid (or no validator)."""
         if match.pattern_def.validator is None:
             return True
+        if callable(match.pattern_def.validator):
+            return _run_custom_validator(match.pattern_def, match.text)
         validator = VALIDATORS.get(match.pattern_def.validator)
         if validator is None:
             return True

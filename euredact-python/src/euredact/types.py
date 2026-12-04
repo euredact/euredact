@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Callable
 
 
 class EntityType(str, Enum):
@@ -189,6 +190,14 @@ class Detection:
     A review aid only. It covers what the model found, never what it missed,
     so it must not be used to drop a redaction.
     """
+    rule: str | None = None
+    """For a rules detection, the rule that found it: the pattern's description
+    ("Danish license plate — AA XX XXX, spaced"), ``"Custom pattern NAME"``,
+    or a structural detector ("Card number behind its label"). It is suffixed
+    " — retyped by its label" when a label overruled the pattern's type, and
+    " — check digit failed, kept for its label" when a label kept a value whose
+    checksum failed. The same text in both SDKs. ``None`` for a cloud
+    detection (rules-engine#222)."""
 
 
 @dataclass(frozen=True)
@@ -205,12 +214,25 @@ class Exemption:
     start: int
     end: int
     text: str
-    #: The allowlist entry that matched, as the caller wrote it; for an
-    #: excluded type, the type's canonical name.
+    #: The allowlist entry or allow pattern that matched, as the caller wrote
+    #: it; for an excluded type, the type's canonical name.
     rule: str
     #: ``"value"`` for the literal allowlist, ``"domain"`` for allowlist_domains,
-    #: ``"type"`` for exclude_types (rules-engine#125).
+    #: ``"pattern"`` for allow_patterns (rules-engine#221), ``"type"`` for
+    #: exclude_types and include_types (rules-engine#125, #220).
     rule_kind: str = "value"
+
+
+@dataclass(frozen=True)
+class CustomPattern:
+    """A custom pattern as registered, from ``custom_patterns()`` (rules-engine#223)."""
+
+    name: str
+    pattern: str
+    #: The built-in validator's name or the caller's function, or None.
+    validator: str | Callable[[str], bool] | None = None
+    #: The words one of which must be near a match, or None for an ungated pattern.
+    context: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

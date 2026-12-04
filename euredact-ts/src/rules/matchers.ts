@@ -1,6 +1,28 @@
 import { nextCodePoint } from "./codepoints.js";
 import type { CountryConfig, PatternDef } from "../types.js";
 import { VALIDATORS } from "./validators.js";
+
+/** Custom validators that have thrown, so each warns once. */
+const warnedValidators = new WeakSet<object>();
+
+/**
+ * A custom pattern's own validator, failing closed (rules-engine#216): one
+ * that throws keeps the match, as a BIC registry that throws does
+ * (rules-engine#152). It warns once per validator, not once per match.
+ */
+function runCustomValidator(patternDef: PatternDef, text: string): boolean {
+  const validator = patternDef.validator as (value: string) => unknown;
+  try {
+    return Boolean(validator(text));
+  } catch (err) {
+    if (!warnedValidators.has(validator)) {
+      warnedValidators.add(validator);
+      console.warn(`[euredact] the validator of custom pattern ${JSON.stringify(String(patternDef.entityType))} `
+        + `threw ${String(err)}; its matches are kept and masked`);
+    }
+    return true;
+  }
+}
 import type { RawMatch } from "./suppressors.js";
 
 export type { RawMatch };
@@ -19,6 +41,19 @@ export class MultiPatternMatcher {
     const regex = new RegExp(patternDef.pattern, "gu");
     this.patterns.push({ regex, patternDef, countryCode });
     this.compiled = false;
+  }
+
+  /** Drop every pattern added under `countryCode` as `entityType`; how many were. */
+  removePatterns(countryCode: string, entityType: string): number {
+    const before = this.patterns.length;
+    this.patterns = this.patterns.filter((p) => !(p.countryCode === countryCode && p.patternDef.entityType === entityType));
+    this.compiled = false;
+    return before - this.patterns.length;
+  }
+
+  /** The patterns added under `countryCode`, in the order they were added. */
+  patternsOf(countryCode: string): PatternDef[] {
+    return this.patterns.filter((p) => p.countryCode === countryCode).map((p) => p.patternDef);
   }
 
   addCountry(config: CountryConfig): void {
@@ -72,6 +107,9 @@ export class MultiPatternMatcher {
 
   validate(match: RawMatch): boolean {
     if (match.patternDef.validator === null) return true;
+    if (typeof match.patternDef.validator === "function") {
+      return runCustomValidator(match.patternDef, match.text);
+    }
     const validator = VALIDATORS[match.patternDef.validator];
     if (!validator) return true;
     return validator(match.text);

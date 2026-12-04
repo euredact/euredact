@@ -37,12 +37,19 @@ def conformance_sdk():
 # Vector options are spelled as in the TypeScript RedactOptions; this maps
 # them onto the Python keyword names.
 _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domains",
-                 "excludeTypes": "exclude_types", "tokenize": "tokenize",
-                 "tokenKey": "token_key"}
+                 "excludeTypes": "exclude_types", "includeTypes": "include_types",
+                 "allowPatterns": "allow_patterns", "maskStyle": "mask_style",
+                 "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key"}
 
 
 def _redact(sdk, case):
     options = {_OPTION_NAMES[k]: v for k, v in (case.get("options") or {}).items()}
+    if case.get("customPatterns"):
+        # Registrations are per instance, so a case that makes some gets its own.
+        sdk = EuRedact()
+        for p in case["customPatterns"]:
+            sdk.add_custom_pattern(p["name"], p["pattern"], validator=p.get("validator"),
+                                   context=p.get("context"))
     return sdk.redact(
         case["text"],
         countries=case.get("countries"),
@@ -78,6 +85,12 @@ def test_conformance_vector(conformance_sdk, case):
     for etype, expected in (case.get("mustDetect") or {}).items():
         assert got.get(etype, []) == expected, (
             f"{case['id']}: {etype} expected {expected}, got {got.get(etype, [])}"
+        )
+
+    rules = {d.text: d.rule for d in result.detections}
+    for value, rule in (case.get("expectRules") or {}).items():
+        assert rules.get(value) == rule, (
+            f"{case['id']}: rule of {value!r} expected {rule!r}, got {rules.get(value)!r}"
         )
 
 

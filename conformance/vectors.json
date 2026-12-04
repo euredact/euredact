@@ -7,8 +7,10 @@
     "countries": "list of ISO 3166-1 alpha-2 codes, or null for no country hint",
     "mustDetect": "map of entity type -> exact list of detected texts for that type, in document order",
     "mustNotDetect": "list of entity types that must produce no detection",
-    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted) `excludeTypes` (entity types neither reported nor masked), and `tokenize` with `tokenKey` (keyed tokens, deterministic, so their exact text can be expected; rules-engine#210)",
-    "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option"
+    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked), `includeTypes` (the only entity types reported and masked), `maskStyle` and `maskChar` (what replaces a detected value), and `tokenize` with `tokenKey` (keyed tokens, deterministic, so their exact text can be expected; rules-engine#210)",
+    "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
+    "customPatterns": "optional list of {name, pattern, validator?, context?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name, context a list of words one of which must be near a match",
+    "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
   },
   "cases": [
     {
@@ -8912,6 +8914,538 @@
       },
       "expectRedactedText": "Mail EMAIL_CZ2PQ6B3Q3QH or EMAIL_CZ2PQ6B3Q3QH about IBAN BANK_ACCOUNT_M7S4WZJW4RZ5.",
       "notes": "rules-engine#210: another key gives unrelated tokens for the same text."
+    },
+    {
+      "id": "partial-vin-ending",
+      "text": "Registration mark: GU92 KPD — VIN ending 4471 — allocated to the hirer.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Registration mark: [LICENSE_PLATE] — VIN ending [VIN] — allocated to the hirer.",
+      "notes": "rules-engine#212: the last four of a VIN behind its label; left in clear before."
+    },
+    {
+      "id": "partial-vin-last-six",
+      "text": "VIN (last six): 4K2287\nOdometer at collection: 18,440",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "VIN (last six): [VIN]\nOdometer at collection: 18,440",
+      "notes": "rules-engine#212: '(last six)' and a letter in the visible part."
+    },
+    {
+      "id": "partial-vin-blind-german",
+      "text": "Fahrgestellnummer (FIN) endend auf 123456.",
+      "countries": null,
+      "expectRedactedText": "Fahrgestellnummer (FIN) endend auf [VIN].",
+      "notes": "rules-engine#212: German connector, no country."
+    },
+    {
+      "id": "partial-card-ending",
+      "text": "Initial rental (paid 12 February 2026, card ending 4417): £779.00",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Initial rental (paid 12 February 2026, card ending [CREDIT_CARD]): £779.00",
+      "notes": "rules-engine#212: a card ending behind 'card'."
+    },
+    {
+      "id": "partial-card-ending-french",
+      "text": "Carte enregistrée : Mastercard se terminant par 9082, exp. 08/27",
+      "countries": [
+        "FR"
+      ],
+      "expectRedactedText": "Carte enregistrée : Mastercard se terminant par [CREDIT_CARD], exp. 08/27",
+      "notes": "rules-engine#212: French connector after the card brand."
+    },
+    {
+      "id": "partial-card-ending-masked",
+      "text": "Visa Debit ending xxxx-xxxx-xxxx-6620. The deposit is held on it.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Visa Debit ending [CREDIT_CARD]. The deposit is held on it.",
+      "notes": "rules-engine#212: the span covers the masking printed with the digits."
+    },
+    {
+      "id": "partial-card-mask-after-brand",
+      "text": "Cartes Visa Debit **** 4419 et Mastercard Gold **** 7782 : blocage.",
+      "countries": [
+        "CH"
+      ],
+      "expectRedactedText": "Cartes Visa Debit [CREDIT_CARD] et Mastercard Gold [CREDIT_CARD] : blocage.",
+      "notes": "rules-engine#212: a short mask is a card only behind a card label."
+    },
+    {
+      "id": "masked-card-number-without-label",
+      "text": "Ms Nowak: **** **** **** 0947 (Visa, expiry 11/27)",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Ms Nowak: [CREDIT_CARD] (Visa, expiry 11/27)",
+      "notes": "rules-engine#212: three masked groups and four digits are a card number on their own."
+    },
+    {
+      "id": "masked-card-number-issuer-digits",
+      "text": "Debitkarte Maestro Nr. 6759 ****** 4412 (BEKB)",
+      "countries": [
+        "CH"
+      ],
+      "expectRedactedText": "Debitkarte Maestro Nr. [CREDIT_CARD] (BEKB)",
+      "notes": "rules-engine#212: the issuer digits are masked with the rest."
+    },
+    {
+      "id": "partial-value-without-label-stays-unmasked",
+      "text": "Room 4417 on floor 3; the order ending 4417 ships today.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, a connector without a VIN or card label is not evidence."
+    },
+    {
+      "id": "partial-card-year-ending-stays-unmasked",
+      "text": "The card statement for the year ending 2025 shows two charges.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, a date word between label and connector."
+    },
+    {
+      "id": "partial-vin-lower-case-wine-stays-unmasked",
+      "text": "Un vin se terminant par 2015 et la fin 2024.",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, 'vin' and 'fin' are labels only in capitals."
+    },
+    {
+      "id": "masked-iban-not-a-card",
+      "text": "IBAN: NL91 XXXX XXXX XXXX 4300 (masked).",
+      "countries": [
+        "NL"
+      ],
+      "mustNotDetect": [
+        "VIN",
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#212: guard, the tail of a masked IBAN is not a card number."
+    },
+    {
+      "id": "card-discover-unlabelled",
+      "text": "Paiement refusé sur la carte de crédit (numéro 6011451154479629) hier.",
+      "countries": [
+        "BE"
+      ],
+      "expectRedactedText": "Paiement refusé sur la carte de crédit (numéro [CREDIT_CARD]) hier.",
+      "notes": "rules-engine#213: Discover was not a known issuer."
+    },
+    {
+      "id": "card-amex-grouped-4-4-4-3",
+      "text": "Carte bancaire enregistrée (garantie) : 3707-2435-1841-108, exp. 09/27",
+      "countries": [
+        "FR"
+      ],
+      "expectRedactedText": "Carte bancaire enregistrée (garantie) : [CREDIT_CARD], exp. 09/27",
+      "notes": "rules-engine#213: an Amex printed 4-4-4-3, not 4-6-5."
+    },
+    {
+      "id": "card-13-digits-behind-label",
+      "text": "Kartennummer: 3714496359590\nGültig bis 11/27",
+      "countries": [
+        "AT"
+      ],
+      "expectRedactedText": "Kartennummer: [CREDIT_CARD]\nGültig bis 11/27",
+      "notes": "rules-engine#213: 13 Luhn-valid digits behind a card label."
+    },
+    {
+      "id": "card-bad-check-digit-behind-label-stays-unmasked",
+      "text": "Carte bancaire société : Visa 4539 8812 7740 3316, exp. 04/28",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, a label does not rescue a failed Luhn check (engine.py, _RESCUE_TARGETS)."
+    },
+    {
+      "id": "card-health-card-not-a-payment-card",
+      "text": "Carte Vitale n° : 2610733063147 (en cours).",
+      "countries": [
+        "FR"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, a health card's number is not a card number."
+    },
+    {
+      "id": "card-13-digits-without-label-stays-unmasked",
+      "text": "Bestellung 3714496359590 wurde versendet.",
+      "countries": [
+        "DE"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, 13 digits without a card label."
+    },
+    {
+      "id": "card-cb-inside-mac-address-is-no-label",
+      "text": "Device MAC: 3A-CB-AE-84-51-5E, IMEI: 497773678499056.",
+      "countries": null,
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#213: guard, 'CB' inside a MAC address is not Carte Bleue."
+    },
+    {
+      "id": "uk-plate-behind-registration-mark",
+      "text": "Registration mark: GU92 KPD — allocated to the hirer.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "Registration mark: [LICENSE_PLATE] — allocated to the hirer.",
+      "notes": "rules-engine#214: there was no UK plate pattern."
+    },
+    {
+      "id": "uk-plate-compact-behind-label",
+      "text": "VRM: GU92KPD, recorded at collection.",
+      "countries": [
+        "GB"
+      ],
+      "expectRedactedText": "VRM: [LICENSE_PLATE], recorded at collection.",
+      "notes": "rules-engine#214: the compact form behind its label."
+    },
+    {
+      "id": "ie-plate-behind-registration",
+      "text": "Vehicle: Toyota Corolla, Registration: 211-D-34872",
+      "countries": [
+        "IE"
+      ],
+      "expectRedactedText": "Vehicle: Toyota Corolla, Registration: [LICENSE_PLATE]",
+      "notes": "rules-engine#214: there was no Irish plate pattern."
+    },
+    {
+      "id": "ie-plate-blind",
+      "text": "Collision with vehicle (reg: 192-D-18043) at the junction.",
+      "countries": null,
+      "expectRedactedText": "Collision with vehicle (reg: [LICENSE_PLATE]) at the junction.",
+      "notes": "rules-engine#214: no country."
+    },
+    {
+      "id": "uk-plate-compact-without-label-stays-unmasked",
+      "text": "Error code AB12CDE in the log.",
+      "countries": [
+        "GB"
+      ],
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#214: guard, the compact form needs a label."
+    },
+    {
+      "id": "ie-plate-not-inside-a-mac-address",
+      "text": "arp: 85.149.224.174 is at 64-74-64-CE-11-E0 on eth0",
+      "countries": null,
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#214: guard, a MAC address's groups are not a plate."
+    },
+    {
+      "id": "custom-pattern-validator-filters-matches",
+      "text": "Lidnummer 730011223304, kaart 730011223305.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "MEMBER_NO",
+          "pattern": "\\b\\d{12}\\b",
+          "validator": "luhn"
+        }
+      ],
+      "expectRedactedText": "Lidnummer [MEMBER_NO], kaart 730011223305.",
+      "notes": "rules-engine#216: a named validator rejects the second number inside the engine."
+    },
+    {
+      "id": "custom-pattern-without-validator-takes-every-match",
+      "text": "Lidnummer 730011223304, kaart 730011223305.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "MEMBER_NO",
+          "pattern": "\\b\\d{12}\\b"
+        }
+      ],
+      "expectRedactedText": "Lidnummer [MEMBER_NO], kaart [MEMBER_NO].",
+      "notes": "rules-engine#216: unchanged without a validator."
+    },
+    {
+      "id": "custom-pattern-rejected-match-leaves-span-to-builtin",
+      "text": "Bel 0612345678 morgen.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "TICKET",
+          "pattern": "\\b06\\d{8}\\b",
+          "validator": "iban"
+        }
+      ],
+      "expectRedactedText": "Bel [PHONE] morgen.",
+      "notes": "rules-engine#216: a rejected custom match is no candidate, so the phone pattern claims the span it would have won."
+    },
+    {
+      "id": "rule-names-the-pattern",
+      "text": "Kenteken: GU92 KPD, IBAN NL91ABNA0417164300.",
+      "countries": [
+        "GB"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "GU92 KPD"
+        ],
+        "BANK_ACCOUNT": [
+          "NL91ABNA0417164300"
+        ]
+      },
+      "expectRules": {
+        "GU92 KPD": "UK licence plate — AA99 AAA",
+        "NL91ABNA0417164300": "Dutch IBAN — NLxx BANK 0123456789"
+      },
+      "notes": "rules-engine#222: Detection.rule is the pattern's description, the same in both SDKs."
+    },
+    {
+      "id": "rule-notes-a-rescued-check-digit",
+      "text": "Rijksregisternummer: 85.03.19-284.73",
+      "countries": [
+        "BE"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "85.03.19-284.73"
+        ]
+      },
+      "expectRules": {
+        "85.03.19-284.73": "Belgian Rijksregisternummer — 11 digits with mod-97 check — check digit failed, kept for its label"
+      },
+      "notes": "rules-engine#222: a label kept a value whose checksum failed."
+    },
+    {
+      "id": "rule-notes-a-retype-by-label",
+      "text": "Αρ. Ταυτότητας: 00892341",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "00892341"
+        ]
+      },
+      "expectRules": {
+        "00892341": "Finnish national phone — retyped by its label"
+      },
+      "notes": "rules-engine#222: the label overruled the pattern's type."
+    },
+    {
+      "id": "rule-names-a-structural-detector",
+      "text": "Kartennummer: 3714496359590, VIN ending 4471",
+      "countries": [
+        "DE"
+      ],
+      "mustDetect": {
+        "CREDIT_CARD": [
+          "3714496359590"
+        ],
+        "VIN": [
+          "4471"
+        ]
+      },
+      "expectRules": {
+        "3714496359590": "Card number behind its label",
+        "4471": "Partial VIN behind its label"
+      },
+      "notes": "rules-engine#222: structural detectors name themselves."
+    },
+    {
+      "id": "rule-names-a-custom-pattern",
+      "text": "Dossier CASE-20260401 geopend.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "CASE_REF",
+          "pattern": "CASE-\\d{8}"
+        }
+      ],
+      "mustDetect": {
+        "CASE_REF": [
+          "CASE-20260401"
+        ]
+      },
+      "expectRules": {
+        "CASE-20260401": "Custom pattern CASE_REF"
+      },
+      "notes": "rules-engine#222: a custom pattern is named as such."
+    },
+    {
+      "id": "include-types-masks-only-the-listed-types",
+      "text": "Mail jan@example.be of bel 0470 12 34 56, IBAN BE68539007547034.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "includeTypes": [
+          "email",
+          "PHONE"
+        ]
+      },
+      "expectRedactedText": "Mail [EMAIL] of bel [PHONE], IBAN BE68539007547034.",
+      "mustNotDetect": [
+        "BANK_ACCOUNT"
+      ],
+      "notes": "rules-engine#220: every other type is left in the text and exempted."
+    },
+    {
+      "id": "include-types-with-exclude-types",
+      "text": "Mail jan@example.be of bel 0470 12 34 56.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "includeTypes": [
+          "EMAIL",
+          "PHONE"
+        ],
+        "excludeTypes": [
+          "PHONE"
+        ]
+      },
+      "expectRedactedText": "Mail [EMAIL] of bel 0470 12 34 56.",
+      "notes": "rules-engine#220: excludeTypes still applies within the included types."
+    },
+    {
+      "id": "allow-patterns-keep-a-matching-detection",
+      "text": "Bel +32 2 555 1234 (centrale) of +32 470 12 34 56.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "allowPatterns": [
+          "\\+32 2 555 \\d{4}"
+        ]
+      },
+      "expectRedactedText": "Bel +32 2 555 1234 (centrale) of [PHONE].",
+      "notes": "rules-engine#221: the switchboard range is kept, another number is masked."
+    },
+    {
+      "id": "allow-patterns-match-the-whole-detection",
+      "text": "Mail jan@example.be of jan@example.be.attacker.eu",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "allowPatterns": [
+          "jan@example\\.be"
+        ]
+      },
+      "expectRedactedText": "Mail jan@example.be of [EMAIL]",
+      "notes": "rules-engine#221: a pattern matching only part of a detection keeps nothing."
+    },
+    {
+      "id": "custom-pattern-context-keeps-a-labelled-match",
+      "text": "Schadenummer: 20260417, ingediend op maandag.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "CLAIM_NO",
+          "pattern": "\\b\\d{8}\\b",
+          "context": [
+            "claim",
+            "schadenummer"
+          ]
+        }
+      ],
+      "expectRedactedText": "Schadenummer: [CLAIM_NO], ingediend op maandag.",
+      "notes": "rules-engine#219: a label near the match keeps it."
+    },
+    {
+      "id": "custom-pattern-context-drops-an-unlabelled-match",
+      "text": "Bestelling 20260417 is verzonden.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "CLAIM_NO",
+          "pattern": "\\b\\d{8}\\b",
+          "context": [
+            "claim",
+            "schadenummer"
+          ]
+        }
+      ],
+      "mustNotDetect": [
+        "CLAIM_NO"
+      ],
+      "notes": "rules-engine#219: without one of the words nearby, the match is not kept."
+    },
+    {
+      "id": "mask-style-mask",
+      "text": "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "mask"
+      },
+      "expectRedactedText": "IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.",
+      "notes": "rules-engine#218: every letter and digit masked, separators kept."
+    },
+    {
+      "id": "mask-style-partial",
+      "text": "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "partial"
+      },
+      "expectRedactedText": "IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.",
+      "notes": "rules-engine#218: the last four shown, but only on a value with at least eight letters and digits; the postcode is masked whole."
+    },
+    {
+      "id": "mask-style-mask-char",
+      "text": "Bel 0470 12 34 56.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "mask",
+        "maskChar": "█"
+      },
+      "expectRedactedText": "Bel ████ ██ ██ ██.",
+      "notes": "rules-engine#218: the mask character."
     }
   ]
 }

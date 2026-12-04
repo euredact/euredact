@@ -39,12 +39,22 @@ print(result.detections)
   OpenAI, Slack, JWT, SendGrid, plus Shannon entropy-based detection for generic
   high-entropy tokens near context keywords
 - **Custom patterns:** register your own regex patterns for domain-specific PII
-  types at runtime via `add_custom_pattern()`
+  types at runtime via `add_custom_pattern()`, with an optional checksum or
+  function to validate each match and words that must appear near it; list and
+  remove them with `custom_patterns()` and `remove_custom_pattern()`
+- **Masking style:** labels (`[EMAIL]`) by default, or masked in place
+  (`**** **** **** ****`), with the last four visible (`**** **** **** 7034`),
+  or your own replacement function
+- **Explainable detections:** every rules detection names the rule that found
+  it (`detection.rule`)
 - **Reversible tokenization:** `tokenize=True` swaps values for `EMAIL_K7Q2`-style
   tokens and `restore()` puts them back — for prompts that go to an LLM and
   come back
 - **Allowlist:** values that are never redacted, such as your own organisation's
-  name and addresses, per call or per instance
+  name and addresses, per call or per instance; whole domains; and regular
+  expressions for ranges (`allow_patterns`)
+- **Type filters:** `exclude_types` leaves whole types in the text;
+  `include_types` masks only the listed ones
 - **Checksum validation:** IBAN mod-97, Luhn (credit cards), and 30+ country-specific
   national ID checksums (e.g., Dutch BSN 11-proof, Belgian national number modulo)
 - **Priority-aware deduplication:** when matches overlap, validated patterns
@@ -55,7 +65,8 @@ print(result.detections)
 - **Two-pass detection:** liberal regex matching followed by suppression filters
   that eliminate false positives
 - **Context-aware:** keyword proximity checks and structural detection (JSON field
-  names, CSV headers) for ambiguous patterns like dates of birth
+  names, CSV headers) for ambiguous patterns like dates of birth, and the label
+  before a partial value (`VIN ending 4471`, `card ending 4417`)
 - **Country self-detection:** infers a document's countries from the entities
   that carry one, so an ambiguous value resolves without the caller naming a
   country — and `countries=` never gates what is looked for
@@ -88,12 +99,20 @@ print(result.detections)
 | keep relationships visible across a whole session | `referential_integrity=True` |
 | never redact my own company name or addresses | `allowlist=[...]`, or `EuRedact(allowlist=[...])` |
 | never redact anything at my own domain | `allowlist_domains=["acme.be"]` |
+| never redact a range, such as my own switchboard numbers | `allow_patterns=[r"\+32 2 555 \d{4}"]` |
 | leave whole types in the text (job titles, amounts) | `exclude_types=["JOB_TITLE", "FINANCIAL_AMOUNT"]`, or `EuRedact(exclude_types=[...])` — see [Excluding entity types](#excluding-entity-types) |
+| mask only some types, for a downstream with a fixed taxonomy | `include_types=["EMAIL", "PHONE"]` |
 | audit what the allowlist or `exclude_types` kept in the document | `result.exempted` |
 | catch person names, employers, job titles, diagnoses | `mode="cloud"` — see [Cloud tier](#cloud-tier) |
 | include dates of birth | `detect_dates=True` |
 | redact a document too large for one call | `context=` + `chunk_offset=` — see [Chunked documents](#chunked-documents) |
 | detect an identifier the engine does not know | [`add_custom_pattern()`](#euredactadd_custom_pattern) |
+| check each custom match with a checksum or my own function | `add_custom_pattern(..., validator="luhn")` — see [Validating Matches](#validating-matches) |
+| match a broad custom pattern only next to its label | `add_custom_pattern(..., context=["claim"])` — see [Gating on a Nearby Label](#gating-on-a-nearby-label) |
+| drop or list custom patterns at runtime | `remove_custom_pattern(name)`, `custom_patterns()` |
+| keep a value recognisable: `**** 7034` instead of `[CREDIT_CARD]` | `mask_style="partial"` — see [Masking style](#masking-style) |
+| write my own replacement for each value | `replacement=lambda d: ...` |
+| see why something was masked | `detection.rule` — see [`Detection`](#detection) |
 | isolate tenants from each other | one `EuRedact()` instance each — see [Instance Isolation](#instance-isolation) |
 | free PII held in memory | `clear()` |
 
@@ -121,7 +140,12 @@ euredact.redact(
     token_key: str | bytes | None = None,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
     idempotency_key: str | None = None,
@@ -151,9 +175,14 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | `referential_integrity` | `False` | Replace each distinct value with a consistent label (`EMAIL_1`). Labels persist **on the instance** across calls, so two documents sharing a value get the same label. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `token_key` | `None` | With `tokenize=True`: a secret (`str` or `bytes`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Raises without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
+| `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `mask_char`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
+| `mask_char` | `"*"` | The character `"mask"` and `"partial"` write. |
+| `replacement` | `None` | A function of the `Detection` returning the text to write in its place; overrides `mask_style` and disables the cache. |
 | `allowlist` | `None` | Values never to redact, matched whole and case-insensitively, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
+| `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`rule_kind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
 | `exclude_types` | `None` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names raise. See [Excluding entity types](#excluding-entity-types). |
+| `include_types` | `None` | The only entity types reported and masked; every other detection is left in the text and listed in `exempted`. Narrowed by the instance's list. A type a later release adds stays **unmasked** under it. See [Including only some types](#including-only-some-types). |
 
 **Long documents and tiers**
 
@@ -180,7 +209,12 @@ euredact.redact_batch(
     token_key: str | bytes | None = None,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
 ) -> list[RedactResult]
@@ -195,12 +229,17 @@ as the input.
 ```python
 async euredact.aredact(
     text: str,
-    **kwargs,
+    *,
+    # every keyword argument of redact(), with the same defaults:
+    countries, country_hint, context, chunk_offset, mode,
+    referential_integrity, tokenize, token_key, allowlist, allowlist_domains,
+    allow_patterns, exclude_types, include_types, mask_style, mask_char,
+    replacement, detect_dates, cache, idempotency_key, chunking,
 ) -> RedactResult
 ```
 
-Async version of `redact()`. Offloads CPU-bound work to a thread pool so it
-doesn't block the event loop. Accepts the same keyword arguments.
+Async version of `redact()`, with exactly its keyword arguments. Offloads
+CPU-bound work to a thread pool so it doesn't block the event loop.
 
 #### `euredact.aredact_batch()`
 
@@ -208,8 +247,11 @@ doesn't block the event loop. Accepts the same keyword arguments.
 async euredact.aredact_batch(
     texts: list[str],
     *,
+    # the keyword arguments of redact_batch(), with the same defaults:
+    countries, country_hint, mode, referential_integrity, tokenize, token_key,
+    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    include_types, mask_style, mask_char, replacement, detect_dates, cache,
     max_concurrency: int = 4,
-    **kwargs,
 ) -> list[RedactResult]
 ```
 
@@ -222,9 +264,17 @@ results in input order.
 ```python
 euredact.redact_iter(
     texts: Iterator[str],
-    **kwargs,
+    *,
+    # the keyword arguments of redact_batch(), with the same defaults:
+    countries, country_hint, mode, referential_integrity, tokenize, token_key,
+    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    include_types, mask_style, mask_char, replacement, detect_dates, cache,
 ) -> Iterator[RedactResult]
 ```
+
+The batch forms (`redact_batch`, `aredact_batch`, `redact_iter`) take no
+`context`, `chunk_offset`, `idempotency_key` or `chunking`: those belong to one
+document. For one call per chunk, see [Chunked documents](#chunked-documents).
 
 Lazy iterator that yields results one at a time. Useful for processing large
 datasets without loading all results into memory. Loads country configs once on
@@ -233,11 +283,42 @@ the first item.
 #### `euredact.add_custom_pattern()`
 
 ```python
-euredact.add_custom_pattern(name: str, pattern: str) -> None
+euredact.add_custom_pattern(
+    name: str,
+    pattern: str,
+    validator: str | Callable[[str], bool] | None = None,
+    context: list[str] | None = None,
+) -> None
 ```
 
 Register a custom regex pattern. Matches are reported with `name` as the entity
-type. See [Custom Patterns](#custom-patterns) below for details and examples.
+type. `validator`, optional, filters the matches inside the engine: a built-in
+validator's name (`"luhn"`, `"iban"`, ...) or your own function. `context`,
+optional, keeps a match only when one of its words is nearby. See
+[Custom Patterns](#custom-patterns) below for details and examples.
+
+#### `euredact.remove_custom_pattern()` and `euredact.custom_patterns()`
+
+```python
+euredact.remove_custom_pattern(name: str) -> bool
+euredact.custom_patterns() -> list[CustomPattern]
+```
+
+`remove_custom_pattern` removes every custom pattern registered under `name`
+and clears the result cache; it returns whether any was removed.
+`custom_patterns` lists what is registered, in order, as `CustomPattern(name,
+pattern, validator, context)`. A service that reloads its configuration can
+drop and re-add patterns without a new instance.
+
+#### `euredact.clear()`
+
+```python
+euredact.clear() -> None
+```
+
+Releases the shared instance's result cache and referential-integrity labels,
+for long-running processes that must not keep PII in memory. Custom patterns
+stay registered.
 
 #### `euredact.restore()`
 
@@ -277,8 +358,8 @@ print(result.redacted_text)
 ```
 
 The `EuRedact` class exposes the same methods as the module-level API: `redact()`,
-`redact_batch()`, `aredact()`, `aredact_batch()`, `redact_iter()`, `clear()` and
-`add_custom_pattern()`.
+`redact_batch()`, `aredact()`, `aredact_batch()`, `redact_iter()`, `clear()`,
+`add_custom_pattern()`, `remove_custom_pattern()` and `custom_patterns()`.
 
 ```python
 EuRedact(
@@ -286,7 +367,12 @@ EuRedact(
     max_input_length: int = 10_485_760,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
 )
 ```
 
@@ -295,7 +381,10 @@ EuRedact(
 | `max_input_length` | `10_485_760` (~10 MB) | Longest document `redact()` accepts, in characters. Above it, `ValueError` — split the input or raise the ceiling. |
 | `allowlist` | `None` | Values never to redact, for every call on this instance: your own organisation's name, its own addresses. Merged with the per-call `allowlist`. See [Allowlist](#allowlist). |
 | `allowlist_domains` | `None` | Domains never to redact, for every call on this instance. Merged with the per-call value. |
+| `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `exclude_types` | `None` | Entity types never reported or masked, for every call on this instance. Merged with the per-call value. See [Excluding entity types](#excluding-entity-types). |
+| `include_types` | `None` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
+| `mask_style`, `mask_char`, `replacement` | `None` | The default replacement for every call on this instance; a per-call value overrides each. |
 
 State held on the instance — the result cache, referential-integrity labels and
 custom patterns — is per instance, which is what makes one instance per tenant
@@ -354,6 +443,20 @@ class RedactResult:
                                                             # — see "Confidence and review"
 ```
 
+#### `CountryEvidence`
+
+```python
+@dataclass(frozen=True)
+class CountryEvidence:
+    country: str               # ISO code the signal points to
+    source: str                # what carried it: "iban_prefix", "e164_prefix", "vat_prefix", "bic_country" or "email_tld"
+    log_odds: float            # how strongly, as a log-odds weight; the weights add up per country
+    span: tuple[int, int]      # offsets in the normalised text that was scanned
+```
+
+One signal behind `result.inferred_countries`. See [Which country a value
+belongs to](#which-country-a-value-belongs-to).
+
 #### `Detection`
 
 A single PII span. Frozen dataclass (immutable, hashable).
@@ -373,7 +476,15 @@ class Detection:
     out_of_scope: bool = False       # True when attributed outside the declared `countries`.
                                      # Flagged, never dropped.
     score: float | None = None       # Cloud spans: the calibrated score in [0, 1]; None otherwise
+    rule: str | None = None          # Rules detections: the rule that found it; None for cloud spans
 ```
+
+**`rule`** says why a rules detection was made, in the same words in both SDKs:
+the pattern's description (`"Danish license plate — AA XX XXX, spaced"`),
+`"Custom pattern CASE_REF"`, or a structural detector (`"Card number behind its
+label"`). It ends in `" — retyped by its label"` when a label overruled the
+pattern's type, and `" — check digit failed, kept for its label"` when a label
+kept a value whose checksum failed. Quote it in a false-positive report.
 
 **`confidence`** describes how the *type* was arrived at. It never says anything
 about whether the span is masked — every detection is, at every level.
@@ -1187,7 +1298,8 @@ except CloudError as exc:
 
 The canonical type name is `PERSON_NAME`; `NAME` is a legacy alias, exactly as
 `IBAN` aliases `BANK_ACCOUNT`. The placeholder written into redacted text is
-`[PERSON_NAME]`.
+`[PERSON_NAME]`. `canonical_type("NAME")` returns the canonical name of any
+type name, legacy or current (`"PERSON_NAME"`).
 
 Nothing could have depended on the old value: the type is cloud-only and the
 cloud tier was stubbed until this release, so it was never emitted. Code
@@ -1474,10 +1586,66 @@ for d in result.detections:
   tags (e.g. `[EMPLOYEE_ID]`)
 - `pattern` is a Python regular expression (same syntax as `re` module)
 - Custom patterns are always active regardless of the `countries` parameter
-- Custom patterns have no validator (they are purely regex-based)
 - In overlap resolution, custom patterns have higher priority than built-in
   regex-only patterns but lower priority than built-in patterns with a passing
-  checksum validator
+  checksum validator. A custom pattern with a validator that accepts the match
+  ranks with the checksummed patterns; on the same span, the built-in one wins
+
+### Validating Matches
+
+A regex alone often matches too much. Give the pattern a `validator` and the
+engine checks every match itself, before overlaps are resolved:
+
+```python
+import euredact
+
+# A built-in validator, by name: the same check the engine uses for its own types
+euredact.add_custom_pattern("MEMBER_NO", r"\b\d{12}\b", validator="luhn")
+
+# Or your own function: it gets the matched text and returns whether to keep it
+def policy_check(value: str) -> bool:
+    digits = value.removeprefix("POL-")
+    return sum(int(d) * (9 - i) for i, d in enumerate(digits[:8])) % 11 == int(digits[8])
+
+euredact.add_custom_pattern("POLICY_NO", r"\bPOL-\d{9}\b", validator=policy_check)
+```
+
+- **A rejected match is not a candidate.** The built-in patterns can still claim
+  its span, so a phone number your pattern also matched is masked as `[PHONE]`.
+  Filtering the results after `redact()` cannot do that: by then the rejected
+  match has already won the span and been masked into `redacted_text`.
+- **What the validator sees:** the matched text, as the patterns read it, after
+  Unicode NFC and with digits from other scripts as ASCII. A built-in validator
+  checks the whole match, so keep a prefix such as `POL-` out of the pattern, or
+  write your own function.
+- **Built-in names:** the names in `euredact.rules.validators.VALIDATORS`, such as
+  `luhn`, `iban`, `bsn`, `vin` and `imei`. They are the same in the TypeScript
+  SDK. An unknown name raises `ValueError`; anything that is neither a name nor
+  callable raises `TypeError`.
+- **A function that raises keeps the match**, and warns once with a
+  `RuntimeWarning`. A broken filter must not leave values in the clear.
+- **No rescue, no demotion:** a rejected custom match is simply dropped. It does
+  not cast the failed-checksum zone a built-in validator's failure does, and no
+  label rescues it.
+
+### Gating on a Nearby Label
+
+A broad pattern, such as eight digits for a claim number, also matches every
+other eight-digit number. Give it the words that name it, and a match is kept
+only when one of them is nearby:
+
+```python
+euredact.add_custom_pattern("CLAIM_NO", r"\b\d{8}\b", context=["claim", "schadenummer"])
+
+euredact.redact("Schadenummer: 20260417").redacted_text   # 'Schadenummer: [CLAIM_NO]'
+euredact.redact("Order 20260417 shipped.").redacted_text  # 'Order 20260417 shipped.'
+```
+
+This is the gate the built-in label-gated patterns use: one of the words within
+150 characters of the match, either side, or in the header of the column the
+match is in, compared case-insensitively. A word matches inside a longer one
+(`claim` in `claim_id`), so prefer words that do not occur in ordinary prose.
+An empty list raises `ValueError`. `context` and `validator` can be combined.
 
 ### Instance Isolation
 
@@ -1499,6 +1667,60 @@ b.add_custom_pattern("CASE_REF", r"CASE-\d{8}")
 result_a = a.redact("EMP-123456 CASE-20260401")
 result_b = b.redact("EMP-123456 CASE-20260401")
 ```
+
+## Card numbers, VINs and licence plates
+
+**Card numbers** (`CREDIT_CARD`) are found in three ways:
+
+- **On their own, by issuer shape and Luhn check:** Visa (16 digits),
+  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
+  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
+  be separated by spaces or dashes.
+- **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
+  compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
+  (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
+  `Mastercard`, `Amex`, `Discover`, `CB`, `PAN`, …) must be on the same line,
+  at most 45 characters before the number, with no run of six digits, account,
+  IBAN, order or invoice word, or sentence break in between. The number of a
+  health, ID, loyalty or SIM card (`Carte Vitale`, `e-card`, `carte grise`, …)
+  is not a card number. A label never rescues a failed Luhn check.
+- **As a masked number:** three masked groups and four digits
+  (`**** **** **** 0947`, `xxxx-xxxx-xxxx-1192`) or visible issuer digits
+  (`6759 ****** 4412`, `4539 22•• •••• 8804`) need no label; a shorter mask
+  (`Visa **** 4419`, `…4471`) needs a card label in front of it.
+
+**The visible end of a card number or VIN** is masked when its label stands in
+front of it: `card ending 4417`, `Visa se terminant par 9082`,
+`VIN ending 4471`, `VIN (last six): 4K2287`. The label must be at most 45
+(card) or 30 (VIN) characters before a connector, on the same line:
+
+| Language | Connectors |
+|---|---|
+| English | `ending`, `ends in`, `ending with`, `(last six)`, `last four digits`, `final four` |
+| German | `endend auf`, `endet auf`, `Endziffern`, `letzte vier Stellen` |
+| French | `se terminant par`, `finissant par`, `les quatre derniers chiffres` |
+| Dutch | `eindigend op`, `eindigt op`, `laatste vier cijfers` |
+| Italian | `che termina con`, `terminante in`, `ultime quattro cifre` |
+| Spanish / Portuguese | `terminada en`, `que termina en`, `últimos cuatro dígitos`, `terminado em` |
+| Polish | `kończący się na` |
+| Danish / Norwegian / Swedish | `der ender på`, `som slutter på`, `som slutar på` |
+
+The value is 4–8 characters ending in four digits for a VIN, exactly four
+digits for a card. A connector without a label (`order ending 4417`), a date
+word between label and connector (`the year ending 2025`), and lower-case `vin`
+or `fin` are not evidence. `CB`, `PAN`, `VIN` and `FIN` count only in capitals.
+
+**VINs** (`VIN`): the 17-character ISO 3779 form anywhere (no I, O or Q; the
+North American check digit is deliberately not enforced, since a mistyped VIN
+is still a VIN); in lower case or in its 3-6-8 sections only behind a VIN label
+(`VIN`, `FIN`, `Fahrgestellnummer`, `châssis`, `telaio`, `bastidor`, …).
+
+**Licence plates** (`LICENSE_PLATE`) have patterns for AT, BE, CH, DE, DK, ES,
+FI, FR, IE, IS, IT, LU, NL, NO, PT, SE and UK. For the UK, the current format
+`AB12 CDE` (no I or Q) needs no label and the compact `AB12CDE` needs one
+(`registration`, `reg.`, `VRM`, …). Irish plates (`211-D-34872`, `08-KY-1234`)
+are matched by year, county code and sequence, not inside a dashed run such as
+a MAC address.
 
 ## Secret and API Key Detection
 
@@ -1721,6 +1943,40 @@ Works in cloud mode: tokens are minted locally, after the response, over the
 local spans and the service's. What is sent to the service always carries
 `[TYPE]` placeholders, never tokens.
 
+## Masking style
+
+By default a value becomes its type, `[EMAIL]`. When people must still
+recognise it (a support desk confirming a card, a payslip showing an
+account), mask it in place instead:
+
+```python
+doc = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel."
+euredact.redact(doc, countries=["BE"], mask_style="mask").redacted_text
+# 'IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.'
+euredact.redact(doc, countries=["BE"], mask_style="partial").redacted_text
+# 'IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.'
+euredact.redact(doc, countries=["BE"], replacement=lambda d: f"<{d.entity_type.value.lower()}>").redacted_text
+# 'IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel.'
+```
+
+- **`"mask"`** replaces every letter and digit with `mask_char` (`"*"` by
+  default; `"█"` works too) and keeps spaces and punctuation, so the shape
+  stays readable.
+- **`"partial"`** shows the last four letters or digits, and only of a value
+  that has at least eight: a postcode or a short code is masked whole. It shows
+  the end of *every* type, an e-mail address's domain included, so it suits
+  identifiers better than names.
+- **`replacement`** is your own function of the `Detection`; it must return
+  text, and overrides `mask_style`. Its results are never cached, since it may
+  not be deterministic.
+- **Not reversible.** These cannot be combined with `tokenize` or
+  `referential_integrity`, and `restore()` does not apply. `detections` still
+  carries every value and offset.
+- **Cloud mode** applies the style to the result. The text sent to the
+  service is masked with labels as always.
+- Set a default with `EuRedact(mask_style=..., mask_char=..., replacement=...)`;
+  a per-call value overrides each.
+
 ## Allowlist
 
 Values a caller declares are not PII to them — their own organisation's name,
@@ -1792,11 +2048,24 @@ It applies to `EMAIL` and `URL` only and covers subdomains (`mail.acme.be`).
 The match is on a label boundary, so `acme.be` does **not** exempt
 `evilacme.be`. Entries may be written `acme.be`, `@acme.be` or `.acme.be`.
 
-There are deliberately **no wildcards**. The allowlist and `exclude_types` are
-the only options that turn redaction *off*, so an over-broad entry fails toward under-redaction and
-does so silently: `*@*` would disable email redaction entirely and `* Maes` a
-family's names. A domain rule cannot be widened that way — it structurally
-cannot match a person's name or an IBAN.
+Entries are literal: `*@*` is not a wildcard. For a range or a shape that
+cannot be listed value by value, use `allow_patterns`, regular expressions that a
+detection's **whole** text must match:
+
+```python
+euredact.redact("Bel +32 2 555 1234 (centrale) of +32 470 12 34 56.",
+                countries=["BE"], allow_patterns=[r"\+32 2 555 \d{4}"]).redacted_text
+# 'Bel +32 2 555 1234 (centrale) of [PHONE].'
+```
+
+Allow patterns and `exclude_types` are the options that turn redaction *off*, so an
+over-broad one fails toward under-redaction, and silently: `.*@.*` would
+disable e-mail redaction entirely. Write them as narrowly as the range they
+name, anchor nothing yourself (the whole detection must match), and check
+`exempted`, where each kept detection is listed with `rule_kind` `"pattern"`. A
+pattern is screened for catastrophic backtracking, as a custom pattern is.
+A domain rule cannot be widened that way: it structurally cannot match a
+person's name or an IBAN.
 
 ### What was exempted
 
@@ -1811,7 +2080,7 @@ for e in r.exempted:
 ```
 
 `Exemption` carries `entity_type`, `start`, `end`, `text`, the `rule` that
-matched as you wrote it, and `rule_kind` (`"value"`, `"domain"` or `"type"`). An exempted
+matched as you wrote it, and `rule_kind` (`"value"`, `"domain"`, `"pattern"` or `"type"`). An exempted
 span is absent from `detections`, so `exempted` is the only record that it was
 found at all.
 
@@ -1862,10 +2131,32 @@ list is merged with it.
   placeholder names the non-sensitive type (`Imam` is `[JOB_TITLE]`), so the
   mask does not disclose the special category. `detections` still lists every
   span with its own type.
-- **There is no include-list.** A list of types to keep would leave every type
-  a later release adds unmasked for you, without notice.
+- **Prefer it to `include_types`.** An exclude list fails safe: a type a later
+  release adds is masked. An include list does not (next section).
 - **A type is one switch.** `INTERNAL_ID` covers employee and customer numbers
   as well as ticket and case numbers; excluding it leaves all of them in.
+
+### Including only some types
+
+When a downstream system accepts a fixed set of types, name those instead:
+
+```python
+r = euredact.redact("Mail anna@acme.be, call +32 470 12 34 56, IBAN BE71 0961 2345 6769.",
+                    countries=["BE"], include_types=["EMAIL", "PHONE"])
+r.redacted_text
+# 'Mail [EMAIL], call [PHONE], IBAN BE71 0961 2345 6769.'
+```
+
+- **Every other type is left in the text**, and each such detection is recorded
+  in `result.exempted` with `rule_kind="type"`, exactly as an excluded type is.
+- **A type a later release adds is left in clear.** That is the trade-off: an
+  exclude list masks what it does not know, an include list keeps it. Use
+  `include_types` only when the downstream cannot take any other type, and
+  check `exempted` after an upgrade.
+- **Names are checked** as for `exclude_types`. An empty list raises (it would
+  mask nothing), and so do an instance list and a call list with no type in
+  common. `exclude_types` still applies within the included types.
+- **Custom patterns** count only when listed by name.
 
 ## Architecture
 
@@ -2099,7 +2390,7 @@ the table above).
 
 ## Versioning
 
-From 1.0.0 the public API follows Semantic Versioning: within 1.x nothing in it
+The installed version is `euredact.__version__` (`"1.1.0"`). From 1.0.0 the public API follows Semantic Versioning: within 1.x nothing in it
 is removed, renamed or changed in meaning. It covers:
 
 - the exported functions, classes and options, result fields, `EntityType`

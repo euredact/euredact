@@ -6,19 +6,26 @@ import bisect
 import re
 import threading
 from dataclasses import replace
+from typing import Callable
 
 from euredact.rules import cues
 from euredact.rules import evidence as evidence_mod
 from euredact.rules.countries._base import PatternDef
 from euredact.rules.matchers import MultiPatternMatcher, RawMatch
 from euredact.rules.registry import CountryRegistry
-from euredact.rules.structural import detect_structural_dob, detect_underscored_cpr
+from euredact.rules.structural import (
+    detect_labelled_card_numbers,
+    detect_partial_values,
+    detect_structural_dob,
+    detect_underscored_cpr,
+)
 from euredact.rules.suppressors import (
     forget_line_memos,
     labelled_a_passport,
     should_suppress_claim,
     should_suppress_span,
 )
+from euredact.rules.validators import VALIDATORS
 from euredact.types import CountryEvidence, Detection, DetectionSource, EntityType
 
 
@@ -261,6 +268,11 @@ _CUE_TARGETS: frozenset[EntityType] = frozenset({
     EntityType.SECRET, EntityType.RESIDENCE_PERMIT,
 })
 
+#: Appended to ``Detection.rule`` when a label kept a value whose check digit
+#: failed, or overruled the pattern's type (rules-engine#222).
+_RULE_RESCUED = " — check digit failed, kept for its label"
+_RULE_RETYPED = " — retyped by its label"
+
 # Which of those a label may also *rescue* — re-admit after its checksum
 # failed. Until 0.3.9 this was the same set as _CUE_TARGETS, and it cannot stay
 # that way: re-typing a span the engine already decided to mask is cheap to be
@@ -399,17 +411,65 @@ class RuleEngine:
         self._loaded_countries: set[str] = set()
         self._lock = threading.Lock()
 
-    def add_custom_pattern(self, name: str, pattern: str) -> None:
+    def add_custom_pattern(
+        self, name: str, pattern: str,
+        validator: str | Callable[[str], bool] | None = None,
+        context: list[str] | None = None,
+    ) -> None:
         """Add a user-defined regex pattern that is detected as *name*.
 
+        *validator* is a built-in validator's name (``"luhn"``, ``"iban"``,
+        ...) or a function of the matched text: a match it rejects is no
+        candidate, and one it accepts ranks as validated (rules-engine#216).
+
+        *context*, if given, gates the pattern on a nearby label, as the
+        built-in label-gated patterns are: a match is kept only with one of
+        the words within 150 characters of it, or in its column header,
+        compared case-insensitively (rules-engine#219).
+
         Raises ValueError if the pattern is syntactically invalid or
-        contains constructs likely to cause catastrophic backtracking.
+        contains constructs likely to cause catastrophic backtracking, or if
+        *validator* names no built-in validator; TypeError if it is neither a
+        name nor callable.
         """
         _validate_custom_pattern(pattern)
-        pdef = PatternDef(entity_type=name, pattern=pattern)
+        if isinstance(validator, str):
+            if validator not in VALIDATORS:
+                raise ValueError(
+                    f"unknown validator {validator!r}; the built-in validators are "
+                    + ", ".join(sorted(VALIDATORS)))
+        elif validator is not None and not callable(validator):
+            raise TypeError("validator must be a built-in validator's name or a callable")
+        if context is not None:
+            if isinstance(context, str) or not all(
+                    isinstance(w, str) and w.strip() for w in context):
+                raise TypeError("context must be a list of non-empty words")
+            if not context:
+                raise ValueError("context is empty, so no match could be kept; "
+                                 "pass None for an ungated pattern")
+        pdef = PatternDef(entity_type=name, pattern=pattern, validator=validator,
+                          description=f"Custom pattern {name}",
+                          context_keywords=list(context or []),
+                          requires_context=context is not None)
         with self._lock:
             self._matcher.add_pattern(pdef, "CUSTOM")
             self._matcher.compile()
+
+    def remove_custom_pattern(self, name: str) -> bool:
+        """Remove every custom pattern registered as *name* (rules-engine#223).
+
+        Returns whether anything was removed.
+        """
+        with self._lock:
+            removed = self._matcher.remove_patterns("CUSTOM", name)
+            if removed:
+                self._matcher.compile()
+        return removed > 0
+
+    def custom_patterns(self) -> list[PatternDef]:
+        """The custom patterns registered, in the order they were added."""
+        with self._lock:
+            return self._matcher.patterns_of("CUSTOM")
 
     def load_countries(self, country_codes: list[str] | None = None) -> None:
         """Load country configs into the matcher. Idempotent per country."""
@@ -557,7 +617,10 @@ class RuleEngine:
             is_valid = self._matcher.validate(m)
             if is_valid:
                 validated.append((m, m.pattern_def.validator is not None))
-            elif m.pattern_def.validator is not None:
+            elif m.pattern_def.validator is not None and m.country_code != "CUSTOM":
+                # A custom pattern's validator is the caller's filter, not a
+                # checksum the engine can reason about: its rejection casts no
+                # demotion zone, and no label rescues it (rules-engine#216).
                 cued = (m.pattern_def.entity_type in _RESCUE_TARGETS
                         and cues.cued_type(text, m.start) == m.pattern_def.entity_type)
                 if not m.pattern_def.requires_context:
@@ -874,7 +937,8 @@ class RuleEngine:
 
         # Structural detectors (JSON field names, CSV headers). These arrive as
         # finished Detections, carry no RawMatch, and are not suppressed.
-        for d in [*detect_structural_dob(text), *detect_underscored_cpr(text)]:
+        for d in [*detect_structural_dob(text), *detect_underscored_cpr(text),
+                  *detect_partial_values(text), *detect_labelled_card_numbers(text)]:
             candidates.append(
                 (1, 0, 1, 0.0, 1, d.start, d.end, None, d, "high",
                  tie_key(None, d))
@@ -1015,6 +1079,12 @@ class RuleEngine:
                     # belongs to a country the caller did not declare while
                     # naming no country at all.
                     entity_type, country, out_of_scope = retyped, None, False
+
+                rule = match.pattern_def.description
+                if confidence == "low":
+                    rule += _RULE_RESCUED
+                if retyped is not None:
+                    rule += _RULE_RETYPED
                     confidence = "medium"
 
                 detection = Detection(
@@ -1026,6 +1096,7 @@ class RuleEngine:
                     country=country,
                     confidence=confidence,
                     out_of_scope=out_of_scope,
+                    rule=rule,
                 )
             else:
                 assert prebuilt is not None

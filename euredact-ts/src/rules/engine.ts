@@ -1,10 +1,16 @@
-import { DetectionSource, EntityType, type CountryConfig, type CountryEvidence, type Detection, type PatternDef } from "../types.js";
+import { DetectionSource, EntityType, type CountryConfig, type CountryEvidence, type CustomValidator, type Detection, type PatternDef } from "../types.js";
+import { VALIDATORS } from "./validators.js";
 import { MultiPatternMatcher, type RawMatch } from "./matchers.js";
 import { activateScratch, labelledAPassport, shouldSuppress, SuppressionScratch } from "./suppressors.js";
 import { CUE_TARGETS, CUE_WINDOW, RESCUE_TARGETS, cuedType, retypedBy } from "./cues.js";
-import { detectStructuralDob, detectUnderscoredCpr } from "./structural.js";
+import { detectLabelledCardNumbers, detectPartialValues, detectStructuralDob, detectUnderscoredCpr } from "./structural.js";
 import { COUNTRY_CONFIGS } from "./countries/index.js";
 import * as evidenceMod from "./evidence.js";
+
+/** Appended to `Detection.rule` when a label kept a value whose check digit
+ *  failed, or overruled the pattern's type (rules-engine#222). */
+const RULE_RESCUED = " — check digit failed, kept for its label";
+const RULE_RETYPED = " — retyped by its label";
 
 /**
  * Heuristic to detect nested quantifiers that cause catastrophic backtracking.
@@ -13,7 +19,7 @@ import * as evidenceMod from "./evidence.js";
  */
 const NESTED_QUANTIFIER_RE = /[+*]\)[+*]/;
 
-function validateCustomPattern(pattern: string): void {
+export function validateCustomPattern(pattern: string): void {
   try {
     new RegExp(pattern, "gu");
   } catch (e) {
@@ -134,14 +140,54 @@ export class RuleEngine {
   private matcher = new MultiPatternMatcher();
   private loadedCountries = new Set<string>();
 
-  addCustomPattern(name: string, pattern: string): void {
+  /**
+   * `validator` is a built-in validator's name ("luhn", "iban", ...) or a
+   * function of the matched text: a match it rejects is no candidate, and one
+   * it accepts ranks as validated (rules-engine#216). An unknown name throws.
+   *
+   * `context`, if given, gates the pattern on a nearby label, as the built-in
+   * label-gated patterns are: a match is kept only with one of the words
+   * within 150 characters of it, or in its column header, compared
+   * case-insensitively (rules-engine#219).
+   */
+  addCustomPattern(name: string, pattern: string, validator: string | CustomValidator | null = null,
+                   context: string[] | null = null): void {
     validateCustomPattern(pattern);
+    if (typeof validator === "string") {
+      if (!Object.hasOwn(VALIDATORS, validator)) {
+        throw new Error(`unknown validator ${JSON.stringify(validator)}; the built-in validators are `
+          + Object.keys(VALIDATORS).sort().join(", "));
+      }
+    } else if (validator !== null && typeof validator !== "function") {
+      throw new TypeError("validator must be a built-in validator's name or a function");
+    }
+    if (context !== null) {
+      if (!Array.isArray(context) || !context.every((w) => typeof w === "string" && w.trim() !== "")) {
+        throw new TypeError("context must be an array of non-empty words");
+      }
+      if (context.length === 0) {
+        throw new Error("context is empty, so no match could be kept; pass null for an ungated pattern");
+      }
+    }
     const pdef: PatternDef = {
-      entityType: name, pattern, validator: null,
-      description: "", contextKeywords: [], requiresContext: false,
+      entityType: name, pattern, validator,
+      description: `Custom pattern ${name}`,
+      contextKeywords: [...(context ?? [])], requiresContext: context !== null,
     };
     this.matcher.addPattern(pdef, "CUSTOM");
     this.matcher.compile();
+  }
+
+  /** Remove every custom pattern registered as `name` (rules-engine#223); whether any was. */
+  removeCustomPattern(name: string): boolean {
+    const removed = this.matcher.removePatterns("CUSTOM", name);
+    if (removed) this.matcher.compile();
+    return removed > 0;
+  }
+
+  /** The custom patterns registered, in the order they were added. */
+  customPatterns(): PatternDef[] {
+    return this.matcher.patternsOf("CUSTOM");
   }
 
   loadCountries(countryCodes: string[] | null): void {
@@ -272,7 +318,9 @@ export class RuleEngine {
     for (const m of rawMatches) {
       if (this.matcher.validate(m)) {
         validated.push({ match: m, hasValidValidator: m.patternDef.validator !== null });
-      } else if (m.patternDef.validator !== null) {
+      } else if (m.patternDef.validator !== null && m.countryCode !== "CUSTOM") {
+        // A custom pattern's validator is the caller's filter, not a checksum:
+        // no demotion zone, no rescue (rules-engine#216).
         const cued = RESCUE_TARGETS.has(String(m.patternDef.entityType))
           && cuedType(text, m.start) === m.patternDef.entityType;
         if (!m.patternDef.requiresContext) {
@@ -555,6 +603,7 @@ export class RuleEngine {
           country,
           confidence,
           outOfScope,
+          rule: match.patternDef.description + (relabel !== null ? RULE_RETYPED : ""),
         },
       });
     }
@@ -594,11 +643,13 @@ export class RuleEngine {
           country,
           confidence: "low",
           outOfScope: declared !== null && country !== null && !declared.has(match.countryCode),
+          rule: match.patternDef.description + RULE_RESCUED,
         },
       });
     }
 
-    for (const d of [...detectStructuralDob(text), ...detectUnderscoredCpr(text)]) {
+    for (const d of [...detectStructuralDob(text), ...detectUnderscoredCpr(text),
+                     ...detectPartialValues(text), ...detectLabelledCardNumbers(text)]) {
       candidates.push({ blindPriority: 1, cue: 0, priority: 1, length: d.end - d.start,
                         countryScore: 0, inScope: 1, tier: 0, det: d,
                         tie: tieKey(d.country ?? "") });

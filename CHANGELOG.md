@@ -30,6 +30,19 @@ which both test suites run.
 ### Added
 
 - Keyed tokens: `tokenize=True` with a secret `token_key` (`tokenKey`) gives the same token for the same value in every call and in both SDKs (`TYPE_` plus 12 characters, HMAC-SHA256); without a key tokens stay random per call. *(rules-engine#210)*
+- `add_custom_pattern` / `addCustomPattern` take a `validator`: a built-in validator's name (`"luhn"`, `"iban"`, ...) or a function of the matched text. The engine filters the custom matches itself, before overlaps are resolved, so a rejected match leaves its span to the built-in patterns. A function that raises keeps the match and warns once. *(rules-engine#216)*
+- `Detection.rule` names the rule behind a rules detection: the pattern's description, `Custom pattern NAME`, or a structural detector, noting a retype or a rescue by its label. It reads the same in both SDKs: the TypeScript patterns now carry the Python descriptions, checked against `conformance/pattern_descriptions.json`. *(rules-engine#222)*
+- `include_types` / `includeTypes`: report and mask only the listed types; every other detection is exempted as an excluded type is. A type a later release adds stays unmasked under it, so `exclude_types` remains the safer default. *(rules-engine#220)*
+- `allow_patterns` / `allowPatterns`: regular expressions; a detection whose whole text matches one is left in the text and reported in `exempted` with `rule_kind` `"pattern"`. For ranges the literal allowlist cannot list, such as a company's own switchboard numbers. *(rules-engine#221)*
+- `add_custom_pattern(..., context=[...])` / `addCustomPattern(..., { context })`: a custom pattern can be gated on a nearby label, as the built-in label-gated patterns are, so a broad pattern (`\b\d{8}\b` for a claim number) keeps only labelled matches. *(rules-engine#219)*
+- `remove_custom_pattern(name)` / `removeCustomPattern(name)` and `custom_patterns()` / `customPatterns()`: drop a custom pattern, and list what is registered (`CustomPattern`), without building a new instance. *(rules-engine#223)*
+- `mask_style` / `maskStyle` (`"label"`, `"mask"`, `"partial"`), `mask_char` / `maskChar` and `replacement`: mask a value in place (`**** **** **** ****`), show the last four of a long one (`**** **** **** 7034`), or write your own replacement, per call or as an instance default. Not combinable with `tokenize` or `referential_integrity`. *(rules-engine#218)*
+
+### Fixed
+
+- The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*
+- Card numbers in shapes the pattern did not know are masked: Discover (`6011 4511 5447 9629`), Mastercard's 2-series, an Amex printed 4-4-4-3 (`3707-2435-1841-108`), and a 12–19-digit number that passes Luhn behind a card label (`Kartennummer: 3714496359590`, `PAN … 4539148802195`). A number after `Carte Vitale`, `e-card`, a loyalty or SIM card, or with an account or order word in between is not a card. A label still does not rescue a failed check digit. *(rules-engine#213)*
+- UK licence plates (`GU92 KPD`; the compact `GU92KPD` behind a label) and Irish plates (`211-D-34872`, `08-KY-1234`) are masked; neither country had a plate pattern. *(rules-engine#214)*
 
 ## [1.1.0] - 2026-11-21
 

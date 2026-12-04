@@ -43,13 +43,16 @@ console.log(result.redactedText);
 - **Optional [euRedact Cloud](#cloud-tier) (public beta):** `mode="cloud"` adds a fine-tuned model for the categories that have no shape to match on — person names, organisations, job titles, diagnoses
 - **Checksum validation:** IBAN (mod-97), Luhn (credit cards/IMEI), and 30+ country-specific validators (Dutch BSN 11-proof, Belgian national number, French NIR, etc.)
 - **Secret/API key detection:** known-prefix patterns for AWS, GitHub, Stripe, OpenAI, Slack, JWT, SendGrid + Shannon entropy-based fallback for generic secrets near context keywords
-- **Context-aware:** keyword proximity checks and structural detection (JSON field names, CSV headers) for ambiguous patterns like dates of birth
-- **Custom patterns:** register your own regex patterns for domain-specific PII
+- **Context-aware:** keyword proximity checks and structural detection (JSON field names, CSV headers) for ambiguous patterns like dates of birth, and the label before a partial value (`VIN ending 4471`, `card ending 4417`)
+- **Custom patterns:** register your own regex patterns for domain-specific PII, with an optional checksum or function to validate each match and words that must appear near it; list and remove them at runtime
+- **Masking style:** labels (`[EMAIL]`) by default, or masked in place (`**** **** **** ****`), with the last four visible (`**** **** **** 7034`), or your own replacement function
+- **Explainable detections:** every rules detection names the rule that found it (`detection.rule`)
 - **Priority-aware deduplication:** validated matches (checksum, corroborated by the document's country) > custom patterns > regex-only; a failed checksum demotes same-type matches rather than deleting them, so it can never silence a detection
 - **Country self-detection:** infers a document's countries from the entities that carry one — IBAN prefixes, `+CC` dialling codes, VAT prefixes, BIC, email ccTLDs — so an ambiguous value resolves without the caller naming a country. `countries` never gates what is looked for; it scores and flags
 - **Referential integrity:** consistent label mapping within a session (same PII value always gets the same label)
 - **Reversible tokenization:** `tokenize=True` swaps values for `EMAIL_K7Q2`-style tokens and `restore()` puts them back — for prompts that go to an LLM and come back with the tokens in them
-- **Allowlist:** values that are never redacted — your own organisation's name and addresses — per call or per instance
+- **Allowlist:** values that are never redacted — your own organisation's name and addresses — per call or per instance; whole domains; and regular expressions for ranges (`allow_patterns`)
+- **Type filters:** `exclude_types` leaves whole types in the text; `include_types` masks only the listed ones
 - **Fast:** see [Performance](#performance)
 - **Zero required dependencies** in both Python and Node.js
 - **Thread-safe** (Python), immutable detection objects
@@ -226,6 +229,8 @@ const result = redact("Contact EMP-123456 for details");
 ```
 
 Custom patterns slot into the priority-aware deduplication system between validated built-in patterns and regex-only built-in patterns.
+
+A custom pattern can carry a `validator`, a built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function of the matched text, and the engine filters its matches before overlaps are resolved: `add_custom_pattern("MEMBER_NO", r"\b\d{12}\b", validator="luhn")`, `addCustomPattern("MEMBER_NO", "\\b\\d{12}\\b", { validator: "luhn" })`. See the SDK READMEs.
 
 ## Secret / API Key Detection
 
