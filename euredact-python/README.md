@@ -137,6 +137,7 @@ euredact.redact(
     mode: str = "rules",
     referential_integrity: bool = False,
     tokenize: bool = False,
+    token_key: str | bytes | None = None,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     allow_patterns: list[str] | None = None,
@@ -173,6 +174,7 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | *(none)* | — | Default: each span becomes `[ENTITY_TYPE]`. |
 | `referential_integrity` | `False` | Replace each distinct value with a consistent label (`EMAIL_1`). Labels persist **on the instance** across calls, so two documents sharing a value get the same label. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
+| `token_key` | `None` | With `tokenize=True`: a secret (`str` or `bytes`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Raises without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
 | `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `mask_char`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
 | `mask_char` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `None` | A function of the `Detection` returning the text to write in its place; overrides `mask_style` and disables the cache. |
@@ -204,6 +206,7 @@ euredact.redact_batch(
     mode: str = "rules",
     referential_integrity: bool = False,
     tokenize: bool = False,
+    token_key: str | bytes | None = None,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     allow_patterns: list[str] | None = None,
@@ -229,7 +232,7 @@ async euredact.aredact(
     *,
     # every keyword argument of redact(), with the same defaults:
     countries, country_hint, context, chunk_offset, mode,
-    referential_integrity, tokenize, allowlist, allowlist_domains,
+    referential_integrity, tokenize, token_key, allowlist, allowlist_domains,
     allow_patterns, exclude_types, include_types, mask_style, mask_char,
     replacement, detect_dates, cache, idempotency_key, chunking,
 ) -> RedactResult
@@ -245,7 +248,7 @@ async euredact.aredact_batch(
     texts: list[str],
     *,
     # the keyword arguments of redact_batch(), with the same defaults:
-    countries, country_hint, mode, referential_integrity, tokenize,
+    countries, country_hint, mode, referential_integrity, tokenize, token_key,
     allowlist, allowlist_domains, allow_patterns, exclude_types,
     include_types, mask_style, mask_char, replacement, detect_dates, cache,
     max_concurrency: int = 4,
@@ -263,7 +266,7 @@ euredact.redact_iter(
     texts: Iterator[str],
     *,
     # the keyword arguments of redact_batch(), with the same defaults:
-    countries, country_hint, mode, referential_integrity, tokenize,
+    countries, country_hint, mode, referential_integrity, tokenize, token_key,
     allowlist, allowlist_domains, allow_patterns, exclude_types,
     include_types, mask_style, mask_char, replacement, detect_dates, cache,
 ) -> Iterator[RedactResult]
@@ -1902,6 +1905,39 @@ string already in the document, so an LLM's reply to a tokenized prompt can
 itself be redacted without `restore()` putting the wrong value back.
 `restore()` replaces every occurrence, including a token an LLM glued to other
 characters (`EMAIL_P4RTs`) — leaving a token behind is the worse failure.
+
+### Keyed tokens: the same token in every call
+
+Pass a secret `token_key` (at least 16 bytes, `str` or `bytes`) with
+`tokenize=True`, and each token is derived from it instead of drawn. The same
+key, type and value give the same token in every call, process and machine, and
+in both SDKs. That lets a tokenized dataset be joined on its tokens, or keep one
+stable pseudonym for a person across documents:
+
+```python
+import os
+import euredact
+
+key = os.environ["EUREDACT_TOKEN_KEY"]            # keep it with your other secrets
+a = euredact.redact("Mail jan@example.be", countries=["BE"], tokenize=True, token_key=key)
+b = euredact.redact("Reply to jan@example.be", countries=["BE"], tokenize=True, token_key=key)
+# Both name the address EMAIL_ plus the same 12 characters. Another key gives an unrelated token.
+```
+
+- **Format:** a keyed token is `TYPE_` plus 12 characters from the same
+  alphabet. It is derived as HMAC-SHA256 over the type and the exact value, so
+  `jan@example.be` and `JAN@example.be` get different tokens, as without a key.
+  At 12 characters, two values never share a token in practice. If two ever
+  did, the call raises rather than merging them.
+- **`restore()`** works as before, with the call's `result.tokens`.
+- **The key is the secret.** Whoever has it can derive the token of any value
+  they can guess, so a list of candidate addresses can be checked against your
+  tokens. Treat it like a password pepper: store it apart from the tokenized
+  data, and change it to start new, unlinkable pseudonyms. That is the point of
+  pseudonymisation under the GDPR (Art. 4(5)). The SDK never keeps the key:
+  not on the result, not in the cache.
+- **Without a key** nothing changes: tokens are random per call, and two
+  documents never reveal a shared value.
 
 Works in cloud mode: tokens are minted locally, after the response, over the
 local spans and the service's. What is sent to the service always carries

@@ -39,7 +39,7 @@ def conformance_sdk():
 _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domains",
                  "excludeTypes": "exclude_types", "includeTypes": "include_types",
                  "allowPatterns": "allow_patterns", "maskStyle": "mask_style",
-                 "maskChar": "mask_char"}
+                 "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key"}
 
 
 def _redact(sdk, case):

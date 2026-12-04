@@ -1,4 +1,4 @@
-import { randomIndex } from "./platform.js";
+import { hmacSha256, randomIndex } from "./platform.js";
 
 import { ResultCache } from "./cache.js";
 import { normalize, mapOffsetToOriginal } from "./normalizer.js";
@@ -247,6 +247,58 @@ export const TOKEN_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789";
 export const TOKEN_SUFFIX_LENGTH = 4;
 const TOKEN_MAX_DRAWS = 100;
 
+/**
+ * Suffix length of a keyed token (`tokenize: true, tokenKey`, rules-engine#210).
+ * A random token re-draws on a collision; a keyed one cannot without depending
+ * on the rest of the document, so it is long enough never to need to.
+ */
+export const KEYED_TOKEN_SUFFIX_LENGTH = 12;
+const KEYED_TOKEN_DOMAIN = new TextEncoder().encode("euredact-token-v1\u0000");
+const MIN_TOKEN_KEY_BYTES = 16;
+
+/** `key` as bytes (a string is UTF-8), refused if shorter than 16 bytes. */
+export function tokenKeyBytes(key: string | Uint8Array): Uint8Array {
+  let raw: Uint8Array;
+  if (typeof key === "string") raw = new TextEncoder().encode(key);
+  else if (key instanceof Uint8Array) raw = key;
+  else throw new TypeError(`tokenKey must be a string or a Uint8Array, not ${typeof key}`);
+  if (raw.length < MIN_TOKEN_KEY_BYTES) {
+    throw new Error(
+      `tokenKey must be at least ${MIN_TOKEN_KEY_BYTES} bytes: a short key makes the tokens guessable from a dictionary of candidate values`,
+    );
+  }
+  return raw;
+}
+
+/**
+ * The suffix of the keyed token for `value` of `entityType`: HMAC-SHA256 over
+ * `euredact-token-v1 \0 TYPE \0 value` (UTF-8, as TextEncoder writes it), read
+ * byte by byte into `TOKEN_ALPHABET` by rejection sampling. The Python SDK's
+ * `keyed_token_suffix` derives the same characters from the same bytes.
+ */
+export function keyedTokenSuffix(key: Uint8Array, entityType: string, value: string): string {
+  const enc = new TextEncoder();
+  const type = enc.encode(entityType), val = enc.encode(value);
+  const message = new Uint8Array(KEYED_TOKEN_DOMAIN.length + type.length + 1 + val.length + 1);
+  message.set(KEYED_TOKEN_DOMAIN, 0);
+  message.set(type, KEYED_TOKEN_DOMAIN.length);
+  message[KEYED_TOKEN_DOMAIN.length + type.length] = 0;
+  message.set(val, KEYED_TOKEN_DOMAIN.length + type.length + 1);
+  const size = TOKEN_ALPHABET.length;
+  const limit = 256 - (256 % size);
+  let suffix = "";
+  for (let block = 0; suffix.length < KEYED_TOKEN_SUFFIX_LENGTH; block++) {
+    message[message.length - 1] = block;
+    for (const byte of hmacSha256(key, message)) {
+      if (byte < limit) {
+        suffix += TOKEN_ALPHABET[byte % size];
+        if (suffix.length === KEYED_TOKEN_SUFFIX_LENGTH) break;
+      }
+    }
+  }
+  return suffix;
+}
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -274,7 +326,8 @@ export class TokenMapper {
   /** Token -> original value, for `RedactResult.tokens`. */
   readonly tokens: Record<string, string> = {};
 
-  constructor(text: string, detections: Detection[]) {
+  /** With a `key`, tokens are derived, not drawn (rules-engine#210). */
+  constructor(text: string, detections: Detection[], private readonly key: Uint8Array | null = null) {
     const types = [...new Set(detections.map(d => String(d.entityType)))].sort();
     if (types.length === 0) return;
     const shaped = new RegExp(
@@ -287,7 +340,15 @@ export class TokenMapper {
   /** Return the token for `value`, minting one on first sight. */
   getToken = (det: Detection, value: string): string => {
     let token = this.byValue.get(value);
-    if (token === undefined) {
+    if (token === undefined && this.key !== null) {
+      const label = String(det.entityType);
+      token = `${label}_${keyedTokenSuffix(this.key, label, value)}`;
+      const holder = this.tokens[token];
+      // Never put either value in the message.
+      if (holder !== undefined && holder !== value) throw new Error(`two different ${label} values derived the same keyed token`);
+      this.byValue.set(value, token);
+      this.tokens[token] = value;
+    } else if (token === undefined) {
       const prefix = `${det.entityType}_`;
       let draws = 0;
       do {
@@ -722,6 +783,10 @@ function checkLabelOptions(options: RedactOptions): void {
       "tokenize and referentialIntegrity are two label schemes for the same spans; pass one of them",
     );
   }
+  if (options.tokenKey !== undefined) {
+    if (!options.tokenize) throw new Error("tokenKey applies to tokenize: true only");
+    tokenKeyBytes(options.tokenKey);
+  }
 }
 
 /** Entry count at which a one-time warning is emitted. */
@@ -810,6 +875,15 @@ export interface RedactOptions {
    * are unique to the call. Cannot be combined with `referentialIntegrity`.
    */
   tokenize?: boolean;
+  /**
+   * With `tokenize`, derive each token from this secret (a string or bytes, at
+   * least 16 bytes) instead of drawing it: the same key, type and value give
+   * the same token in every call and in both SDKs, `TYPE_` plus 12 characters
+   * (rules-engine#210). Keep it secret: with the key, a dictionary of
+   * candidate values can be tested against the tokens. Never stored on the
+   * result.
+   */
+  tokenKey?: string | Uint8Array;
   /**
    * Values never to redact, matched whole and case-insensitively against each
    * detection. Merged with the instance's allowlist.
@@ -1182,7 +1256,9 @@ export class EuRedact {
     const exempted = cut.length === 0 ? byRule
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
-    const tokenMapper = options.tokenize ? new TokenMapper(text, detections) : null;
+    const tokenMapper = options.tokenize
+      ? new TokenMapper(text, detections, options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey))
+      : null;
     return {
       ...local,
       redactedText: applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
@@ -1336,7 +1412,9 @@ export class EuRedact {
 
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 
-    const tokenMapper = tokenize ? new TokenMapper(text, detections) : null;
+    const tokenMapper = tokenize
+      ? new TokenMapper(text, detections, options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey))
+      : null;
     const redacted = applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(referentialIntegrity, tokenMapper));
 
     // Report the inference so it can be audited. Spans in `evidence` are

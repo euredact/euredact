@@ -22,7 +22,30 @@ const K = new Uint32Array([
 /** Hex SHA-256 of the UTF-8 encoding of `parts`, joined with nothing between. */
 export function sha256Hex(parts: string[]): string {
   // TextEncoder replaces a lone surrogate with U+FFFD, as Node's hash.update does.
-  const bytes = new TextEncoder().encode(parts.join(""));
+  return Array.from(sha256(new TextEncoder().encode(parts.join(""))), x => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * HMAC-SHA256 (RFC 2104) of `message` under `key`, synchronous like the rest of
+ * this file: keyed tokens are minted inside the synchronous `redact()`
+ * (rules-engine#210). A test checks it against `node:crypto`.
+ */
+export function hmacSha256(key: Uint8Array, message: Uint8Array): Uint8Array {
+  const block = 64;
+  const k = new Uint8Array(block);
+  k.set(key.length > block ? sha256(key) : key);
+  const inner = new Uint8Array(block + message.length);
+  const outer = new Uint8Array(block + 32);
+  for (let i = 0; i < block; i++) {
+    inner[i] = k[i] ^ 0x36;
+    outer[i] = k[i] ^ 0x5c;
+  }
+  inner.set(message, block);
+  outer.set(sha256(inner), block);
+  return sha256(outer);
+}
+
+function sha256(bytes: Uint8Array): Uint8Array {
   const bitLength = bytes.length * 8;
   const padded = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6);
   padded.set(bytes);
@@ -57,7 +80,10 @@ export function sha256Hex(parts: string[]): string {
     h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
     h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
   }
-  return Array.from(h, x => x.toString(16).padStart(8, "0")).join("");
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) outView.setUint32(i * 4, h[i]);
+  return out;
 }
 
 /**

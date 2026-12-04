@@ -7,7 +7,7 @@
     "countries": "list of ISO 3166-1 alpha-2 codes, or null for no country hint",
     "mustDetect": "map of entity type -> exact list of detected texts for that type, in document order",
     "mustNotDetect": "list of entity types that must produce no detection",
-    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked) `includeTypes` (the only entity types reported and masked), `maskStyle` and `maskChar` (what replaces a detected value)",
+    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked), `includeTypes` (the only entity types reported and masked), `maskStyle` and `maskChar` (what replaces a detected value), and `tokenize` with `tokenKey` (keyed tokens, deterministic, so their exact text can be expected; rules-engine#210)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
     "customPatterns": "optional list of {name, pattern, validator?, context?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name, context a list of words one of which must be near a match",
     "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
@@ -8875,6 +8875,45 @@
       ],
       "expectRedactedText": "N° TVA : [VAT]",
       "notes": "rules-engine#193: the compact form is unchanged."
+    },
+    {
+      "id": "keyed-token-email-and-iban",
+      "text": "Mail jan@example.be or jan@example.be about IBAN NL91 ABNA 0417 1643 00.",
+      "countries": [
+        "NL"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-0123456789"
+      },
+      "expectRedactedText": "Mail EMAIL_FCZ9BQ2F7F2H or EMAIL_FCZ9BQ2F7F2H about IBAN BANK_ACCOUNT_JMMGN2SM3K9D.",
+      "notes": "rules-engine#210: keyed tokens are deterministic: the same key, type and value give the same token in both SDKs; the repeated address gets one."
+    },
+    {
+      "id": "keyed-token-non-ascii-value",
+      "text": "😀 Kontakt: josé.müller@example.de",
+      "countries": [
+        "DE"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-0123456789"
+      },
+      "expectRedactedText": "😀 Kontakt: EMAIL_P7FZSPFMQVRD",
+      "notes": "rules-engine#210: the value is hashed as UTF-8, as TextEncoder writes it; an astral character before it does not shift anything."
+    },
+    {
+      "id": "keyed-token-other-key",
+      "text": "Mail jan@example.be or jan@example.be about IBAN NL91 ABNA 0417 1643 00.",
+      "countries": [
+        "NL"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-9876543210"
+      },
+      "expectRedactedText": "Mail EMAIL_CZ2PQ6B3Q3QH or EMAIL_CZ2PQ6B3Q3QH about IBAN BANK_ACCOUNT_M7S4WZJW4RZ5.",
+      "notes": "rules-engine#210: another key gives unrelated tokens for the same text."
     },
     {
       "id": "partial-vin-ending",
