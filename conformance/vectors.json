@@ -8,7 +8,8 @@
     "mustDetect": "map of entity type -> exact list of detected texts for that type, in document order",
     "mustNotDetect": "list of entity types that must produce no detection",
     "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted) and `excludeTypes` (entity types neither reported nor masked)",
-    "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option"
+    "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
+    "customPatterns": "optional list of {name, pattern, validator?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name"
   },
   "cases": [
     {
@@ -9123,6 +9124,53 @@
         "LICENSE_PLATE"
       ],
       "notes": "rules-engine#214: guard, a MAC address's groups are not a plate."
+    },
+    {
+      "id": "custom-pattern-validator-filters-matches",
+      "text": "Lidnummer 730011223304, kaart 730011223305.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "MEMBER_NO",
+          "pattern": "\\b\\d{12}\\b",
+          "validator": "luhn"
+        }
+      ],
+      "expectRedactedText": "Lidnummer [MEMBER_NO], kaart 730011223305.",
+      "notes": "rules-engine#216: a named validator rejects the second number inside the engine."
+    },
+    {
+      "id": "custom-pattern-without-validator-takes-every-match",
+      "text": "Lidnummer 730011223304, kaart 730011223305.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "MEMBER_NO",
+          "pattern": "\\b\\d{12}\\b"
+        }
+      ],
+      "expectRedactedText": "Lidnummer [MEMBER_NO], kaart [MEMBER_NO].",
+      "notes": "rules-engine#216: unchanged without a validator."
+    },
+    {
+      "id": "custom-pattern-rejected-match-leaves-span-to-builtin",
+      "text": "Bel 0612345678 morgen.",
+      "countries": [
+        "NL"
+      ],
+      "customPatterns": [
+        {
+          "name": "TICKET",
+          "pattern": "\\b06\\d{8}\\b",
+          "validator": "iban"
+        }
+      ],
+      "expectRedactedText": "Bel [PHONE] morgen.",
+      "notes": "rules-engine#216: a rejected custom match is no candidate, so the phone pattern claims the span it would have won."
     }
   ]
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Callable
 
 from euredact.types import EntityType
 
@@ -13,7 +14,9 @@ class PatternDef:
 
     entity_type: EntityType | str
     pattern: str
-    validator: str | None = None
+    #: A built-in validator's name ("luhn", "iban", ...), or for a custom
+    #: pattern the caller's own function of the matched text.
+    validator: str | Callable[[str], bool] | None = None
     description: str = ""
     context_keywords: list[str] = field(default_factory=list)
     requires_context: bool = False

@@ -334,10 +334,15 @@ export interface RedactResult {
   review?: Review | null;
 }
 
+/** A custom pattern's own validator: is this matched text one? (rules-engine#216) */
+export type CustomValidator = (value: string) => boolean;
+
 export interface PatternDef {
   entityType: EntityType | string;
   pattern: string;
-  validator: string | null;
+  /** A built-in validator's name ("luhn", "iban", ...), or for a custom
+   *  pattern the caller's own function of the matched text. */
+  validator: string | CustomValidator | null;
   description: string;
   contextKeywords: string[];
   requiresContext: boolean;

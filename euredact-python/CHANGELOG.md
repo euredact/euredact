@@ -13,6 +13,37 @@ narrative lives. Sections here use that vocabulary
 
 ## Unreleased
 
+### Added
+
+- **A validator for a custom pattern** *(rules-engine#216)*.
+  `add_custom_pattern(name, pattern, validator=...)` takes a built-in
+  validator's name (`"luhn"`, `"iban"`, `"bsn"`, ...) or a function that gets
+  the matched text and returns whether to keep it.
+
+  A package built on euredact had to post-filter euredact's custom matches
+  with its own functions. That came too late: a match it then rejected had
+  already won its span over the built-in patterns, so a phone number the
+  custom regex also matched was left unmasked once the rejected match was
+  dropped. `redacted_text` was already built, too, with the rejected match
+  masked in it.
+
+  Now the engine runs the validator where it runs its own checksums:
+  - a rejected match is no candidate;
+  - an accepted one ranks with the checksummed built-in patterns;
+  - a rejected custom match casts no failed-checksum zone, and no label
+    rescues it: the caller's function is a filter, not a checksum the engine
+    can reason about.
+
+  Errors:
+  - an unknown name raises `ValueError`, and a value that is neither a name
+    nor callable `TypeError`;
+  - a function that raises keeps the match and warns once (`RuntimeWarning`),
+    as a BIC registry that raises does: a broken filter must not leave values
+    in the clear.
+
+  Covered by three conformance vectors (`custom-pattern-*`, which also gives
+  the vectors a `customPatterns` field) and `tests/test_custom_pattern_validator.py`.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

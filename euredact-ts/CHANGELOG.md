@@ -13,6 +13,40 @@ narrative lives. Sections here use that vocabulary
 
 ## Unreleased
 
+### Added
+
+- **A validator for a custom pattern** *(rules-engine#216)*.
+  `addCustomPattern(name, pattern, { validator })` takes a built-in
+  validator's name (`"luhn"`, `"iban"`, `"bsn"`, ...) or a function that gets
+  the matched text and returns whether to keep it.
+
+  A package built on euredact had to post-filter euredact's custom matches
+  with its own functions. That came too late: a match it then rejected had
+  already won its span over the built-in patterns, so a phone number the
+  custom regex also matched was left unmasked once the rejected match was
+  dropped. `redactedText` was already built, too, with the rejected match
+  masked in it.
+
+  Now the engine runs the validator where it runs its own checksums:
+  - a rejected match is no candidate;
+  - an accepted one ranks with the checksummed built-in patterns;
+  - a rejected custom match casts no failed-checksum zone, and no label
+    rescues it: the caller's function is a filter, not a checksum the engine
+    can reason about.
+
+  Errors:
+  - an unknown name throws an `Error`, and a value that is neither a name
+    nor a function a `TypeError`;
+  - a function that throws keeps the match and warns once (`console.warn`),
+    as a BIC registry that throws does: a broken filter must not leave values
+    in the clear.
+
+  Covered by three conformance vectors (`custom-pattern-*`, which also gives
+  the vectors a `customPatterns` field) and the `custom validator` cases in
+  `src/__tests__/spec.ts`. The function must be synchronous: a `Promise`
+  reads as `true`. New exported types: `CustomPatternOptions`,
+  `CustomValidator`.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

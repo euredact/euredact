@@ -493,6 +493,66 @@ test("an empty-matching custom pattern next to an emoji does not hang", () => {
   assert.equal(run.stdout.trim(), "order [ORDER_REF] ok \u{1F44D}");
 });
 
+// ── Custom pattern validators (rules-engine#216) ───────────────────────
+
+function ticketSdk(validator?: string | ((v: string) => boolean)): EuRedact {
+  const e = new EuRedact();
+  e.addCustomPattern("TICKET", String.raw`\b06\d{8}\b`, { validator });
+  return e;
+}
+
+test("custom validator: a function filters matches", () => {
+  const e = new EuRedact();
+  e.addCustomPattern("POLICY_NO", String.raw`\bPOL-\d{9}\b`, { validator: (v) => v.endsWith("7") });
+  assert.equal(e.redact("POL-123456787 and POL-123456780", { cache: false }).redactedText,
+    "[POLICY_NO] and POL-123456780");
+});
+
+test("custom validator: a rejected match leaves its span to the built-in patterns", () => {
+  const text = "Bel 0612345678 morgen.";
+  assert.equal(ticketSdk().redact(text, { countries: ["NL"] }).redactedText, "Bel [TICKET] morgen.");
+  assert.equal(ticketSdk(() => false).redact(text, { countries: ["NL"] }).redactedText, "Bel [PHONE] morgen.");
+});
+
+test("custom validator: it sees the matched text", () => {
+  const seen: string[] = [];
+  ticketSdk((v) => { seen.push(v); return true; }).redact("Bel 0612345678.", { cache: false });
+  assert.deepEqual(seen, ["0612345678"]);
+});
+
+test("custom validator: a rejected match casts no failed span", () => {
+  const e = new EuRedact();
+  e.addCustomPattern("TELREF", String.raw`T:06\d{8}\b`, { validator: () => false });
+  assert.equal(e.redact("Contact T:0612345678 today", { countries: ["NL"], cache: false }).redactedText,
+    "Contact T:[PHONE] today");
+});
+
+test("custom validator: one that throws keeps the match and warns once", () => {
+  const e = new EuRedact();
+  e.addCustomPattern("BOOM", String.raw`\bBOOM-\d+\b`, { validator: () => { throw new Error("lookup down"); } });
+  const warned: string[] = [];
+  const original = console.warn;
+  console.warn = (msg: string) => { warned.push(msg); };
+  try {
+    assert.equal(e.redact("BOOM-1 BOOM-2", { cache: false }).redactedText, "[BOOM] [BOOM]");
+    e.redact("BOOM-3", { cache: false });
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warned.filter((w) => w.includes("BOOM")).length, 1);
+});
+
+test("custom validator: an unknown name or another type is refused", () => {
+  assert.throws(() => new EuRedact().addCustomPattern("X", String.raw`\bX\d+\b`, { validator: "lunh" }),
+    /unknown validator "lunh"/);
+  assert.throws(() => new EuRedact().addCustomPattern("X", String.raw`\bX\d+\b`,
+    { validator: 42 as unknown as string }), TypeError);
+});
+
+test("custom validator: the module-level helper takes the options", () => {
+  assert.equal(api.addCustomPattern.length, 3);
+});
+
 // ── Report ─────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

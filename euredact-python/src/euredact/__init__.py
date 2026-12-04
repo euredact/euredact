@@ -21,7 +21,7 @@ Quick start::
 from __future__ import annotations
 
 import threading
-from typing import Iterator
+from typing import Callable, Iterator
 
 __version__ = "1.1.0"
 
@@ -104,9 +104,16 @@ def _get_instance() -> EuRedact:
 # ---------------------------------------------------------------------------
 
 
-def add_custom_pattern(name: str, pattern: str) -> None:
-    """Register a custom regex pattern detected as *name*."""
-    _get_instance().add_custom_pattern(name, pattern)
+def add_custom_pattern(
+    name: str, pattern: str, validator: str | Callable[[str], bool] | None = None,
+) -> None:
+    """Register a custom regex pattern detected as *name*.
+
+    *validator*, optional: a built-in validator's name or a function of the
+    matched text that filters its matches (see
+    :meth:`EuRedact.add_custom_pattern`).
+    """
+    _get_instance().add_custom_pattern(name, pattern, validator)
 
 
 def clear() -> None:
