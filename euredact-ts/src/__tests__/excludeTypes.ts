@@ -11,7 +11,7 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, restore } from "../sdk.js";
+import { EuRedact, restore, type RedactOptions } from "../sdk.js";
 import { redact } from "../index.js";
 import { configure, reset } from "../cloud/config.js";
 import { EntityType, type RedactResult } from "../types.js";
@@ -37,39 +37,14 @@ function testAsync(name: string, fn: () => Promise<void>): void {
 
 const types = (r: RedactResult) => r.detections.map(d => String(d.entityType));
 
-// ── includeTypes (rules-engine#220) ────────────────────────────────────────
+// ── There is no include list (rules-engine#226) ────────────────────────────
 
-test("includeTypes: only the listed types are reported and masked", () => {
-  const r = new EuRedact().redact(DOC, { countries: ["BE"], includeTypes: ["email", "PHONE"] });
-  assert.deepEqual(types(r), ["EMAIL", "PHONE"]);
-  assert.ok(r.redactedText.includes("BE71 0961 2345 6769"));
-  assert.deepEqual(r.exempted.map((e) => [e.rule, e.ruleKind]), [["BANK_ACCOUNT", "type"]]);
-});
-test("includeTypes: excludeTypes applies within it", () =>
-  assert.deepEqual(types(new EuRedact().redact(DOC, { countries: ["BE"], includeTypes: ["EMAIL", "PHONE"], excludeTypes: ["PHONE"] })), ["EMAIL"]));
-test("includeTypes: the instance list narrows the call list", () => {
-  const sdk = new EuRedact({ includeTypes: ["EMAIL", "IBAN"] });
-  assert.deepEqual(types(sdk.redact(DOC, { countries: ["BE"] })), ["EMAIL", "BANK_ACCOUNT"]);
-  assert.deepEqual(types(sdk.redact(DOC, { countries: ["BE"], includeTypes: ["BANK_ACCOUNT", "PHONE"] })), ["BANK_ACCOUNT"]);
-});
-test("includeTypes: a custom pattern is masked only when listed", () => {
-  const sdk = new EuRedact();
-  sdk.addCustomPattern("CASE_REF", String.raw`CASE-\d{8}`);
-  const text = "Ref CASE-20260401, mail jan@example.be";
-  assert.equal(sdk.redact(text, { includeTypes: ["EMAIL"] }).redactedText, "Ref CASE-20260401, mail [EMAIL]");
-  assert.equal(sdk.redact(text, { includeTypes: ["CASE_REF"] }).redactedText, "Ref [CASE_REF], mail jan@example.be");
-});
-test("includeTypes: the cache keeps an included call apart", () => {
-  const sdk = new EuRedact();
-  assert.ok(sdk.redact(DOC, { countries: ["BE"] }).redactedText.includes("[BANK_ACCOUNT]"));
-  assert.ok(!sdk.redact(DOC, { countries: ["BE"], includeTypes: ["EMAIL"] }).redactedText.includes("[BANK_ACCOUNT]"));
-  assert.ok(sdk.redact(DOC, { countries: ["BE"] }).redactedText.includes("[BANK_ACCOUNT]"));
-});
-test("includeTypes: an empty list, an unknown name or disjoint lists throw", () => {
-  assert.throws(() => new EuRedact().redact(DOC, { includeTypes: [] }));
-  assert.throws(() => new EuRedact().redact(DOC, { includeTypes: ["EMAILS"] }));
-  assert.throws(() => new EuRedact({ includeTypes: [] }));
-  assert.throws(() => new EuRedact({ includeTypes: ["EMAIL"] }).redact(DOC, { includeTypes: ["PHONE"] }), /share no type/);
+test("there is no include list: an includeTypes option narrows nothing", () => {
+  // An include list would leave every type a later release adds unmasked,
+  // without notice; the README explains why it does not exist. JavaScript
+  // callers can still pass the key, so pin that it masks nothing less.
+  const r = new EuRedact().redact(DOC, { countries: ["BE"], includeTypes: ["EMAIL"] } as unknown as RedactOptions);
+  assert.deepEqual(types(r), ["EMAIL", "PHONE", "BANK_ACCOUNT"]);
 });
 
 // ── Filtering ──────────────────────────────────────────────────────────────

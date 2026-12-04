@@ -268,3 +268,17 @@ class TestLocation:
         r = sdk.redact(LOCATION_DOC, countries=["BE"], mode="cloud", exclude_types=["location"])
         assert r.redacted_text == "[PERSON_NAME] woont in Mechelen."
         assert [(e.text, e.rule_kind) for e in r.exempted] == [("Mechelen", "type")]
+
+
+# ── There is no include list (rules-engine#226) ─────────────────────────────
+
+
+@pytest.mark.parametrize("name", ["redact", "aredact", "redact_batch", "aredact_batch", "redact_iter"])
+def test_there_is_no_include_list(name):
+    """An include list would leave every type a later release adds unmasked,
+    without notice; the README explains why it does not exist. 1.2.0 nearly
+    shipped one (#220), so its absence is pinned here."""
+    import inspect
+
+    assert "include_types" not in inspect.signature(getattr(euredact, name)).parameters
+    assert "include_types" not in inspect.signature(euredact.EuRedact.__init__).parameters

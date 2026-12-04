@@ -204,7 +204,7 @@ export interface Exemption {
   rule: string;
   /** `"value"` for the literal allowlist, `"domain"` for allowlistDomains,
    *  `"pattern"` for allowPatterns (rules-engine#221), `"type"` for
-   *  excludeTypes and includeTypes (rules-engine#125, #220). */
+   *  excludeTypes (rules-engine#125). */
   ruleKind: "value" | "domain" | "pattern" | "type";
 }
 

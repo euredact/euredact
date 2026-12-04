@@ -7,7 +7,7 @@
     "countries": "list of ISO 3166-1 alpha-2 codes, or null for no country hint",
     "mustDetect": "map of entity type -> exact list of detected texts for that type, in document order",
     "mustNotDetect": "list of entity types that must produce no detection",
-    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked), `includeTypes` (the only entity types reported and masked), `maskStyle` and `maskChar` (what replaces a detected value), and `tokenize` with `tokenKey` (keyed tokens, deterministic, so their exact text can be expected; rules-engine#210)",
+    "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked), `maskStyle` and `maskChar` (what replaces a detected value), and `tokenize` with `tokenKey` (keyed tokens, deterministic, so their exact text can be expected; rules-engine#210)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
     "customPatterns": "optional list of {name, pattern, validator?, context?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name, context a list of words one of which must be near a match",
     "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
@@ -9305,42 +9305,6 @@
         "CASE-20260401": "Custom pattern CASE_REF"
       },
       "notes": "rules-engine#222: a custom pattern is named as such."
-    },
-    {
-      "id": "include-types-masks-only-the-listed-types",
-      "text": "Mail jan@example.be of bel 0470 12 34 56, IBAN BE68539007547034.",
-      "countries": [
-        "BE"
-      ],
-      "options": {
-        "includeTypes": [
-          "email",
-          "PHONE"
-        ]
-      },
-      "expectRedactedText": "Mail [EMAIL] of bel [PHONE], IBAN BE68539007547034.",
-      "mustNotDetect": [
-        "BANK_ACCOUNT"
-      ],
-      "notes": "rules-engine#220: every other type is left in the text and exempted."
-    },
-    {
-      "id": "include-types-with-exclude-types",
-      "text": "Mail jan@example.be of bel 0470 12 34 56.",
-      "countries": [
-        "BE"
-      ],
-      "options": {
-        "includeTypes": [
-          "EMAIL",
-          "PHONE"
-        ],
-        "excludeTypes": [
-          "PHONE"
-        ]
-      },
-      "expectRedactedText": "Mail [EMAIL] of bel 0470 12 34 56.",
-      "notes": "rules-engine#220: excludeTypes still applies within the included types."
     },
     {
       "id": "allow-patterns-keep-a-matching-detection",

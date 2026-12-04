@@ -77,22 +77,6 @@ narrative lives. Sections here use that vocabulary
   the two SDKs give the same rule wherever they give the same span; the 7
   documents where they differ are span differences already on main.
 
-- **Masking only the listed types** *(rules-engine#220)*. `include_types`,
-  per call and on the instance (the two lists narrow each other). Every
-  detection of another type is left in the text and recorded in `exempted`
-  (`ruleKind: "type"`).
-
-  It is the complement of the list fed to the `excludeTypes` path, so the
-  exemptions, the cache key and cloud mode are those of an excluded type.
-  `excludeTypes` still applies within the included types. Names are checked
-  as for `excludeTypes`. An empty list, and two lists with no type in
-  common, throw: they would mask nothing.
-
-  The README's "there is no include-list" note is replaced by the trade-off
-  it named: a type a later release adds stays **unmasked** under an include
-  list, where an exclude list masks it. Prefer `excludeTypes` unless a
-  downstream takes a fixed set of types.
-
 - **Allow patterns** *(rules-engine#221)*. The allowlist keeps exact values, so
   a range (a company's own switchboard numbers, test data) could not be kept
   without listing every value. `allowPatterns`, per call and on the instance
@@ -127,8 +111,8 @@ narrative lives. Sections here use that vocabulary
   referential labels.
   - **`removeCustomPattern(name)`:** removes every pattern registered
     under that name, clears the result cache, and returns whether anything was
-    removed. A removed name is no longer accepted in `excludeTypes` or
-    `includeTypes`, and can be registered again.
+    removed. A removed name is no longer accepted in `excludeTypes` and can be
+    registered again.
   - **`customPatterns()`:** lists the registrations in order, as
     `CustomPattern` objects (`name`, `pattern`, `validator`, `context`).
 

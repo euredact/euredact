@@ -37,7 +37,7 @@ def conformance_sdk():
 # Vector options are spelled as in the TypeScript RedactOptions; this maps
 # them onto the Python keyword names.
 _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domains",
-                 "excludeTypes": "exclude_types", "includeTypes": "include_types",
+                 "excludeTypes": "exclude_types",
                  "allowPatterns": "allow_patterns", "maskStyle": "mask_style",
                  "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key"}
 
