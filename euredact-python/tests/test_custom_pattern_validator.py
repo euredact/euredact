@@ -78,9 +78,36 @@ def test_a_validator_of_another_type_is_refused():
         EuRedact().add_custom_pattern("X", r"\bX\d+\b", validator=42)
 
 
-def test_the_module_level_helper_takes_a_validator(monkeypatch):
+def test_the_module_level_helper_takes_a_validator_and_a_context(monkeypatch):
     calls = []
     monkeypatch.setattr(euredact, "_get_instance", lambda: type(
         "S", (), {"add_custom_pattern": lambda self, *a: calls.append(a)})())
     euredact.add_custom_pattern("X", r"\bX\d+\b", validator="luhn")
-    assert calls == [("X", r"\bX\d+\b", "luhn")]
+    euredact.add_custom_pattern("Y", r"\bY\d+\b", context=["ref"])
+    assert calls == [("X", r"\bX\d+\b", "luhn", None), ("Y", r"\bY\d+\b", None, ["ref"])]
+
+
+# ── context: gate a custom pattern on a nearby label (rules-engine#219) ──
+
+
+def _claims():
+    sdk = EuRedact()
+    sdk.add_custom_pattern("CLAIM_NO", r"\b\d{8}\b", context=["claim", "schadenummer"])
+    return sdk
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Claim 20260417 is open.", "Claim [CLAIM_NO] is open."),
+    ("Schadenummer: 20260417", "Schadenummer: [CLAIM_NO]"),            # case-insensitive
+    ("claim_id,amount\n20260417,100", "claim_id,amount\n[CLAIM_NO],100"),  # column header
+    ("Order 20260417 shipped.", "Order 20260417 shipped."),            # no label
+])
+def test_context_gates_a_custom_pattern(text, expected):
+    assert _claims().redact(text, countries=["NL"], cache=False).redacted_text == expected
+
+
+@pytest.mark.parametrize("bad, error", [
+    ("claim", TypeError), ([""], TypeError), ([3], TypeError), ([], ValueError)])
+def test_a_bad_context_is_refused(bad, error):
+    with pytest.raises(error):
+        EuRedact().add_custom_pattern("X", r"\bX\d\b", context=bad)

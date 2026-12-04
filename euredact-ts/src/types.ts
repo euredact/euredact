@@ -151,6 +151,16 @@ export interface Detection {
    */
   confidence: string | null;
   /**
+   * For a rules detection, the rule that found it: the pattern's description
+   * ("Danish license plate — AA XX XXX, spaced"), "Custom pattern NAME", or a
+   * structural detector ("Card number behind its label"). Suffixed
+   * " — retyped by its label" when a label overruled the pattern's type, and
+   * " — check digit failed, kept for its label" when a label kept a value whose
+   * checksum failed. The same text in both SDKs. Absent for a cloud detection
+   * (rules-engine#222).
+   */
+  rule?: string | null;
+  /**
    * How strongly the document supports {@link Detection.country}, in [0, 1].
    *
    * 0 when no country was attributed or nothing corroborated it — which is the
@@ -189,12 +199,13 @@ export interface Exemption {
   start: number;
   end: number;
   text: string;
-  /** The allowlist entry that matched, as the caller wrote it; for an
-   *  excluded type, the type's canonical name. */
+  /** The allowlist entry or allow pattern that matched, as the caller wrote
+   *  it; for an excluded type, the type's canonical name. */
   rule: string;
   /** `"value"` for the literal allowlist, `"domain"` for allowlistDomains,
-   *  `"type"` for excludeTypes (rules-engine#125). */
-  ruleKind: "value" | "domain" | "type";
+   *  `"pattern"` for allowPatterns (rules-engine#221), `"type"` for
+   *  excludeTypes and includeTypes (rules-engine#125, #220). */
+  ruleKind: "value" | "domain" | "pattern" | "type";
 }
 
 /**
@@ -332,6 +343,16 @@ export interface RedactResult {
    *  {@link Review}. Absent for a rules-only result, `null` when the service
    *  sends none. */
   review?: Review | null;
+}
+
+/** A custom pattern as registered, from `customPatterns()` (rules-engine#223). */
+export interface CustomPattern {
+  name: string;
+  pattern: string;
+  /** The built-in validator's name or the caller's function, or null. */
+  validator: string | CustomValidator | null;
+  /** The words one of which must be near a match, or null for an ungated pattern. */
+  context: string[] | null;
 }
 
 /** A custom pattern's own validator: is this matched text one? (rules-engine#216) */

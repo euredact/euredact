@@ -2,11 +2,11 @@ import { randomIndex } from "./platform.js";
 
 import { ResultCache } from "./cache.js";
 import { normalize, mapOffsetToOriginal } from "./normalizer.js";
-import { RuleEngine } from "./rules/engine.js";
+import { RuleEngine, validateCustomPattern } from "./rules/engine.js";
 import { DocumentContext } from "./rules/context.js";
 import { weightsToRanking } from "./rules/evidence.js";
 import { registryGeneration } from "./rules/bicRegistry.js";
-import { DetectionSource, EntityType, canonicalType, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
+import { DetectionSource, EntityType, canonicalType, type CustomPattern, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
 import type { ChunkingOptions } from "./cloud/chunking.js";
 
 const DATE_TYPES = new Set<EntityType | string>([EntityType.DOB, EntityType.DATE_OF_DEATH]);
@@ -581,6 +581,20 @@ export function normalizeExcludeTypes(
 }
 
 /**
+ * The entity types a caller asked for exclusively, or null for all of them.
+ * Validated as `excludeTypes` is (rules-engine#220); an empty list throws
+ * rather than meaning "mask nothing", which no caller means.
+ */
+function normalizeIncludeTypes(values: unknown, customNames: ReadonlySet<string> = new Set()): Set<string> | null {
+  if (values === null || values === undefined) return null;
+  const types = normalizeExcludeTypes(values, customNames, "includeTypes");
+  if (types.size === 0) {
+    throw new Error("includeTypes is empty, so nothing would be masked; pass null to mask every type");
+  }
+  return types;
+}
+
+/**
  * Split off the detections of the types the caller excluded. Applied to each
  * span's final type, after ranking: dropping an excluded type's candidates
  * earlier would let the next-best type claim the same span.
@@ -603,16 +617,102 @@ function applyTypeExclusion(
   return [kept, exempted];
 }
 
-/** Allowlist first, then excluded types; every exemption in text order. */
+/** Allowlist and allow patterns first, then excluded types; in text order. */
 function exempt(
   text: string, detections: Detection[], allowed: Map<string, string>,
   domains: Map<string, string>, excluded: ReadonlySet<string>,
+  patterns: AllowPattern[] = [],
 ): [Detection[], Exemption[]] {
   const [afterValues, byValue] = applyAllowlist(text, detections, allowed, domains);
-  const [kept, byType] = applyTypeExclusion(text, afterValues, excluded);
-  const exempted = [...byValue, ...byType];
-  if (byValue.length && byType.length) exempted.sort((a, b) => a.start - b.start || b.end - a.end);
+  const [afterPatterns, byPattern] = applyAllowPatterns(text, afterValues, patterns);
+  const [kept, byType] = applyTypeExclusion(text, afterPatterns, excluded);
+  const exempted = [...byValue, ...byPattern, ...byType];
+  if ([byValue, byPattern, byType].filter((x) => x.length).length > 1) {
+    exempted.sort((a, b) => a.start - b.start || b.end - a.end);
+  }
   return [kept, exempted];
+}
+
+/** An allow pattern as the caller wrote it, and anchored for a whole match. */
+type AllowPattern = [string, RegExp];
+
+/**
+ * The caller's allow patterns, checked and compiled (rules-engine#221).
+ * Screened like a custom pattern: a pattern that can backtrack
+ * catastrophically would run on every detection of every call.
+ */
+function compileAllowPatterns(values: unknown): AllowPattern[] {
+  if (values === null || values === undefined) return [];
+  checkAllowlistArg(values, "allowPatterns");
+  const out: AllowPattern[] = [];
+  for (const v of values as unknown[]) {
+    if (typeof v !== "string") throw new TypeError(`allowPatterns entries must be strings, not ${typeof v}`);
+    validateCustomPattern(v);
+    out.push([v, new RegExp(`^(?:${v})$`, "u")]);
+  }
+  return out;
+}
+
+/** Split off the detections whose whole text an allow pattern matches. */
+function applyAllowPatterns(
+  text: string, detections: Detection[], patterns: AllowPattern[],
+): [Detection[], Exemption[]] {
+  if (patterns.length === 0) return [detections, []];
+  const kept: Detection[] = [];
+  const exempted: Exemption[] = [];
+  for (const d of detections) {
+    const value = text.slice(d.start, d.end);
+    const hit = patterns.find(([, rx]) => rx.test(value));
+    if (hit === undefined) kept.push(d);
+    else exempted.push({ entityType: d.entityType, start: d.start, end: d.end, text: value, rule: hit[0], ruleKind: "pattern" });
+  }
+  return [kept, exempted];
+}
+
+const MASK_STYLES = ["label", "mask", "partial"];
+/** How many letters and digits "partial" shows, and how many a value must have
+ *  for any to be shown: a four-digit postcode is masked whole. */
+const PARTIAL_VISIBLE = 4;
+const PARTIAL_MINIMUM = 8;
+const ALNUM = /[\p{L}\p{N}]/u;
+
+function countAlnum(value: string): number {
+  let n = 0;
+  for (const c of value) if (ALNUM.test(c)) n++;
+  return n;
+}
+
+/** `value` with every letter and digit but the last `visible` replaced. */
+function maskedValue(value: string, char: string, visible: number): string {
+  let remaining = countAlnum(value);
+  let out = "";
+  for (const c of value) {
+    if (ALNUM.test(c)) {
+      out += remaining <= visible ? c : char;
+      remaining--;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+/** Refuse a masking option the caller cannot have meant (rules-engine#218). */
+function checkMasking(options: Pick<RedactOptions, "maskStyle" | "maskChar" | "replacement">): void {
+  const { maskStyle, maskChar, replacement } = options;
+  if (maskStyle !== null && maskStyle !== undefined && !MASK_STYLES.includes(maskStyle)) {
+    throw new Error(`unknown maskStyle ${JSON.stringify(maskStyle)}; expected one of ${MASK_STYLES.map((s) => JSON.stringify(s)).join(", ")}`);
+  }
+  if (maskChar !== null && maskChar !== undefined && (typeof maskChar !== "string" || [...maskChar].length !== 1)) {
+    throw new Error("maskChar must be a single character");
+  }
+  if (replacement !== null && replacement !== undefined && typeof replacement !== "function") {
+    throw new TypeError("replacement must be a function of the Detection");
+  }
+  if (maskChar !== null && maskChar !== undefined && (maskStyle ?? "label") === "label"
+      && (replacement === null || replacement === undefined)) {
+    throw new Error("maskChar applies to maskStyle 'mask' or 'partial'");
+  }
 }
 
 /** Two label schemes for the same spans cannot both apply. */
@@ -675,6 +775,9 @@ export interface CustomPatternOptions {
   /** A built-in validator's name ("luhn", "iban", ...) or a function of the
    *  matched text; a match it rejects is no candidate. */
   validator?: string | CustomValidator | null;
+  /** Words one of which must be near a match, within 150 characters or in its
+   *  column header, compared case-insensitively (rules-engine#219). */
+  context?: string[] | null;
 }
 
 export interface RedactOptions {
@@ -718,6 +821,14 @@ export interface RedactOptions {
    */
   allowlistDomains?: string[] | null;
   /**
+   * Regular expressions (JavaScript syntax, `u` flag); a detection whose whole
+   * text, as written in the document, matches one is left in the text and
+   * reported in `RedactResult.exempted` (`ruleKind: "pattern"`). Screened for
+   * catastrophic backtracking like a custom pattern. Merged with the instance
+   * list (rules-engine#221).
+   */
+  allowPatterns?: string[] | null;
+  /**
    * Entity types to leave in the text: neither in `detections` nor masked, and
    * each such detection reported in `RedactResult.exempted` (`ruleKind:
    * "type"`). Names are case-insensitive and legacy names resolve; unknown
@@ -726,6 +837,31 @@ export interface RedactOptions {
    * to the service — this decides what comes back, not what may leave.
    */
   excludeTypes?: string[] | null;
+  /**
+   * The only entity types to report and mask; every other detection is left in
+   * the text and reported in `RedactResult.exempted` (`ruleKind: "type"`), as
+   * with `excludeTypes`, which still applies within it. Narrowed by the
+   * instance's list. Names as for `excludeTypes`; an empty list throws.
+   * Default: every type (rules-engine#220).
+   */
+  includeTypes?: string[] | null;
+  /**
+   * What replaces a detected value: `"label"` (the default, `[EMAIL]`),
+   * `"mask"` (every letter and digit replaced by `maskChar`, separators kept:
+   * `**** **** ****`) or `"partial"` (as `"mask"`, showing the last four letters
+   * or digits of a value that has at least eight: `**** **** **** 7034`). Not
+   * reversible; cannot be combined with `tokenize` or `referentialIntegrity`
+   * (rules-engine#218).
+   */
+  maskStyle?: "label" | "mask" | "partial" | null;
+  /** The character `"mask"` and `"partial"` write; default `"*"`. */
+  maskChar?: string | null;
+  /**
+   * A function of the `Detection` returning the text to write in its place;
+   * overrides `maskStyle`. Disables the result cache, since the function may
+   * not be deterministic.
+   */
+  replacement?: ((detection: Detection) => string) | null;
   detectDates?: boolean;
   cache?: boolean;
   /**
@@ -783,8 +919,11 @@ export class EuRedact {
   private maxInputLength: number;
   private allowlist: Map<string, string>;
   private allowlistDomains: Map<string, string>;
+  private allowPatterns: AllowPattern[];
   private customNames = new Set<string>();
   private excludeTypes: Set<string>;
+  private includeTypes: Set<string> | null;
+  private masking: Pick<RedactOptions, "maskStyle" | "maskChar" | "replacement">;
 
   /**
    * @param options.maxInputLength Longest document `redact` accepts, in characters.
@@ -794,17 +933,33 @@ export class EuRedact {
    * @param options.excludeTypes Entity types never reported or masked, for
    *   every call on this instance, e.g. `["JOB_TITLE", "FINANCIAL_AMOUNT"]`.
    *   Merged with the per-call value. Unknown names throw.
+   * @param options.includeTypes The only entity types reported or masked, for
+   *   every call on this instance; the rest are exempted as excluded types
+   *   are. Intersected with the per-call value. Unknown names, and an empty
+   *   list, throw.
+   * @param options.maskStyle, options.maskChar, options.replacement The default
+   *   replacement for every call on this instance; see `RedactOptions`. A
+   *   per-call value overrides each (rules-engine#218).
    */
   constructor(options?: {
     maxInputLength?: number;
     allowlist?: string[] | null;
     allowlistDomains?: string[] | null;
+    allowPatterns?: string[] | null;
     excludeTypes?: string[] | null;
+    includeTypes?: string[] | null;
+    maskStyle?: RedactOptions["maskStyle"];
+    maskChar?: string | null;
+    replacement?: RedactOptions["replacement"];
   }) {
     this.maxInputLength = options?.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
     this.allowlist = normalizeAllowlist(options?.allowlist);
     this.allowlistDomains = normalizeDomains(options?.allowlistDomains);
+    this.allowPatterns = compileAllowPatterns(options?.allowPatterns);
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
+    this.includeTypes = normalizeIncludeTypes(options?.includeTypes);
+    checkMasking(options ?? {});
+    this.masking = { maskStyle: options?.maskStyle, maskChar: options?.maskChar, replacement: options?.replacement };
   }
 
   /**
@@ -813,12 +968,36 @@ export class EuRedact {
    * name ("luhn", "iban", ...) or a function that takes the matched text and
    * returns whether it is one. A rejected match leaves its span to the
    * built-in patterns; an accepted one ranks as validated. A function that
-   * throws keeps the match, and warns once.
+   * throws keeps the match, and warns once. `options.context` gates the
+   * pattern on a nearby label: one of the words within 150 characters of a
+   * match, or in its column header.
    */
   addCustomPattern(name: string, pattern: string, options?: CustomPatternOptions): void {
-    this.engine.addCustomPattern(name, pattern, options?.validator ?? null);
+    this.engine.addCustomPattern(name, pattern, options?.validator ?? null, options?.context ?? null);
     this.customNames.add(name);
     this.cache.clear();
+  }
+
+  /**
+   * Remove every custom pattern registered as `name`. Returns whether anything
+   * was removed; the result cache is cleared when something was
+   * (rules-engine#223).
+   */
+  removeCustomPattern(name: string): boolean {
+    const removed = this.engine.removeCustomPattern(name);
+    if (removed) {
+      this.customNames.delete(name);
+      this.cache.clear();
+    }
+    return removed;
+  }
+
+  /** The custom patterns registered on this instance, in the order added. */
+  customPatterns(): CustomPattern[] {
+    return this.engine.customPatterns().map((p) => ({
+      name: String(p.entityType), pattern: p.pattern, validator: p.validator,
+      context: p.requiresContext ? [...p.contextKeywords] : null,
+    }));
   }
 
   /** Clear the result cache and referential integrity mappings.
@@ -835,11 +1014,31 @@ export class EuRedact {
     return allowed;
   }
 
-  /** The instance's excluded types merged with a call's. */
+  /** The instance's excluded types merged with a call's, and everything an
+   *  include list leaves out (rules-engine#220). */
   private excludedFor(options: RedactOptions): Set<string> {
     const excluded = new Set(this.excludeTypes);
     for (const t of normalizeExcludeTypes(options.excludeTypes, this.customNames)) excluded.add(t);
+    const call = normalizeIncludeTypes(options.includeTypes, this.customNames);
+    const included = this.includeTypes === null ? call
+      : call === null ? this.includeTypes : new Set([...this.includeTypes].filter((t) => call.has(t)));
+    if (included !== null) {
+      if (included.size === 0) {
+        throw new Error("includeTypes and the instance's includeTypes share no type, so nothing would be masked");
+      }
+      // Everything not included is excluded, so includeTypes takes the
+      // excludeTypes path from here on: same exemptions, same cache key.
+      for (const t of [...new Set(Object.values(EntityType) as string[]), ...this.customNames]) {
+        if (!included.has(t)) excluded.add(t);
+      }
+    }
     return excluded;
+  }
+
+  /** The instance allow patterns merged with a call's, each once. */
+  private patternsFor(options: RedactOptions): AllowPattern[] {
+    const seen = new Set(this.allowPatterns.map(([p]) => p));
+    return [...this.allowPatterns, ...compileAllowPatterns(options.allowPatterns).filter(([p]) => !seen.has(p))];
   }
 
   /** The instance domain list merged with a call's. */
@@ -847,6 +1046,42 @@ export class EuRedact {
     const domains = new Map(this.allowlistDomains);
     for (const [k, v] of normalizeDomains(options.allowlistDomains)) domains.set(k, v);
     return domains;
+  }
+
+  /**
+   * The label function a call's masking options ask for, with the cache key it
+   * contributes (null: do not cache), or null for the default labels.
+   */
+  private maskingFor(options: RedactOptions): { labelFor: LabelFor; key: string | null } | null {
+    // A call's maskChar needs a style to apply to: its own, or the instance's.
+    checkMasking({ ...options, maskStyle: options.maskStyle ?? this.masking.maskStyle });
+    const style = options.maskStyle ?? this.masking.maskStyle ?? null;
+    const char = options.maskChar ?? this.masking.maskChar ?? null;
+    const replacement = options.replacement ?? this.masking.replacement ?? null;
+    let masking: { labelFor: LabelFor; key: string | null } | null;
+    if (replacement !== null) {
+      masking = {
+        labelFor: (det) => {
+          const out: unknown = replacement(det);
+          if (typeof out !== "string") throw new TypeError(`replacement returned ${typeof out}, not string`);
+          return out;
+        },
+        key: null,
+      };
+    } else if (style === null || style === "label") {
+      masking = null;
+    } else {
+      const c = char ?? "*";
+      masking = style === "mask"
+        ? { labelFor: (_det, value) => maskedValue(value, c, 0), key: `mask:${c}` }
+        : { labelFor: (_det, value) => maskedValue(value, c, countAlnum(value) >= PARTIAL_MINIMUM ? PARTIAL_VISIBLE : 0),
+            key: `partial:${c}` };
+    }
+    if (masking !== null && (options.tokenize || options.referentialIntegrity)) {
+      throw new Error("maskStyle and replacement choose the replacement themselves; "
+        + "they cannot be combined with tokenize or referentialIntegrity");
+    }
+    return masking;
   }
 
   /** The label function for one call, given its output options. */
@@ -879,6 +1114,7 @@ export class EuRedact {
    * under-redaction wearing a plausible face.
    */
   private async redactViaCloud(text: string, options: RedactOptions): Promise<RedactResult> {
+    const masking = this.maskingFor(options);
     const { CloudClient } = await import("./cloud/client.js");
     const { CloudError, TooLargeError } = await import("./cloud/errors.js");
     const { resolveChunking, runChunked } = await import("./cloud/chunking.js");
@@ -941,14 +1177,15 @@ export class EuRedact {
     // A new array throughout: `local` may be the cached rules result.
     const [remoteDetections, cut] = cutAllowlisted(
       text, ontoOriginal(remote.detections, masked, text, labels, CloudError), allowed);
-    const [detections, byRule] = exempt(text, [...local.detections, ...remoteDetections], allowed, domains, excluded);
+    const [detections, byRule] = exempt(text, [...local.detections, ...remoteDetections], allowed, domains, excluded,
+                                        this.patternsFor(options));
     const exempted = cut.length === 0 ? byRule
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
     const tokenMapper = options.tokenize ? new TokenMapper(text, detections) : null;
     return {
       ...local,
-      redactedText: applyReplacements(text, detections, this.labelFor(false, tokenMapper)),
+      redactedText: applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
       detections,
       source: "cloud",
       tokens: tokenMapper ? tokenMapper.tokens : {},
@@ -1028,7 +1265,11 @@ export class EuRedact {
     // cached tokenized result gave a second call on the same text the same
     // tokens, linking the two, and kept the mapping on the instance
     // (rules-engine#177). Neither looked up nor stored.
-    const cache = context !== null || tokenize ? false : (options.cache ?? true);
+    const masking = this.maskingFor(options);
+    // A caller's replacement function may not be deterministic, so its output
+    // is never reused; a mask style is keyed like any other output option.
+    const cache = context !== null || tokenize || (masking !== null && masking.key === null)
+      ? false : (options.cache ?? true);
 
     const [normalizedText, offsetMapping] = normalize(text);
 
@@ -1042,9 +1283,12 @@ export class EuRedact {
     // text — it has to key the cache too.
     // JSON rather than a joined string: an entry may itself contain the
     // separator, and two different lists must never share a key.
+    const patterns = this.patternsFor(options);
     const allowKey = (allowed.size ? JSON.stringify([...allowed.keys()].sort()) : "")
       + (domains.size ? "|dom=" + JSON.stringify([...domains.keys()].sort()) : "")
-      + (excluded.size ? "|excl=" + JSON.stringify([...excluded].sort()) : "");
+      + (excluded.size ? "|excl=" + JSON.stringify([...excluded].sort()) : "")
+      + (patterns.length ? "|pat=" + JSON.stringify(patterns.map(([p]) => p)) : "")
+      + (masking?.key ? "|mask=" + masking.key : "");
     // The BIC registry decides which BICs are valid, so a new one must not be
     // answered from results computed under the old (rules-engine#150).
     const cacheMode = `rules|dates=${detectDates}|hint=${hintKey}|ri=${referentialIntegrity}`
@@ -1088,12 +1332,12 @@ export class EuRedact {
       detections = detections.filter(d => !DATE_TYPES.has(d.entityType));
     }
     let exempted: Exemption[];
-    [detections, exempted] = exempt(text, detections, allowed, domains, excluded);
+    [detections, exempted] = exempt(text, detections, allowed, domains, excluded, patterns);
 
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 
     const tokenMapper = tokenize ? new TokenMapper(text, detections) : null;
-    const redacted = applyReplacements(text, detections, this.labelFor(referentialIntegrity, tokenMapper));
+    const redacted = applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(referentialIntegrity, tokenMapper));
 
     // Report the inference so it can be audited. Spans in `evidence` are
     // offsets into the normalised text that was scanned; unlike `detections`,

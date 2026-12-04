@@ -23,8 +23,9 @@ interface Case {
   countries: string[] | null;
   mustDetect?: Record<string, string[]>;
   mustNotDetect?: string[];
-  options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes">;
-  customPatterns?: Array<{ name: string; pattern: string; validator?: string }>;
+  options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes" | "includeTypes" | "allowPatterns" | "maskStyle" | "maskChar">;
+  customPatterns?: Array<{ name: string; pattern: string; validator?: string; context?: string[] }>;
+  expectRules?: Record<string, string>;
   expectRedactedText?: string;
 }
 
@@ -56,7 +57,7 @@ function run(c: Case): RedactResult {
   if (c.customPatterns?.length) {
     // Registrations are per instance, so a case that makes some gets its own.
     target = new EuRedact();
-    for (const p of c.customPatterns) target.addCustomPattern(p.name, p.pattern, { validator: p.validator ?? null });
+    for (const p of c.customPatterns) target.addCustomPattern(p.name, p.pattern, { validator: p.validator ?? null, context: p.context ?? null });
   }
   return target.redact(c.text, {
     countries: c.countries,
@@ -87,6 +88,10 @@ for (const c of cases) {
     }
     for (const [etype, expected] of Object.entries(c.mustDetect ?? {})) {
       assert.deepEqual(got[etype] ?? [], expected, `${etype} mismatch`);
+    }
+    const rules = new Map(result.detections.map((d) => [d.text, d.rule]));
+    for (const [value, rule] of Object.entries(c.expectRules ?? {})) {
+      assert.equal(rules.get(value), rule, `rule of ${JSON.stringify(value)} mismatch`);
     }
   });
 }

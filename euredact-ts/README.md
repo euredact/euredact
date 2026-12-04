@@ -42,11 +42,22 @@ console.log(result.detections);
   OpenAI, Slack, JWT, SendGrid, plus Shannon entropy-based detection for generic
   high-entropy tokens near context keywords
 - **Custom patterns:** register your own regex patterns for domain-specific PII
+  types at runtime via `addCustomPattern()`, with an optional checksum or
+  function to validate each match and words that must appear near it; list and
+  remove them with `customPatterns()` and `removeCustomPattern()`
+- **Masking style:** labels (`[EMAIL]`) by default, or masked in place
+  (`**** **** **** ****`), with the last four visible (`**** **** **** 7034`),
+  or your own replacement function
+- **Explainable detections:** every rules detection names the rule that found
+  it (`detection.rule`)
 - **Reversible tokenization:** `tokenize: true` swaps values for `EMAIL_K7Q2`-style
   tokens and `restore()` puts them back — for prompts that go to an LLM and
   come back
 - **Allowlist:** values that are never redacted, such as your own organisation's
-  name and addresses, per call or per instance
+  name and addresses, per call or per instance; whole domains; and regular
+  expressions for ranges (`allowPatterns`)
+- **Type filters:** `excludeTypes` leaves whole types in the text;
+  `includeTypes` masks only the listed ones
 - **Checksum validation:** IBAN mod-97, Luhn (credit cards/IMEI), and 30+
   country-specific validators
 - **Priority-aware deduplication:** validated (checksum, corroborated by the
@@ -83,12 +94,20 @@ console.log(result.detections);
 | keep relationships visible across a whole session | `{ referentialIntegrity: true }` |
 | never redact my own company name or addresses | `{ allowlist: [...] }`, or `new EuRedact({ allowlist })` |
 | never redact anything at my own domain | `{ allowlistDomains: ["acme.be"] }` |
+| never redact a range, such as my own switchboard numbers | `{ allowPatterns: ["\\+32 2 555 \\d{4}"] }` |
 | leave whole types in the text (job titles, amounts) | `{ excludeTypes: ["JOB_TITLE", "FINANCIAL_AMOUNT"] }`, or `new EuRedact({ excludeTypes })` — see [Excluding entity types](#excluding-entity-types) |
+| mask only some types, for a downstream with a fixed taxonomy | `{ includeTypes: ["EMAIL", "PHONE"] }` |
 | audit what the allowlist or `excludeTypes` kept in the document | `result.exempted` |
 | catch person names, employers, job titles, diagnoses | `redactAsync(text, { mode: "cloud" })` — see [Cloud tier](#cloud-tier) |
 | include dates of birth | `{ detectDates: true }` |
 | redact a document too large for one call | `context` + `chunkOffset` — see [Chunked documents](#chunked-documents) |
-| detect an identifier the engine does not know | [`addCustomPattern()`](#addcustompatternname-pattern) |
+| detect an identifier the engine does not know | [`addCustomPattern()`](#addcustompatternname-pattern-options) |
+| check each custom match with a checksum or my own function | `addCustomPattern(..., { validator: "luhn" })` — see [Validating Matches](#validating-matches) |
+| match a broad custom pattern only next to its label | `addCustomPattern(..., { context: ["claim"] })` — see [Gating on a Nearby Label](#gating-on-a-nearby-label) |
+| drop or list custom patterns at runtime | `removeCustomPattern(name)`, `customPatterns()` |
+| keep a value recognisable: `**** 7034` instead of `[CREDIT_CARD]` | `{ maskStyle: "partial" }` — see [Masking style](#masking-style) |
+| write my own replacement for each value | `{ replacement: (d) => ... }` |
+| see why something was masked | `detection.rule` — see [`Detection`](#detection) |
 | isolate tenants from each other | one `new EuRedact()` each |
 | free PII held in memory | `clear()` |
 
@@ -114,7 +133,12 @@ interface RedactOptions {
   tokenize?: boolean;               // reversible tokens, EMAIL_K7Q2
   allowlist?: string[] | null;      // values never redacted
   allowlistDomains?: string[] | null; // domains never redacted (EMAIL/URL)
+  allowPatterns?: string[] | null;  // regexes a detection may match whole to be kept
   excludeTypes?: string[] | null;   // entity types neither reported nor masked
+  includeTypes?: string[] | null;   // the only entity types reported and masked
+  maskStyle?: "label" | "mask" | "partial" | null; // what replaces a value
+  maskChar?: string | null;         // the character "mask" and "partial" write
+  replacement?: ((d: Detection) => string) | null; // your own replacement
   detectDates?: boolean;            // include DOB / date of death
   cache?: boolean;                  // reuse results for identical input
   idempotencyKey?: string;          // mode: "cloud" only; see the table below
@@ -138,9 +162,14 @@ interface RedactOptions {
 | *(none)* | — | Default: each span becomes `[ENTITY_TYPE]`. |
 | `referentialIntegrity` | `false` | Consistent label per distinct value (`EMAIL_1`), persisting **on the instance** across calls. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
+| `maskStyle` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `maskChar`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referentialIntegrity`. See [Masking style](#masking-style). |
+| `maskChar` | `"*"` | The character `"mask"` and `"partial"` write. |
+| `replacement` | `null` | A function of the `Detection` returning the text to write in its place; overrides `maskStyle` and disables the cache. |
 | `allowlist` | `null` | Values never to redact, whole-span and case-insensitive, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
 | `allowlistDomains` | `null` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
+| `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`ruleKind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
 | `excludeTypes` | `null` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names throw. See [Excluding entity types](#excluding-entity-types). |
+| `includeTypes` | `null` | The only entity types reported and masked; every other detection is left in the text and listed in `exempted`. Narrowed by the instance's list. A type a later release adds stays **unmasked** under it. See [Including only some types](#including-only-some-types). |
 
 **Long documents and tiers**
 
@@ -187,13 +216,15 @@ function addCustomPattern(name: string, pattern: string, options?: CustomPattern
 
 interface CustomPatternOptions {
   validator?: string | ((value: string) => boolean) | null;
+  context?: string[] | null;
 }
 ```
 
 Register a custom regex pattern. Matches are reported with `name` as the entity
 type. `options.validator`, optional, filters the matches inside the engine: a
-built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function. See
-[Custom Patterns](#custom-patterns) below.
+built-in validator's name (`"luhn"`, `"iban"`, ...) or your own function.
+`options.context`, optional, keeps a match only when one of its words is
+nearby. See [Custom Patterns](#custom-patterns) below.
 
 The pattern is a JavaScript regular expression, compiled with the `u` flag, and
 JavaScript's `\w`, `\d` and `\b` are ASCII where Python's are Unicode:
@@ -201,6 +232,27 @@ JavaScript's `\w`, `\d` and `\b` are ASCII where Python's are Unicode:
 Python SDK. For a pattern that behaves the same in both, spell the characters
 out in a class both engines read alike, such as `[A-Za-zÀ-ÖØ-öø-ÿ0-9_]`
 (Python's `re` has no `\p{…}`) (rules-engine#151).
+
+#### `removeCustomPattern(name)` and `customPatterns()`
+
+```ts
+function removeCustomPattern(name: string): boolean;
+function customPatterns(): CustomPattern[];   // { name, pattern, validator, context }
+```
+
+`removeCustomPattern` removes every custom pattern registered under `name` and
+clears the result cache; it returns whether any was removed. `customPatterns`
+lists what is registered, in order. A service that reloads its configuration
+can drop and re-add patterns without a new instance.
+#### `clear()`
+
+```ts
+function clear(): void;
+```
+
+Releases the shared instance's result cache and referential-integrity labels,
+for long-running processes that must not keep PII in memory. Custom patterns
+stay registered.
 
 #### `restore(text, tokens)`
 
@@ -239,14 +291,19 @@ console.log(result.redactedText);
 ```
 
 The `EuRedact` class exposes `redact()`, `redactAsync()`, `redactBatch()`,
-`clear()` and `addCustomPattern()`.
+`clear()`, `addCustomPattern()`, `removeCustomPattern()` and `customPatterns()`.
 
 ```ts
 new EuRedact({
   maxInputLength?: number,   // default 10_485_760 (~10 MB)
   allowlist?: string[] | null,
   allowlistDomains?: string[] | null,
+  allowPatterns?: string[] | null,
   excludeTypes?: string[] | null,
+  includeTypes?: string[] | null,
+  maskStyle?: "label" | "mask" | "partial" | null,
+  maskChar?: string | null,
+  replacement?: ((d: Detection) => string) | null,
 })
 ```
 
@@ -255,11 +312,29 @@ new EuRedact({
 | `maxInputLength` | `10_485_760` | Longest document `redact()` accepts, in characters. Above it, it throws — split the input or raise the ceiling. |
 | `allowlist` | `null` | Values never to redact, for every call on this instance. Merged with the per-call `allowlist`. See [Allowlist](#allowlist). |
 | `allowlistDomains` | `null` | Domains never to redact, for every call on this instance. |
+| `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `excludeTypes` | `null` | Entity types never reported or masked, for every call on this instance. See [Excluding entity types](#excluding-entity-types). |
+| `includeTypes` | `null` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
+| `maskStyle`, `maskChar`, `replacement` | `null` | The default replacement for every call on this instance; a per-call value overrides each. |
 
 The result cache, referential-integrity labels and custom patterns are all per
 instance, which is what makes one instance per tenant the right default.
 `clear()` releases the cache and the label mapping.
+
+### Everything the package exports
+
+Anything not listed here is internal and may change in a minor release.
+
+| Group | Exports |
+|---|---|
+| Redaction | `redact`, `redactAsync`, `redactBatch`, `restore`, `clear`, `availableCountries`, `EuRedact`, `DocumentContext` |
+| Custom patterns | `addCustomPattern`, `removeCustomPattern`, `customPatterns`; types `CustomPattern`, `CustomPatternOptions`, `CustomValidator` |
+| Types and names | `EntityType`, `DetectionSource`, `LEGACY_TYPE_ALIASES`, `canonicalType`; types `Detection`, `RedactResult`, `RedactOptions`, `Exemption`, `CountryEvidence`, `Review`, `ChunkInfo`, `ChunkingOptions` |
+| BIC registry | `setBicRegistry`; type `BicRegistryProvider` — see [BIC detection](#bic-detection) |
+| Cloud configuration | `configure`, `getConfig`; types `ConfigureOptions`, `CloudConfig`, `CloudRedactOptions`, `CloudInfo`, `Unlocated`, `Usage`, `UsageFactor` — see [`configure()`](#configureoptions) |
+| Cloud clients | `CloudClient`, `Account`, `Jobs`, `CUSTOM_ID`; types `ApiClientOptions`, `AccountSummary`, `ApiKey`, `Budget`, `CreditEntry`, `Credits`, `Extra`, `Job`, `KeyRevocation`, `KeyUsage`, `UsageDay` — see [Account, past jobs and the batch list](#account-past-jobs-and-the-batch-list) |
+| Batches | `Batches`, `BatchError`; types `Batch`, `BatchDocument`, `BatchResults`, `BatchStore`, `BatchesOptions`, `Cipher`, `DocumentOutcome` — see [Batches](#batches) |
+| Errors | `CloudError`, `NotConfiguredError`, `NotFoundError`, `InferenceFailedError`, `InsufficientCreditsError`, `QuotaExceededError`, `RateLimitedError`, `ResultExpiredError`, `TooLargeError` — see [Handling errors](#handling-errors) |
 
 ### Return Types
 
@@ -286,6 +361,20 @@ interface RedactResult {
 }
 ```
 
+#### `CountryEvidence`
+
+```ts
+interface CountryEvidence {
+  country: string;          // ISO code the signal points to
+  source: string;           // what carried it: "ibanPrefix", "e164Prefix", "vatPrefix", "bicCountry" or "emailTld"
+  logOdds: number;          // how strongly, as a log-odds weight; the weights add up per country
+  span: [number, number];   // offsets in the normalised text that was scanned
+}
+```
+
+One signal behind `result.inferredCountries`. See [Which country a value
+belongs to](#which-country-a-value-belongs-to).
+
 #### `Detection`
 
 ```ts
@@ -303,8 +392,16 @@ interface Detection {
   outOfScope?: boolean;            // Attributed outside the declared `countries`.
                                    // Flagged, never dropped.
   score?: number | null;           // Cloud spans: the calibrated score in [0, 1]
+  rule?: string | null;            // Rules detections: the rule that found it; absent for cloud spans
 }
 ```
+
+**`rule`** says why a rules detection was made, in the same words in both SDKs:
+the pattern's description (`"Danish license plate — AA XX XXX, spaced"`),
+`"Custom pattern CASE_REF"`, or a structural detector (`"Card number behind its
+label"`). It ends in `" — retyped by its label"` when a label overruled the
+pattern's type, and `" — check digit failed, kept for its label"` when a label
+kept a value whose checksum failed. Quote it in a false-positive report.
 
 **`confidence`** describes how the *type* was arrived at. It never says anything
 about whether the span is masked — every detection is, at every level.
@@ -995,6 +1092,34 @@ covered by the 1.x promise. The batch
 calls, `list()` included, answer `NotFoundError` until batches are enabled on
 the service (see [Batches](#batches)).
 
+### `configure(options?)`
+
+```ts
+function configure(options?: {
+  apiKey?: string;
+  baseUrl?: string;
+  timeoutMs?: number;       // default 90_000
+  pollTimeoutMs?: number;   // default 900_000
+  maxRetries?: number;      // default 3
+  headers?: Record<string, string>;
+}): CloudConfig;
+
+function getConfig(): CloudConfig | null;   // the active configuration; never throws
+```
+
+| Option | Default | Environment variable | Description |
+|---|---|---|---|
+| `apiKey` | — | `EUREDACT_API_KEY` | Your API key. Required; `configure()` throws without one. The variable is read by `configure()`, not by the cloud calls. |
+| `baseUrl` | `https://api.euredact.dev` | `EUREDACT_BASE_URL` | Service endpoint. Must be `https://`; plain `http://` is refused except to `localhost`, `127.0.0.1` or `::1`, so the key and the text never travel unencrypted. |
+| `timeoutMs` | `90000` | — | Per-request timeout. |
+| `pollTimeoutMs` | `900000` | — | Ceiling for polling a document that outlives the synchronous window. |
+| `maxRetries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it throws `QuotaExceededError` at once, and a `402` throws `InsufficientCreditsError` at once. |
+| `headers` | `{}` | — | Extra headers sent with every request. |
+
+`configure()` reads the two environment variables itself, so it must still be
+called — with no arguments if the environment is set. The errors are listed in
+[Handling errors](#handling-errors).
+
 ### Batches
 
 > **Availability:** public beta, like the rest of the cloud tier. Batches
@@ -1080,7 +1205,8 @@ try {
 
 The canonical type name is `PERSON_NAME`; `NAME` is a legacy alias, exactly as
 `IBAN` aliases `BANK_ACCOUNT`. The placeholder written into redacted text is
-`[PERSON_NAME]`.
+`[PERSON_NAME]`. `canonicalType("NAME")` returns the canonical name of any type
+name, legacy or current (`"PERSON_NAME"`).
 
 Nothing could have depended on the old value: the type is cloud-only and the
 cloud tier was stubbed until this release, so it was never emitted. Code
@@ -1403,6 +1529,25 @@ addCustomPattern("POLICY_NO", String.raw`\bPOL-\d{9}\b`, {
   not cast the failed-checksum zone a built-in validator's failure does, and no
   label rescues it.
 
+### Gating on a Nearby Label
+
+A broad pattern, such as eight digits for a claim number, also matches every
+other eight-digit number. Give it the words that name it, and a match is kept
+only when one of them is nearby:
+
+```ts
+addCustomPattern("CLAIM_NO", String.raw`\b\d{8}\b`, { context: ["claim", "schadenummer"] });
+
+redact("Schadenummer: 20260417").redactedText;   // 'Schadenummer: [CLAIM_NO]'
+redact("Order 20260417 shipped.").redactedText;  // 'Order 20260417 shipped.'
+```
+
+This is the gate the built-in label-gated patterns use: one of the words within
+150 characters of the match, either side, or in the header of the column the
+match is in, compared case-insensitively. A word matches inside a longer one
+(`claim` in `claim_id`), so prefer words that do not occur in ordinary prose.
+An empty array throws. `context` and `validator` can be combined.
+
 ### Instance Isolation
 
 Custom patterns registered on the module-level function apply to the shared
@@ -1417,6 +1562,60 @@ a.addCustomPattern("EMPLOYEE_ID", "EMP-\\d{6}");
 const b = new EuRedact();
 b.addCustomPattern("CASE_REF", "CASE-\\d{8}");
 ```
+
+## Card numbers, VINs and licence plates
+
+**Card numbers** (`CREDIT_CARD`) are found in three ways:
+
+- **On their own, by issuer shape and Luhn check:** Visa (16 digits),
+  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
+  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
+  be separated by spaces or dashes.
+- **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
+  compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
+  (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
+  `Mastercard`, `Amex`, `Discover`, `CB`, `PAN`, …) must be on the same line,
+  at most 45 characters before the number, with no run of six digits, account,
+  IBAN, order or invoice word, or sentence break in between. The number of a
+  health, ID, loyalty or SIM card (`Carte Vitale`, `e-card`, `carte grise`, …)
+  is not a card number. A label never rescues a failed Luhn check.
+- **As a masked number:** three masked groups and four digits
+  (`**** **** **** 0947`, `xxxx-xxxx-xxxx-1192`) or visible issuer digits
+  (`6759 ****** 4412`, `4539 22•• •••• 8804`) need no label; a shorter mask
+  (`Visa **** 4419`, `…4471`) needs a card label in front of it.
+
+**The visible end of a card number or VIN** is masked when its label stands in
+front of it: `card ending 4417`, `Visa se terminant par 9082`,
+`VIN ending 4471`, `VIN (last six): 4K2287`. The label must be at most 45
+(card) or 30 (VIN) characters before a connector, on the same line:
+
+| Language | Connectors |
+|---|---|
+| English | `ending`, `ends in`, `ending with`, `(last six)`, `last four digits`, `final four` |
+| German | `endend auf`, `endet auf`, `Endziffern`, `letzte vier Stellen` |
+| French | `se terminant par`, `finissant par`, `les quatre derniers chiffres` |
+| Dutch | `eindigend op`, `eindigt op`, `laatste vier cijfers` |
+| Italian | `che termina con`, `terminante in`, `ultime quattro cifre` |
+| Spanish / Portuguese | `terminada en`, `que termina en`, `últimos cuatro dígitos`, `terminado em` |
+| Polish | `kończący się na` |
+| Danish / Norwegian / Swedish | `der ender på`, `som slutter på`, `som slutar på` |
+
+The value is 4–8 characters ending in four digits for a VIN, exactly four
+digits for a card. A connector without a label (`order ending 4417`), a date
+word between label and connector (`the year ending 2025`), and lower-case `vin`
+or `fin` are not evidence. `CB`, `PAN`, `VIN` and `FIN` count only in capitals.
+
+**VINs** (`VIN`): the 17-character ISO 3779 form anywhere (no I, O or Q; the
+North American check digit is deliberately not enforced, since a mistyped VIN
+is still a VIN); in lower case or in its 3-6-8 sections only behind a VIN label
+(`VIN`, `FIN`, `Fahrgestellnummer`, `châssis`, `telaio`, `bastidor`, …).
+
+**Licence plates** (`LICENSE_PLATE`) have patterns for AT, BE, CH, DE, DK, ES,
+FI, FR, IE, IS, IT, LU, NL, NO, PT, SE and UK. For the UK, the current format
+`AB12 CDE` (no I or Q) needs no label and the compact `AB12CDE` needs one
+(`registration`, `reg.`, `VRM`, …). Irish plates (`211-D-34872`, `08-KY-1234`)
+are matched by year, county code and sequence, not inside a dashed run such as
+a MAC address.
 
 ## Secret and API Key Detection
 
@@ -1546,6 +1745,40 @@ Works in cloud mode via `redactAsync`: tokens are minted locally, after the
 response, over the local spans and the service's. What is sent to the service
 always carries `[TYPE]` placeholders, never tokens.
 
+## Masking style
+
+By default a value becomes its type, `[EMAIL]`. When people must still
+recognise it (a support desk confirming a card, a payslip showing an
+account), mask it in place instead:
+
+```ts
+const doc = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.";
+redact(doc, { countries: ["BE"], maskStyle: "mask" }).redactedText;
+// 'IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.'
+redact(doc, { countries: ["BE"], maskStyle: "partial" }).redactedText;
+// 'IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.'
+redact(doc, { countries: ["BE"], replacement: (d) => `<${String(d.entityType).toLowerCase()}>` }).redactedText;
+// 'IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel.'
+```
+
+- **`"mask"`** replaces every letter and digit with `maskChar` (`"*"` by
+  default; `"█"` works too) and keeps spaces and punctuation, so the shape
+  stays readable.
+- **`"partial"`** shows the last four letters or digits, and only of a value
+  that has at least eight: a postcode or a short code is masked whole. It shows
+  the end of *every* type, an e-mail address's domain included, so it suits
+  identifiers better than names.
+- **`replacement`** is your own function of the `Detection`; it must return
+  text, and overrides `maskStyle`. Its results are never cached, since it may
+  not be deterministic.
+- **Not reversible.** These cannot be combined with `tokenize` or
+  `referentialIntegrity`, and `restore()` does not apply. `detections` still
+  carries every value and offset.
+- **Cloud mode** applies the style to the result. The text sent to the
+  service is masked with labels as always.
+- Set a default with `new EuRedact({ maskStyle, maskChar, replacement })`;
+  a per-call value overrides each.
+
 ## Allowlist
 
 Values a caller declares are not PII to them — their own organisation's name,
@@ -1608,9 +1841,22 @@ sdk.redact("Mail jan@acme.be or piet@acme.be", { countries: ["NL"] }).redactedTe
 label boundary, so `acme.be` does **not** exempt `evilacme.be`. Entries may be
 written `acme.be`, `@acme.be` or `.acme.be`.
 
-There are deliberately **no wildcards**. The allowlist and `excludeTypes` are
-the only options that turn redaction *off*, so an over-broad entry fails toward under-redaction and
-does so silently.
+Entries are literal: `*@*` is not a wildcard. For a range or a shape that
+cannot be listed value by value, use `allowPatterns`, regular expressions that
+a detection's **whole** text must match:
+
+```ts
+redact("Bel +32 2 555 1234 (centrale) of +32 470 12 34 56.",
+  { countries: ["BE"], allowPatterns: [String.raw`\+32 2 555 \d{4}`] }).redactedText;
+// 'Bel +32 2 555 1234 (centrale) of [PHONE].'
+```
+
+Allow patterns and `excludeTypes` are the options that turn redaction *off*,
+so an over-broad one fails toward under-redaction, and silently: `.*@.*` would
+disable e-mail redaction entirely. Write them as narrowly as the range they
+name, anchor nothing yourself (the whole detection must match), and check
+`exempted`, where each kept detection is listed with `ruleKind` `"pattern"`. A
+pattern is screened for catastrophic backtracking, as a custom pattern is.
 
 ### What was exempted
 
@@ -1621,7 +1867,7 @@ for (const e of r.exempted) console.log(e.entityType, e.text, e.rule, e.ruleKind
 ```
 
 `Exemption` carries `entityType`, `start`, `end`, `text`, the `rule` that
-matched as you wrote it, and `ruleKind` (`"value"`, `"domain"` or `"type"`). An exempted
+matched as you wrote it, and `ruleKind` (`"value"`, `"domain"`, `"pattern"` or `"type"`). An exempted
 span is absent from `detections`, so `exempted` is the only record that it was
 found at all.
 
@@ -1672,10 +1918,32 @@ list is merged with it.
   placeholder names the non-sensitive type (`Imam` is `[JOB_TITLE]`), so the
   mask does not disclose the special category. `detections` still lists every
   span with its own type.
-- **There is no include-list.** A list of types to keep would leave every type
-  a later release adds unmasked for you, without notice.
+- **Prefer it to `includeTypes`.** An exclude list fails safe: a type a later
+  release adds is masked. An include list does not (next section).
 - **A type is one switch.** `INTERNAL_ID` covers employee and customer numbers
   as well as ticket and case numbers; excluding it leaves all of them in.
+
+### Including only some types
+
+When a downstream system accepts a fixed set of types, name those instead:
+
+```ts
+const r = redact("Mail anna@acme.be, call +32 470 12 34 56, IBAN BE71 0961 2345 6769.",
+  { countries: ["BE"], includeTypes: ["EMAIL", "PHONE"] });
+r.redactedText;
+// 'Mail [EMAIL], call [PHONE], IBAN BE71 0961 2345 6769.'
+```
+
+- **Every other type is left in the text**, and each such detection is recorded
+  in `result.exempted` with `ruleKind: "type"`, exactly as an excluded type is.
+- **A type a later release adds is left in clear.** That is the trade-off: an
+  exclude list masks what it does not know, an include list keeps it. Use
+  `includeTypes` only when the downstream cannot take any other type, and
+  check `exempted` after an upgrade.
+- **Names are checked** as for `excludeTypes`. An empty list throws (it would
+  mask nothing), and so do an instance list and a call list with no type in
+  common. `excludeTypes` still applies within the included types.
+- **Custom patterns** count only when listed by name.
 
 ## Architecture
 

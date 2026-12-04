@@ -639,6 +639,23 @@ class MultiPatternMatcher:
         self._patterns.append((compiled, pattern_def, country_code))
         self._compiled = False
 
+    def remove_patterns(self, country_code: str, entity_type: str) -> int:
+        """Drop every pattern added under *country_code* as *entity_type*.
+
+        Like :meth:`add_pattern`, it leaves the active plan in place until
+        :meth:`compile` publishes a new one. Returns how many were dropped.
+        """
+        before = len(self._patterns)
+        self._patterns = [
+            entry for entry in self._patterns
+            if not (entry[2] == country_code and entry[1].entity_type == entity_type)]
+        self._compiled = False
+        return before - len(self._patterns)
+
+    def patterns_of(self, country_code: str) -> list[PatternDef]:
+        """The patterns added under *country_code*, in the order they were added."""
+        return [pdef for _rx, pdef, cc in self._patterns if cc == country_code]
+
     def add_country(self, config: CountryConfig) -> None:
         """Add a country's patterns."""
         for pdef in config.patterns:

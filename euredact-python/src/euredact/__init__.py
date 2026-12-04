@@ -35,6 +35,7 @@ from euredact.types import (
     ChunkInfo,
     CloudInfo,
     CountryEvidence,
+    CustomPattern,
     Detection,
     DetectionSource,
     EntityType,
@@ -50,6 +51,9 @@ from euredact.types import (
 __all__ = [
     "__version__",
     "add_custom_pattern",
+    "remove_custom_pattern",
+    "custom_patterns",
+    "CustomPattern",
     "configure",
     "aredact",
     "aredact_batch",
@@ -106,14 +110,25 @@ def _get_instance() -> EuRedact:
 
 def add_custom_pattern(
     name: str, pattern: str, validator: str | Callable[[str], bool] | None = None,
+    context: list[str] | None = None,
 ) -> None:
     """Register a custom regex pattern detected as *name*.
 
     *validator*, optional: a built-in validator's name or a function of the
-    matched text that filters its matches (see
-    :meth:`EuRedact.add_custom_pattern`).
+    matched text that filters its matches; *context*, optional: words one of
+    which must be near a match (see :meth:`EuRedact.add_custom_pattern`).
     """
-    _get_instance().add_custom_pattern(name, pattern, validator)
+    _get_instance().add_custom_pattern(name, pattern, validator, context)
+
+
+def remove_custom_pattern(name: str) -> bool:
+    """Remove every custom pattern registered as *name*; whether any was."""
+    return _get_instance().remove_custom_pattern(name)
+
+
+def custom_patterns() -> list[CustomPattern]:
+    """The custom patterns registered with :func:`add_custom_pattern`."""
+    return _get_instance().custom_patterns()
 
 
 def clear() -> None:
@@ -142,7 +157,12 @@ def redact(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
     idempotency_key: str | None = None,
@@ -167,7 +187,12 @@ def redact(
         tokenize=tokenize,
         allowlist=allowlist,
         allowlist_domains=allowlist_domains,
+        allow_patterns=allow_patterns,
         exclude_types=exclude_types,
+        include_types=include_types,
+        mask_style=mask_style,
+        mask_char=mask_char,
+        replacement=replacement,
         detect_dates=detect_dates,
         cache=cache,
         idempotency_key=idempotency_key,
@@ -187,7 +212,12 @@ async def aredact(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
     idempotency_key: str | None = None,
@@ -209,7 +239,12 @@ async def aredact(
         tokenize=tokenize,
         allowlist=allowlist,
         allowlist_domains=allowlist_domains,
+        allow_patterns=allow_patterns,
         exclude_types=exclude_types,
+        include_types=include_types,
+        mask_style=mask_style,
+        mask_char=mask_char,
+        replacement=replacement,
         detect_dates=detect_dates,
         cache=cache,
         idempotency_key=idempotency_key,
@@ -227,7 +262,12 @@ def redact_batch(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
 ) -> list[RedactResult]:
@@ -245,7 +285,12 @@ def redact_batch(
         tokenize=tokenize,
         allowlist=allowlist,
         allowlist_domains=allowlist_domains,
+        allow_patterns=allow_patterns,
         exclude_types=exclude_types,
+        include_types=include_types,
+        mask_style=mask_style,
+        mask_char=mask_char,
+        replacement=replacement,
         detect_dates=detect_dates,
         cache=cache,
     )
@@ -261,7 +306,12 @@ async def aredact_batch(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
     max_concurrency: int = 4,
@@ -280,7 +330,12 @@ async def aredact_batch(
         tokenize=tokenize,
         allowlist=allowlist,
         allowlist_domains=allowlist_domains,
+        allow_patterns=allow_patterns,
         exclude_types=exclude_types,
+        include_types=include_types,
+        mask_style=mask_style,
+        mask_char=mask_char,
+        replacement=replacement,
         detect_dates=detect_dates,
         cache=cache,
         max_concurrency=max_concurrency,
@@ -297,7 +352,12 @@ def redact_iter(
     tokenize: bool = False,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
+    allow_patterns: list[str] | None = None,
     exclude_types: list[str] | None = None,
+    include_types: list[str] | None = None,
+    mask_style: str | None = None,
+    mask_char: str | None = None,
+    replacement: Callable[[Detection], str] | None = None,
     detect_dates: bool = False,
     cache: bool = True,
 ) -> Iterator[RedactResult]:
@@ -315,7 +375,12 @@ def redact_iter(
         tokenize=tokenize,
         allowlist=allowlist,
         allowlist_domains=allowlist_domains,
+        allow_patterns=allow_patterns,
         exclude_types=exclude_types,
+        include_types=include_types,
+        mask_style=mask_style,
+        mask_char=mask_char,
+        replacement=replacement,
         detect_dates=detect_dates,
         cache=cache,
     )

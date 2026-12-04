@@ -44,6 +44,102 @@ narrative lives. Sections here use that vocabulary
   Covered by three conformance vectors (`custom-pattern-*`, which also gives
   the vectors a `customPatterns` field) and `tests/test_custom_pattern_validator.py`.
 
+- **Which rule found a detection** *(rules-engine#222)*. `Detection.rule` is the
+  description of the pattern or detector behind a rules detection:
+  - a pattern: `"Danish license plate — AA XX XXX, spaced"`;
+  - a custom pattern: `"Custom pattern CASE_REF"`;
+  - a structural detector: `"Card number behind its label"`.
+
+  It gets `" — retyped by its label"` when a label overruled the pattern's
+  type, and `" — check digit failed, kept for its label"` for a rescued value.
+  It is `None` for a cloud detection. A false-positive report can now quote the
+  rule instead of needing the engine's source.
+
+  The text is the same in both SDKs. 316 of the 381 TypeScript patterns had no
+  description and now carry the Python one (no pattern changed).
+  `conformance/pattern_descriptions.json`, written by
+  `scripts/pattern_descriptions.py`, is checked by both test suites. Five
+  vectors pin `rule` end to end (`expectRules`). On 7,000 sampled documents
+  the two SDKs give the same rule wherever they give the same span; the 7
+  documents where they differ are span differences already on main.
+
+- **Masking only the listed types** *(rules-engine#220)*. `include_types`,
+  per call and on the instance (the two lists narrow each other). Every
+  detection of another type is left in the text and recorded in `exempted`
+  (`rule_kind="type"`).
+
+  It is the complement of the list fed to the `exclude_types` path, so the
+  exemptions, the cache key and cloud mode are those of an excluded type.
+  `exclude_types` still applies within the included types. Names are checked
+  as for `exclude_types`. An empty list, and two lists with no type in
+  common, raise: they would mask nothing.
+
+  The README's "there is no include-list" note is replaced by the trade-off
+  it named: a type a later release adds stays **unmasked** under an include
+  list, where an exclude list masks it. Prefer `exclude_types` unless a
+  downstream takes a fixed set of types.
+
+- **Allow patterns** *(rules-engine#221)*. The allowlist keeps exact values, so
+  a range (a company's own switchboard numbers, test data) could not be kept
+  without listing every value. `allow_patterns`, per call and on the instance
+  (merged), takes regular expressions.
+  - **What is kept:** a detection whose **whole** text, as written in the
+    document, matches one. It is reported in `exempted` with
+    `rule_kind="pattern"` and the pattern as `rule`.
+  - **Checks:** a pattern goes through the custom-pattern ReDoS screen, and an
+    invalid one raises at the call.
+  - **Cache and cloud mode:** the patterns key the cache, and in cloud mode
+    they apply to the merged result, as the allowlist does.
+
+  The README's "no wildcards" paragraph now describes them, and the risk they
+  share with `exclude_types`: an over-broad pattern turns redaction off
+  silently.
+
+- **A custom pattern gated on a nearby label** *(rules-engine#219)*.
+  `add_custom_pattern(name, pattern, context=["claim", "schadenummer"])`.
+  The engine gates its own broad patterns on a label; a caller's custom
+  pattern matched everywhere, so eight digits for a claim number caught every
+  eight-digit number.
+
+  With `context`, a match is kept only when one of the words is within 150
+  characters of it, or in its column header, compared case-insensitively.
+  That is the `requires_context` gate of the built-in patterns, now exposed.
+  An empty list raises; a value that is not a list of words raises
+  `TypeError`. The conformance vectors' `customPatterns` take `context`.
+
+- **Removing and listing custom patterns** *(rules-engine#223)*. A custom
+  pattern could be added but not removed, so a service reloading its
+  configuration had to build a new `EuRedact`, losing its cache and
+  referential labels.
+  - **`remove_custom_pattern(name)`:** removes every pattern registered
+    under that name, clears the result cache, and returns whether anything was
+    removed. A removed name is no longer accepted in `exclude_types` or
+    `include_types`, and can be registered again.
+  - **`custom_patterns()`:** lists the registrations in order, as
+    `CustomPattern(name, pattern, validator, context)`.
+
+  Both exist on the instance and at module level, and `CustomPattern` is
+  exported.
+
+- **Masking style** *(rules-engine#218)*. The masked text offered labels
+  (`[EMAIL]`), numbered labels and tokens. Callers who must keep a value
+  recognisable (support desks, payslips) rebuilt the text from `detections`
+  themselves. Per call, or as an instance default:
+  - **`mask_style="mask"`:** every letter and digit replaced by `mask_char`
+    (default `*`), separators kept: `**** **** **** ****`.
+  - **`mask_style="partial"`:** the same, but the last four letters or digits
+    are shown when the value has at least eight (`**** **** **** 7034`); a
+    postcode is masked whole.
+  - **`replacement`:** a function of the `Detection` returning the text to
+    write. It overrides the style, and its results are never cached.
+
+  These are not reversible, so combining them with `tokenize` or
+  `referential_integrity` raises. So do an unknown style, a `mask_char` that
+  is not one character or has no style to apply to, and a replacement that
+  returns something other than text. In cloud mode the style applies to the
+  result, while the request is masked with labels as before. Three vectors
+  (`mask-style-*`) pin the styles in both SDKs.
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

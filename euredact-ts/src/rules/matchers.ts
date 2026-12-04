@@ -43,6 +43,19 @@ export class MultiPatternMatcher {
     this.compiled = false;
   }
 
+  /** Drop every pattern added under `countryCode` as `entityType`; how many were. */
+  removePatterns(countryCode: string, entityType: string): number {
+    const before = this.patterns.length;
+    this.patterns = this.patterns.filter((p) => !(p.countryCode === countryCode && p.patternDef.entityType === entityType));
+    this.compiled = false;
+    return before - this.patterns.length;
+  }
+
+  /** The patterns added under `countryCode`, in the order they were added. */
+  patternsOf(countryCode: string): PatternDef[] {
+    return this.patterns.filter((p) => p.countryCode === countryCode).map((p) => p.patternDef);
+  }
+
   addCountry(config: CountryConfig): void {
     for (const pdef of config.patterns) {
       // Convert Python-style \b word boundaries — JS handles them natively
