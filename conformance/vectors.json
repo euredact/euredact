@@ -9410,6 +9410,45 @@
       },
       "expectRedactedText": "Bel ████ ██ ██ ██.",
       "notes": "rules-engine#218: the mask character."
+    },
+    {
+      "id": "bic-gleif-november-apntch-letters-only",
+      "text": "Überweisung an AT61 1904 3002 3457 3201, APNTCHZZ, Verwendungszweck Miete",
+      "countries": [
+        "CH"
+      ],
+      "mustDetect": {
+        "BIC": [
+          "APNTCHZZ"
+        ]
+      },
+      "notes": "rules-engine#228: an institution the November 2026 GLEIF mapping added; a bare letters-only code beside an IBAN is masked only when the list knows it."
+    },
+    {
+      "id": "bic-gleif-november-tpeopl-letters-only",
+      "text": "Przelew na DE89 3704 0044 0532 0130 00, TPEOPLPW, tytułem czynsz",
+      "countries": [
+        "PL"
+      ],
+      "mustDetect": {
+        "BIC": [
+          "TPEOPLPW"
+        ]
+      },
+      "notes": "rules-engine#228: an institution the November 2026 GLEIF mapping added."
+    },
+    {
+      "id": "bic-gleif-november-myfnbg-letters-only",
+      "text": "Превод по ES91 2100 0418 4502 0005 1332, MYFNBGSF, основание наем",
+      "countries": [
+        "BG"
+      ],
+      "mustDetect": {
+        "BIC": [
+          "MYFNBGSF"
+        ]
+      },
+      "notes": "rules-engine#228: an institution the November 2026 GLEIF mapping added."
     }
   ]
 }

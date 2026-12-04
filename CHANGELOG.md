@@ -37,6 +37,10 @@ which both test suites run.
 - `remove_custom_pattern(name)` / `removeCustomPattern(name)` and `custom_patterns()` / `customPatterns()`: drop a custom pattern, and list what is registered (`CustomPattern`), without building a new instance. *(rules-engine#223)*
 - `mask_style` / `maskStyle` (`"label"`, `"mask"`, `"partial"`), `mask_char` / `maskChar` and `replacement`: mask a value in place (`**** **** **** ****`), show the last four of a long one (`**** **** **** 7034`), or write your own replacement, per call or as an instance default. Not combinable with `tokenize` or `referential_integrity`. *(rules-engine#218)*
 
+### Changed
+
+- The bundled BIC list follows GLEIF's November 2026 mapping: 10,362 prefixes, 19 added and 37 removed. Letters-only codes GLEIF dropped are masked behind a `BIC`/`SWIFT` label only, like any unlisted bank. *(rules-engine#228)*
+
 ### Fixed
 
 - The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*
