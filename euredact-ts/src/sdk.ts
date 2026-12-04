@@ -642,20 +642,6 @@ export function normalizeExcludeTypes(
 }
 
 /**
- * The entity types a caller asked for exclusively, or null for all of them.
- * Validated as `excludeTypes` is (rules-engine#220); an empty list throws
- * rather than meaning "mask nothing", which no caller means.
- */
-function normalizeIncludeTypes(values: unknown, customNames: ReadonlySet<string> = new Set()): Set<string> | null {
-  if (values === null || values === undefined) return null;
-  const types = normalizeExcludeTypes(values, customNames, "includeTypes");
-  if (types.size === 0) {
-    throw new Error("includeTypes is empty, so nothing would be masked; pass null to mask every type");
-  }
-  return types;
-}
-
-/**
  * Split off the detections of the types the caller excluded. Applied to each
  * span's final type, after ranking: dropping an excluded type's candidates
  * earlier would let the next-best type claim the same span.
@@ -912,14 +898,6 @@ export interface RedactOptions {
    */
   excludeTypes?: string[] | null;
   /**
-   * The only entity types to report and mask; every other detection is left in
-   * the text and reported in `RedactResult.exempted` (`ruleKind: "type"`), as
-   * with `excludeTypes`, which still applies within it. Narrowed by the
-   * instance's list. Names as for `excludeTypes`; an empty list throws.
-   * Default: every type (rules-engine#220).
-   */
-  includeTypes?: string[] | null;
-  /**
    * What replaces a detected value: `"label"` (the default, `[EMAIL]`),
    * `"mask"` (every letter and digit replaced by `maskChar`, separators kept:
    * `**** **** ****`) or `"partial"` (as `"mask"`, showing the last four letters
@@ -996,7 +974,6 @@ export class EuRedact {
   private allowPatterns: AllowPattern[];
   private customNames = new Set<string>();
   private excludeTypes: Set<string>;
-  private includeTypes: Set<string> | null;
   private masking: Pick<RedactOptions, "maskStyle" | "maskChar" | "replacement">;
 
   /**
@@ -1007,10 +984,6 @@ export class EuRedact {
    * @param options.excludeTypes Entity types never reported or masked, for
    *   every call on this instance, e.g. `["JOB_TITLE", "FINANCIAL_AMOUNT"]`.
    *   Merged with the per-call value. Unknown names throw.
-   * @param options.includeTypes The only entity types reported or masked, for
-   *   every call on this instance; the rest are exempted as excluded types
-   *   are. Intersected with the per-call value. Unknown names, and an empty
-   *   list, throw.
    * @param options.maskStyle, options.maskChar, options.replacement The default
    *   replacement for every call on this instance; see `RedactOptions`. A
    *   per-call value overrides each (rules-engine#218).
@@ -1021,7 +994,6 @@ export class EuRedact {
     allowlistDomains?: string[] | null;
     allowPatterns?: string[] | null;
     excludeTypes?: string[] | null;
-    includeTypes?: string[] | null;
     maskStyle?: RedactOptions["maskStyle"];
     maskChar?: string | null;
     replacement?: RedactOptions["replacement"];
@@ -1031,7 +1003,6 @@ export class EuRedact {
     this.allowlistDomains = normalizeDomains(options?.allowlistDomains);
     this.allowPatterns = compileAllowPatterns(options?.allowPatterns);
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
-    this.includeTypes = normalizeIncludeTypes(options?.includeTypes);
     checkMasking(options ?? {});
     this.masking = { maskStyle: options?.maskStyle, maskChar: options?.maskChar, replacement: options?.replacement };
   }
@@ -1088,24 +1059,10 @@ export class EuRedact {
     return allowed;
   }
 
-  /** The instance's excluded types merged with a call's, and everything an
-   *  include list leaves out (rules-engine#220). */
+  /** The instance's excluded types merged with a call's. */
   private excludedFor(options: RedactOptions): Set<string> {
     const excluded = new Set(this.excludeTypes);
     for (const t of normalizeExcludeTypes(options.excludeTypes, this.customNames)) excluded.add(t);
-    const call = normalizeIncludeTypes(options.includeTypes, this.customNames);
-    const included = this.includeTypes === null ? call
-      : call === null ? this.includeTypes : new Set([...this.includeTypes].filter((t) => call.has(t)));
-    if (included !== null) {
-      if (included.size === 0) {
-        throw new Error("includeTypes and the instance's includeTypes share no type, so nothing would be masked");
-      }
-      // Everything not included is excluded, so includeTypes takes the
-      // excludeTypes path from here on: same exemptions, same cache key.
-      for (const t of [...new Set(Object.values(EntityType) as string[]), ...this.customNames]) {
-        if (!included.has(t)) excluded.add(t);
-      }
-    }
     return excluded;
   }
 

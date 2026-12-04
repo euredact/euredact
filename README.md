@@ -52,7 +52,7 @@ console.log(result.redactedText);
 - **Referential integrity:** consistent label mapping within a session (same PII value always gets the same label)
 - **Reversible tokenization:** `tokenize=True` swaps values for `EMAIL_K7Q2`-style tokens and `restore()` puts them back — for prompts that go to an LLM and come back with the tokens in them
 - **Allowlist:** values that are never redacted — your own organisation's name and addresses — per call or per instance; whole domains; and regular expressions for ranges (`allow_patterns`)
-- **Type filters:** `exclude_types` leaves whole types in the text; `include_types` masks only the listed ones
+- **Type filter:** `exclude_types` leaves whole types in the text; there is deliberately no include list, which would leave every type a later release adds unmasked
 - **Fast:** see [Performance](#performance)
 - **Zero required dependencies** in both Python and Node.js
 - **Thread-safe** (Python), immutable detection objects

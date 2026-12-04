@@ -56,8 +56,8 @@ console.log(result.detections);
 - **Allowlist:** values that are never redacted, such as your own organisation's
   name and addresses, per call or per instance; whole domains; and regular
   expressions for ranges (`allowPatterns`)
-- **Type filters:** `excludeTypes` leaves whole types in the text;
-  `includeTypes` masks only the listed ones
+- **Type filter:** `excludeTypes` leaves whole types in the text (there is
+  deliberately no include list; see [Why there is no include list](#why-there-is-no-include-list))
 - **Checksum validation:** IBAN mod-97, Luhn (credit cards/IMEI), and 30+
   country-specific validators
 - **Priority-aware deduplication:** validated (checksum, corroborated by the
@@ -96,7 +96,7 @@ console.log(result.detections);
 | never redact anything at my own domain | `{ allowlistDomains: ["acme.be"] }` |
 | never redact a range, such as my own switchboard numbers | `{ allowPatterns: ["\\+32 2 555 \\d{4}"] }` |
 | leave whole types in the text (job titles, amounts) | `{ excludeTypes: ["JOB_TITLE", "FINANCIAL_AMOUNT"] }`, or `new EuRedact({ excludeTypes })` — see [Excluding entity types](#excluding-entity-types) |
-| mask only some types, for a downstream with a fixed taxonomy | `{ includeTypes: ["EMAIL", "PHONE"] }` |
+| mask only some types, for a downstream with a fixed taxonomy | exclude the others with `excludeTypes`; there is no include list, see [why](#why-there-is-no-include-list) |
 | audit what the allowlist or `excludeTypes` kept in the document | `result.exempted` |
 | catch person names, employers, job titles, diagnoses | `redactAsync(text, { mode: "cloud" })` — see [Cloud tier](#cloud-tier) |
 | include dates of birth | `{ detectDates: true }` |
@@ -136,7 +136,6 @@ interface RedactOptions {
   allowlistDomains?: string[] | null; // domains never redacted (EMAIL/URL)
   allowPatterns?: string[] | null;  // regexes a detection may match whole to be kept
   excludeTypes?: string[] | null;   // entity types neither reported nor masked
-  includeTypes?: string[] | null;   // the only entity types reported and masked
   maskStyle?: "label" | "mask" | "partial" | null; // what replaces a value
   maskChar?: string | null;         // the character "mask" and "partial" write
   replacement?: ((d: Detection) => string) | null; // your own replacement
@@ -171,7 +170,6 @@ interface RedactOptions {
 | `allowlistDomains` | `null` | Domains whose addresses are never redacted, e.g. `["acme.be"]`. Applies to `EMAIL` and `URL` only, and covers subdomains. See [Allowlist](#allowlist). |
 | `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is left in the text and listed in `exempted` (`ruleKind` `"pattern"`). Merged with the instance's list. See [Allowlist](#allowlist). |
 | `excludeTypes` | `null` | Entity types neither reported nor masked, e.g. `["JOB_TITLE"]`; merged with the instance's list. Unknown names throw. See [Excluding entity types](#excluding-entity-types). |
-| `includeTypes` | `null` | The only entity types reported and masked; every other detection is left in the text and listed in `exempted`. Narrowed by the instance's list. A type a later release adds stays **unmasked** under it. See [Including only some types](#including-only-some-types). |
 
 **Long documents and tiers**
 
@@ -302,7 +300,6 @@ new EuRedact({
   allowlistDomains?: string[] | null,
   allowPatterns?: string[] | null,
   excludeTypes?: string[] | null,
-  includeTypes?: string[] | null,
   maskStyle?: "label" | "mask" | "partial" | null,
   maskChar?: string | null,
   replacement?: ((d: Detection) => string) | null,
@@ -316,7 +313,6 @@ new EuRedact({
 | `allowlistDomains` | `null` | Domains never to redact, for every call on this instance. |
 | `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `excludeTypes` | `null` | Entity types never reported or masked, for every call on this instance. See [Excluding entity types](#excluding-entity-types). |
-| `includeTypes` | `null` | The only entity types reported or masked, for every call on this instance. Intersected with the per-call value. |
 | `maskStyle`, `maskChar`, `replacement` | `null` | The default replacement for every call on this instance; a per-call value overrides each. |
 
 The result cache, referential-integrity labels and custom patterns are all per
@@ -1952,32 +1948,27 @@ list is merged with it.
   placeholder names the non-sensitive type (`Imam` is `[JOB_TITLE]`), so the
   mask does not disclose the special category. `detections` still lists every
   span with its own type.
-- **Prefer it to `includeTypes`.** An exclude list fails safe: a type a later
-  release adds is masked. An include list does not (next section).
+- **It fails safe.** A type you do not name is masked, including one a later
+  release adds. That is why there is no include list (next section).
 - **A type is one switch.** `INTERNAL_ID` covers employee and customer numbers
   as well as ticket and case numbers; excluding it leaves all of them in.
 
-### Including only some types
+### Why there is no include list
 
-When a downstream system accepts a fixed set of types, name those instead:
+There is no `includeTypes`, and that is deliberate.
 
-```ts
-const r = redact("Mail anna@acme.be, call +32 470 12 34 56, IBAN BE71 0961 2345 6769.",
-  { countries: ["BE"], includeTypes: ["EMAIL", "PHONE"] });
-r.redactedText;
-// 'Mail [EMAIL], call [PHONE], IBAN BE71 0961 2345 6769.'
-```
+An include list ("mask only `EMAIL` and `PHONE`") decides what to leave in the
+text **by omission**. Every type not on the list stays in clear, and that
+includes every type a later release adds. When euRedact learns a new national
+identifier, a caller with an include list would not get it masked. Nothing
+would tell them: the output would look redacted, and the new identifier would
+be readable in it until someone noticed and updated the list. An upgrade, which
+should only ever mask more, would become a possible leak.
 
-- **Every other type is left in the text**, and each such detection is recorded
-  in `result.exempted` with `ruleKind: "type"`, exactly as an excluded type is.
-- **A type a later release adds is left in clear.** That is the trade-off: an
-  exclude list masks what it does not know, an include list keeps it. Use
-  `includeTypes` only when the downstream cannot take any other type, and
-  check `exempted` after an upgrade.
-- **Names are checked** as for `excludeTypes`. An empty list throws (it would
-  mask nothing), and so do an instance list and a call list with no type in
-  common. `excludeTypes` still applies within the included types.
-- **Custom patterns** count only when listed by name.
+`excludeTypes` fails the other way. A type it does not name is masked, so a
+type added later arrives masked, where you can see it and decide, rather than
+missing, where you cannot. If a downstream system accepts only some types,
+exclude the ones it cannot take, and check `result.exempted` after an upgrade.
 
 ## Architecture
 

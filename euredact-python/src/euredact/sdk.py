@@ -680,38 +680,6 @@ def normalize_exclude_types(
     return frozenset(out)
 
 
-def _normalize_include_types(
-    values: object, custom_names: set[str] | frozenset[str] = frozenset(),
-) -> frozenset[str] | None:
-    """The entity types a caller asked for exclusively, or None for all of them.
-
-    Validated as ``exclude_types`` is (rules-engine#220). An empty list is
-    refused rather than read as "mask nothing", which no caller means.
-    """
-    if values is None:
-        return None
-    types = normalize_exclude_types(values, custom_names, param="include_types")
-    if not types:
-        raise ValueError("include_types is empty, so nothing would be masked; "
-                         "pass None to mask every type")
-    return types
-
-
-def _narrowed(
-    a: frozenset[str] | None, b: frozenset[str] | None,
-) -> frozenset[str] | None:
-    """Two include lists combined: each narrows the other."""
-    if a is None or b is None:
-        return a if b is None else b
-    return a & b
-
-
-def _types_outside(included: frozenset[str], custom_names: set[str]) -> frozenset[str]:
-    """Every entity type and custom pattern name not in *included*."""
-    every = {t.value for t in EntityType} | set(custom_names)
-    return frozenset(every - included)
-
-
 def _apply_type_exclusion(
     text: str, detections: list[Detection], excluded: frozenset[str],
 ) -> tuple[list[Detection], list[Exemption]]:
@@ -925,7 +893,6 @@ class EuRedact:
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
-        include_types: list[str] | None = None,
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
@@ -947,11 +914,6 @@ class EuRedact:
                 "FINANCIAL_AMOUNT"]`` for a taxonomy without them. Merged with
                 the per-call value. Each excluded detection is reported in
                 ``RedactResult.exempted``. Unknown names raise.
-            include_types: The only entity types reported or masked, for every
-                call on this instance; every other detection is left in the
-                text and reported in ``RedactResult.exempted``, as an excluded
-                type is. Intersected with the per-call value. Unknown names
-                raise; an empty list raises (it would mask nothing).
             mask_style, mask_char, replacement: The default replacement for
                 every call on this instance; see :meth:`redact`. A per-call
                 value overrides each (rules-engine#218).
@@ -965,7 +927,6 @@ class EuRedact:
         self._allow_patterns = _compile_allow_patterns(allow_patterns)
         self._custom_names: set[str] = set()
         self._exclude_types = normalize_exclude_types(exclude_types)
-        self._include_types = _normalize_include_types(include_types)
         _check_masking(mask_style, mask_char, replacement)
         self._mask_style = mask_style
         self._mask_char = mask_char
@@ -1052,7 +1013,6 @@ class EuRedact:
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
-        include_types: list[str] | None = None,
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
@@ -1097,12 +1057,6 @@ class EuRedact:
             allowlist: Values never to redact, matched whole and
                 case-insensitively against each detection. Merged with the
                 instance's allowlist.
-            include_types: The only entity types to report and mask; every
-                other detection is left in the text and reported in
-                ``RedactResult.exempted`` (``rule_kind="type"``), as with
-                *exclude_types*, which still applies within it. Narrowed by
-                the instance's list. Names as for *exclude_types*; an empty list
-                raises. Default: every type.
             allow_patterns: Regular expressions (Python ``re`` syntax); a
                 detection whose whole text, as written in the document,
                 matches one is left in the text and reported in
@@ -1171,16 +1125,6 @@ class EuRedact:
         patterns = _merged_patterns(self._allow_patterns, _compile_allow_patterns(allow_patterns))
         excluded = self._exclude_types | normalize_exclude_types(
             exclude_types, self._custom_names)
-        included = _narrowed(self._include_types,
-                             _normalize_include_types(include_types, self._custom_names))
-        if included is not None:
-            if not included:
-                raise ValueError(
-                    "include_types and the instance's include_types share no type, "
-                    "so nothing would be masked")
-            # Everything not included is excluded, so include_types takes the
-            # exclude_types path from here on: same exemptions, same cache key.
-            excluded |= _types_outside(included, self._custom_names)
 
         if mode == "cloud":
             return self._redact_cloud(
@@ -1483,7 +1427,6 @@ class EuRedact:
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
-        include_types: list[str] | None = None,
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
@@ -1515,7 +1458,6 @@ class EuRedact:
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
-                include_types=include_types,
                 mask_style=mask_style,
                 mask_char=mask_char,
                 replacement=replacement,
@@ -1540,7 +1482,6 @@ class EuRedact:
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
-        include_types: list[str] | None = None,
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
@@ -1572,7 +1513,6 @@ class EuRedact:
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
-                include_types=include_types,
                 mask_style=mask_style,
                 mask_char=mask_char,
                 replacement=replacement,
@@ -1596,7 +1536,6 @@ class EuRedact:
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
-        include_types: list[str] | None = None,
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
@@ -1632,7 +1571,6 @@ class EuRedact:
                     allowlist_domains=allowlist_domains,
                     allow_patterns=allow_patterns,
                     exclude_types=exclude_types,
-                    include_types=include_types,
                     mask_style=mask_style,
                     mask_char=mask_char,
                     replacement=replacement,
@@ -1656,7 +1594,6 @@ class EuRedact:
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
         exclude_types: list[str] | None = None,
-        include_types: list[str] | None = None,
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
@@ -1685,7 +1622,6 @@ class EuRedact:
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
                 exclude_types=exclude_types,
-                include_types=include_types,
                 mask_style=mask_style,
                 mask_char=mask_char,
                 replacement=replacement,

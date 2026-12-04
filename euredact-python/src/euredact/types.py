@@ -219,7 +219,7 @@ class Exemption:
     rule: str
     #: ``"value"`` for the literal allowlist, ``"domain"`` for allowlist_domains,
     #: ``"pattern"`` for allow_patterns (rules-engine#221), ``"type"`` for
-    #: exclude_types and include_types (rules-engine#125, #220).
+    #: exclude_types (rules-engine#125).
     rule_kind: str = "value"
 
 
