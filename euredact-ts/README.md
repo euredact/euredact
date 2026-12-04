@@ -1370,6 +1370,60 @@ const b = new EuRedact();
 b.addCustomPattern("CASE_REF", "CASE-\\d{8}");
 ```
 
+## Card numbers, VINs and licence plates
+
+**Card numbers** (`CREDIT_CARD`) are found in three ways:
+
+- **On their own, by issuer shape and Luhn check:** Visa (16 digits),
+  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
+  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
+  be separated by spaces or dashes.
+- **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
+  compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
+  (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
+  `Mastercard`, `Amex`, `Discover`, `CB`, `PAN`, …) must be on the same line,
+  at most 45 characters before the number, with no run of six digits, account,
+  IBAN, order or invoice word, or sentence break in between. The number of a
+  health, ID, loyalty or SIM card (`Carte Vitale`, `e-card`, `carte grise`, …)
+  is not a card number. A label never rescues a failed Luhn check.
+- **As a masked number:** three masked groups and four digits
+  (`**** **** **** 0947`, `xxxx-xxxx-xxxx-1192`) or visible issuer digits
+  (`6759 ****** 4412`, `4539 22•• •••• 8804`) need no label; a shorter mask
+  (`Visa **** 4419`, `…4471`) needs a card label in front of it.
+
+**The visible end of a card number or VIN** is masked when its label stands in
+front of it: `card ending 4417`, `Visa se terminant par 9082`,
+`VIN ending 4471`, `VIN (last six): 4K2287`. The label must be at most 45
+(card) or 30 (VIN) characters before a connector, on the same line:
+
+| Language | Connectors |
+|---|---|
+| English | `ending`, `ends in`, `ending with`, `(last six)`, `last four digits`, `final four` |
+| German | `endend auf`, `endet auf`, `Endziffern`, `letzte vier Stellen` |
+| French | `se terminant par`, `finissant par`, `les quatre derniers chiffres` |
+| Dutch | `eindigend op`, `eindigt op`, `laatste vier cijfers` |
+| Italian | `che termina con`, `terminante in`, `ultime quattro cifre` |
+| Spanish / Portuguese | `terminada en`, `que termina en`, `últimos cuatro dígitos`, `terminado em` |
+| Polish | `kończący się na` |
+| Danish / Norwegian / Swedish | `der ender på`, `som slutter på`, `som slutar på` |
+
+The value is 4–8 characters ending in four digits for a VIN, exactly four
+digits for a card. A connector without a label (`order ending 4417`), a date
+word between label and connector (`the year ending 2025`), and lower-case `vin`
+or `fin` are not evidence. `CB`, `PAN`, `VIN` and `FIN` count only in capitals.
+
+**VINs** (`VIN`): the 17-character ISO 3779 form anywhere (no I, O or Q; the
+North American check digit is deliberately not enforced, since a mistyped VIN
+is still a VIN); in lower case or in its 3-6-8 sections only behind a VIN label
+(`VIN`, `FIN`, `Fahrgestellnummer`, `châssis`, `telaio`, `bastidor`, …).
+
+**Licence plates** (`LICENSE_PLATE`) have patterns for AT, BE, CH, DE, DK, ES,
+FI, FR, IE, IS, IT, LU, NL, NO, PT, SE and UK. For the UK, the current format
+`AB12 CDE` (no I or Q) needs no label and the compact `AB12CDE` needs one
+(`registration`, `reg.`, `VRM`, …). Irish plates (`211-D-34872`, `08-KY-1234`)
+are matched by year, county code and sequence, not inside a dashed run such as
+a MAC address.
+
 ## Secret and API Key Detection
 
 Built-in detection for API keys, tokens, and passwords. Always active -- no
