@@ -856,6 +856,16 @@ def _year_case_number(label: str):
     return build
 
 
+def _el_landline_five(template: str):
+    """A Greek landline with a five-digit area code, "26510 74219": left in
+    clear before rules-engine#239."""
+    def build(rng):
+        v = f"2{rng.randrange(1, 9)}{_digits(rng, 3)} {_digits(rng, 5)}"
+        e = email(rng)
+        return template.format(v=v, e=e), [pii(v, "PHONE", "EL"), pii(e, "EMAIL", "EL")], []
+    return build
+
+
 def _dk_customer_service_phone(rng):
     """Bare "kunde" is no reference label: kundeservice is followed by a phone (#188)."""
     v = str(rng.randrange(2, 10)) + _digits(rng, 7)
@@ -1193,6 +1203,12 @@ TEMPLATES: list[tuple[str, object]] = [
     ("rules-engine#214: UK plate in prose", _uk_plate("The hirer returned the van, {v}, on Monday. Contact: {e}")),
     ("rules-engine#214: Irish plate after Registration", _ie_plate("Vehicle: Toyota Corolla, Registration: {v}\nContact: {e}")),
     ("rules-engine#214: Irish plate after reg:", _ie_plate("Collision with vehicle (reg: {v}). Contact: {e}")),
+    # #239: Greek landlines with a five-digit area code. Appended last, as above.
+    ("rules-engine#239: Greek landline after τηλ.", _el_landline_five("Για πληροφορίες τηλ. {v}, email {e}")),
+    ("rules-engine#239: Greek landline after a qualified label",
+     _el_landline_five("Τηλ. κλινικής: {v}\nEmail: {e}")),
+    ("rules-engine#239: Greek landline in a CSV cell",
+     _el_landline_five("Παπαδάκης;Οδός Αθηνών 5, 691 00 Κομοτηνή;{v};{e}")),
 ]
 
 
