@@ -32,7 +32,7 @@ import {
   getConfig,
   requireSecureBaseUrl,
 } from "./config.js";
-import { CloudError, NotConfiguredError, NotFoundError } from "./errors.js";
+import { CloudError, NotConfiguredError } from "./errors.js";
 import type { RedactResult } from "../types.js";
 import {
   type WireResult,

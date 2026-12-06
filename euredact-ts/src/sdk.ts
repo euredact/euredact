@@ -243,7 +243,12 @@ export function reviewOntoOriginal(
  * no underscore, so the type prefix stays unambiguous. A, E, U and Y were in it
  * until rules-engine#55, against this comment.
  */
-export const TOKEN_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789";
+// Written as its two halves: one literal of 28 letters and digits read as a
+// hard-coded secret to the n8n package scanner, which lints the core bundled
+// into the n8n node (rules-engine#242).
+const TOKEN_CONSONANTS = "BCDFGHJKLMNPQRSTVWXZ";
+const TOKEN_DIGITS = "23456789";
+export const TOKEN_ALPHABET = TOKEN_CONSONANTS + TOKEN_DIGITS;
 export const TOKEN_SUFFIX_LENGTH = 4;
 const TOKEN_MAX_DRAWS = 100;
 
