@@ -9657,6 +9657,196 @@
         ]
       },
       "notes": "rules-engine#228: an institution the November 2026 GLEIF mapping added."
+    },
+    {
+      "id": "greek-mobile-grouped-four-six",
+      "text": "Πρόσωπο έκτακτης ανάγκης: Ευτυχία Γεωργίου (γιαγιά), 6944 127305",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "PHONE": [
+          "6944 127305"
+        ]
+      },
+      "mustNotDetect": [
+        "SSN"
+      ],
+      "notes": "rules-engine#238: a Greek mobile grouped 4+6 is a phone; it passed the Austrian SVNR check and was an SSN."
+    },
+    {
+      "id": "cypriot-tic-behind-tax-label",
+      "text": "Αρ. Φορολογικής Ταυτότητας (TIC): 60917345R",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "TAX_ID": [
+          "60917345R"
+        ]
+      },
+      "mustNotDetect": [
+        "NATIONAL_ID"
+      ],
+      "notes": "rules-engine#238: the Cypriot TIC behind its tax label is a TAX_ID, not the identity card's NATIONAL_ID."
+    },
+    {
+      "id": "cypriot-tic-without-label-stays-national-id",
+      "text": "Ταυτότητα 60917345R.",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "60917345R"
+        ]
+      },
+      "mustNotDetect": [
+        "TAX_ID"
+      ],
+      "notes": "rules-engine#238: without a tax label the shared shape stays NATIONAL_ID, as before."
+    },
+    {
+      "id": "greek-customer-code-is-internal-id",
+      "text": "Κωδ. πελάτη (CIF): 40918273",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "40918273"
+        ]
+      },
+      "mustNotDetect": [
+        "PHONE"
+      ],
+      "notes": "rules-engine#238: a customer code behind its label is an INTERNAL_ID, not a Danish phone."
+    },
+    {
+      "id": "greek-employer-register-is-internal-id",
+      "text": "Αρ. Μητρώου Εργοδότη e-ΕΦΚΑ: 0451028734",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "0451028734"
+        ]
+      },
+      "mustNotDetect": [
+        "PHONE"
+      ],
+      "notes": "rules-engine#238: an employer's e-ΕΦΚΑ register number is an INTERNAL_ID."
+    },
+    {
+      "id": "greek-unemployment-card-is-internal-id",
+      "text": "Αρ. Κάρτας Ανεργίας: 0458-2219-6631",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "0458-2219-6631"
+        ]
+      },
+      "mustNotDetect": [
+        "PHONE"
+      ],
+      "notes": "rules-engine#238: an unemployment card number is an INTERNAL_ID."
+    },
+    {
+      "id": "greek-asset-number-is-internal-id",
+      "text": "Συσκευη: TAB-HC-017 (αρ. ενεργητικου 4471)",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "4471"
+        ]
+      },
+      "mustNotDetect": [
+        "POSTAL_CODE"
+      ],
+      "notes": "rules-engine#238: an asset number is an INTERNAL_ID, not a Belgian postal code."
+    },
+    {
+      "id": "greek-bar-number-is-internal-id",
+      "text": "Γεώργιος Ηλιόπουλος\nΔικηγόρος Πατρών, ΑΜ ΔΣΠ 3127\nΜαιζώνος 88, 262 22 Πάτρα\n\nΠάτρα, 4 Δεκεμβρίου 2026\n\nΠρος: Αποκεντρωμένη Διοίκηση\nΔιεύθυνση Διοίκησης",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "3127"
+        ]
+      },
+      "notes": "rules-engine#238: a lawyer's bar number (ΑΜ ΔΣΠ) is an INTERNAL_ID; with an address word in the letter it was a Cypriot postal code."
+    },
+    {
+      "id": "drug-and-lab-abbreviations-are-not-plates",
+      "text": "Αγωγή: ASA 100 mg 1×1, HCQ 200 mg 2×1. CRP 148 mg/L",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#238: an abbreviation and a number before a dose or lab unit is not a plate."
+    },
+    {
+      "id": "dose-in-iu-is-not-a-dutch-postcode",
+      "text": "ενοξαπαρίνη 4000 IU υποδόρια 1x1",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "POSTAL_CODE"
+      ],
+      "notes": "rules-engine#238: 4000 IU is a dose; a Dutch postcode never has an I."
+    },
+    {
+      "id": "windows-event-id-is-not-a-postcode",
+      "text": "TimeCreated,Host,Channel,EventID,Message\n2026-12-03T08:02:11Z dc01 Security 4624 LogonType=2 host=pmakris-lt Source Network Address: 10.20.4.117",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "IP_ADDRESS": [
+          "10.20.4.117"
+        ]
+      },
+      "mustNotDetect": [
+        "POSTAL_CODE"
+      ],
+      "notes": "rules-engine#238: the Windows event number after the Security channel is not a postal code, though an address word is on the line."
+    },
+    {
+      "id": "ip-on-an-auth-line-is-an-ip-address",
+      "text": "2026-12-03T07:41:12+02:00 vpn-gw01 AUTH FAIL user=cathanasiou src=85.74.112.36 reason=bad_password",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "IP_ADDRESS": [
+          "85.74.112.36"
+        ]
+      },
+      "mustNotDetect": [
+        "SECRET"
+      ],
+      "notes": "rules-engine#238: an IP address after an auth keyword is an IP_ADDRESS, not a SECRET."
+    },
+    {
+      "id": "ticket-on-an-auth-line-is-not-a-secret",
+      "text": "2026-12-03 08:05:17 | auth-gw01 | account disabled | ticket=INC-2026-11873",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "SECRET"
+      ],
+      "notes": "rules-engine#238: a ticket number assigned to ticket= is not a credential."
     }
   ]
 }

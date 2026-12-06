@@ -194,6 +194,36 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Greek and Cypriot documents: wrong types and over-masking**
+  *(rules-engine#238)*. Each value below was masked, but under the wrong
+  type, or masked although it is no personal data:
+  - A Greek mobile grouped 4+6 (`6944 127305`) is PHONE. It was an SSN, because
+    it happened to pass the Austrian SVNR check.
+  - The Cypriot tax number behind its label (`Αρ. Φορολογικής Ταυτότητας (TIC):
+    60917345R`) is TAX_ID. The same shape without a tax label stays
+    NATIONAL_ID.
+  - New INTERNAL_ID labels: a customer code (`Κωδ. πελάτη (CIF)`), an
+    employer's e-ΕΦΚΑ register number, an unemployment card, an asset number
+    (`αρ. ενεργητικού`), and a lawyer's bar number (`ΑΜ ΔΣΠ 3127`, `Α.Μ. Δ.Σ.
+    Ηρακλείου 2417`). They were phones or postal codes.
+  - Not masked any more, because they are no personal data:
+    - a drug or lab abbreviation and a number before a dose or lab unit
+      (`ASA 100 mg`, `CRP 148 mg/L`), which were plates, unless a plate
+      label is near;
+    - a dose in IU or IE (`4000 IU`), which was a Dutch postcode; a Dutch
+      postcode never has an I;
+    - a Windows event number after `EventID` or the `Security` channel, which
+      was a postal code;
+    - a ticket number under `ticket=`, which was a SECRET.
+  - An IP address on an auth log line (`src=85.74.112.36`) is IP_ADDRESS, not
+    SECRET.
+  - Unchanged on purpose:
+    - AMKA and ΑΦΜ numbers whose check digit fails are still masked under
+      another type, not rescued;
+    - a host name such as `cvasileiou-nb01` stays SECRET, since it carries a
+      user name and no type fits it better;
+    - `ID 40871` stays masked as a plate.
+
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
   The end of a VIN or card number that a document prints instead of the whole
   value stayed in clear: `VIN ending 4471`, `VIN (last six): 4K2287`,

@@ -696,6 +696,11 @@ def suppress_secret_not_a_secret(text: str, match: RawMatch) -> bool:
         return bool(bare.startswith("${") or _CONNECTION_WITH_REFERENCE.match(bare))
     if _NOT_A_SECRET.match(bare):
         return True
+    # An address is an address whatever line it is on: "src=85.74.112.36" on an
+    # auth log line was a SECRET, not an IP_ADDRESS. And a ticket is not a
+    # credential: "ticket=INC-2026-11873" (rules-engine#238).
+    if _IPV4_EXACT.match(bare) or _under_a_key(text, match, _NOT_SECRET_KEYS):
+        return True
     if _URL_LIKE.match(bare) and not _URL_WITH_CREDENTIALS.search(bare):
         return True
     if _LDAP_DN.match(bare):
@@ -709,6 +714,25 @@ def suppress_secret_not_a_secret(text: str, match: RawMatch) -> bool:
     if bare.isalpha() and (bare.islower() or (bare[:1].isupper() and bare[1:].islower())):
         return True
     return False
+
+
+#: A dose or a lab value's unit right after the number: "ASA 100 mg",
+#: "CRP 148 mg/L", "HCQ 200 mg" are a drug or a test, not a plate
+#: (rules-engine#238). Case-sensitive: "U" and "L" only as units.
+_DOSE_UNIT_AFTER = re.compile(
+    r"^[ \t]*(?:mg|mcg|µg|μg|ng|g|kg|ml|mL|dl|dL|l|L|IU|IE|U|mmol|µmol|μmol|mEq|cc|%)"
+    r"(?:/[A-Za-zµμ0-9]+)?(?![A-Za-z0-9])")
+
+
+def suppress_plate_before_unit(text: str, match: RawMatch) -> bool:
+    """A plate-shaped abbreviation and number followed by a unit is a dose or a
+    lab value, not a registration (rules-engine#238)."""
+    if match.pattern_def.entity_type != EntityType.LICENSE_PLATE:
+        return False
+    if not _DOSE_UNIT_AFTER.match(text[match.end:match.end + 12]):
+        return False
+    before, after = _get_context(text, match.start, match.end)
+    return not _PLATE_CUE_NEAR.search(before + after)
 
 
 def suppress_plate_as_currency_amount(text: str, match: RawMatch) -> bool:
@@ -1186,7 +1210,8 @@ _GROUP_AFTER = re.compile(r"^[,.]\d{3}(?!\d)")
 #: HL7 pipes or after "(N :"; or a quantity with its unit after it.
 _TECH_WORD_BEFORE = re.compile(
     r"(?<![A-Za-z0-9_])(?:build|version|policy\s+id|ticket(?:\s+[A-Za-z]{2,10})?"
-    r"|event|lease|pid|job|port|rfc|facture|invoice|r[ée]f[ée]rence|n[°º]"
+    # "EventID 4624", a Windows event (rules-engine#238).
+    r"|event(?:\s*(?:id|code))?|lease|pid|job|port|rfc|facture|invoice|r[ée]f[ée]rence|n[°º]"
     r"|tn|sae|uczestnik|subject|narratief|participant)"
     r"\.?\s*[:#=]?\s*[\"(«\[]?\s*\Z", re.IGNORECASE)
 _TECH_SHAPE_BEFORE = re.compile(
@@ -1206,6 +1231,9 @@ _POSTAL_UNIT_AFTER = re.compile(
     r"|\s*→\s*\d+\s*(?:bits?|bytes?)(?![A-Za-z])"           # 2048 → 3072 Bit
     r"|:\d|\|)", re.IGNORECASE)
 _PID_BEFORE = re.compile(r"[A-Za-z0-9_\-]\[\Z")
+#: The Windows event log's channel in front of an event number, in a SIEM row:
+#: "dc01 Security 4624 LogonType=2" (rules-engine#238). Capitalised only.
+_EVENT_CHANNEL_BEFORE = re.compile(r"(?<![A-Za-z0-9_])Security[ \t]+\Z")
 #: A standard's name as the letters of a lettered postcode: "RFC 5737" is
 #: not a Maltese one. Not BS or EN: those are Bristol and Enfield.
 _STANDARD_LETTERS = re.compile(r"^(?:RFC|ISO|IEC|DIN)\s?\d")
@@ -1231,6 +1259,8 @@ def suppress_postal_after_disqualifying_word(text: str, match: RawMatch) -> bool
             or _POSTAL_UNIT_AFTER.match(after) or _STANDARD_LETTERS.match(match.text)):
         return True
     if _PID_BEFORE.search(before) and after[:1] == "]":
+        return True
+    if _EVENT_CHANNEL_BEFORE.search(before):
         return True
     if _DATE_YEAR.match(match.text.strip()) and (
             _YEAR_RANGE_BEFORE.search(before) or _YEAR_RANGE_AFTER.match(after)):
@@ -2058,6 +2088,21 @@ _CREDENTIAL_KEY_WORDS = ("pass", "pwd", "pw", "pin", "otp", "passphrase",
                          "authorization", "authentication", "mdp")
 
 
+#: An IPv4 address, exactly.
+_IPV4_EXACT = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}\Z")
+#: Keys whose value is a reference, never a credential.
+_NOT_SECRET_KEYS = frozenset({"ticket", "incident", "case", "change", "request"})
+
+
+def _under_a_key(text: str, match: RawMatch, names: frozenset[str]) -> bool:
+    """True when the value is assigned to a key whose last word is in *names*."""
+    key = _assignment_key(text, match.start)
+    if key is None:
+        return False
+    words = _key_words(key).split()
+    return bool(words) and words[-1] in names
+
+
 def _under_a_credential_key(text: str, match: RawMatch) -> bool:
     """True when the value is assigned to a key whose last word names a
     credential: ``password=``, ``DB_PASSWORD:``, ``client_secret =``. A key
@@ -2372,7 +2417,7 @@ _TYPE_SUPPRESSORS: dict[EntityType, list[Callable[..., bool]]] = {
     EntityType.IBAN: [suppress_reference],
     EntityType.LICENSE_PLATE: [
         suppress_plate_in_compound, suppress_de_plate_unknown_district,
-        suppress_plate_as_currency_amount,
+        suppress_plate_as_currency_amount, suppress_plate_before_unit,
     ],
     EntityType.SECRET: [
         suppress_secret_over_structured, suppress_secret_not_a_secret,

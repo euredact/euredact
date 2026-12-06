@@ -121,6 +121,9 @@
    "Cypriot postal code — 4 digits",
    "Cypriot postal code — address structure"
   ],
+  "TAX_ID": [
+   "Cypriot TIC — 8 digits + letter, behind a tax label"
+  ],
   "VAT": [
    "Cypriot VAT — CY + 8 digits + letter"
   ]
@@ -252,6 +255,7 @@
    "Greek international phone — +30",
    "Greek landline — 2XX XXX XXXX",
    "Greek mobile phone — 69X XXXX XXXX",
+   "Greek mobile phone — 69XX XXXXXX",
    "Greek mobile phone — compact"
   ],
   "POSTAL_CODE": [
