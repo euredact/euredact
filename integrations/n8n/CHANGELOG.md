@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
+release is named with it, since detection changes arrive through it.
+
+## Unreleased
+
+### Added
+
+- **The euRedact node** *(rules-engine#242)*, with Detect, Redact and Restore.
+  - **Local rules** run on the n8n instance and send nothing. **Cloud** runs
+    them first and sends only the text they leave to the euRedact service.
+  - **Replacements:** label, mask, partial, and reversible tokens, optionally
+    the same token in every item from a token key in the credential.
+  - **Items:** every input item is processed. The output keeps the item's
+    fields and adds the result, paired to its input item. Continue on fail
+    gives a failed item its error and moves on.
+  - **Cloud requests** go through n8n's request helper with the euRedact
+    credential. They carry `X-Euredact-Client: n8n/<version>`, are retried on
+    rate limits and server errors, and are polled when the service answers
+    later.
+  - Bundles the euRedact core from this repository at the same commit (1.1.0
+    plus the unreleased 1.2.0 changes); no runtime dependencies.

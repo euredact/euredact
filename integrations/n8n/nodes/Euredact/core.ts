@@ -1,0 +1,20 @@
+/**
+ * The euRedact core, imported from its source in this repository and bundled
+ * into the node at build time (build/build.mjs): n8n Cloud accepts no runtime
+ * dependencies. Only the modules the node needs, never the package index,
+ * which would pull in the fetch-based cloud clients (rules-engine#242).
+ */
+
+export { EuRedact, restore, type CloudTransport } from "../../../../euredact-ts/src/sdk";
+export { EntityType, type Detection, type RedactResult } from "../../../../euredact-ts/src/types";
+export { CloudError } from "../../../../euredact-ts/src/cloud/errors";
+export {
+  cloudErrorFor,
+  failedJobError,
+  isQuota,
+  jobFailed,
+  peopleNumbers,
+  toResult,
+  type WireResult,
+} from "../../../../euredact-ts/src/cloud/wire";
+export { VERSION as SDK_VERSION } from "../../../../euredact-ts/src/version";
