@@ -15,6 +15,12 @@ narrative lives. Sections here use that vocabulary
 
 ### Added
 
+- **A cloud client per instance** *(rules-engine#242)*. `EuRedact(cloud_client=CloudClient(config))`: cloud
+  mode sends through that client instead of one built from `configure()`, so
+  one process can serve several accounts, each instance with its own key and
+  endpoint. Any client with the same two methods works; the
+  n8n node uses it to send through n8n's own request helpers.
+
 - **Naming the integration** *(rules-engine#235)*. `configure(client="n8n/0.1.0")`,
   or `EUREDACT_CLIENT`, sends an `X-Euredact-Client` header on every cloud
   request, so the service can tell which integration the traffic comes from:

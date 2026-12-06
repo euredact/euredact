@@ -974,6 +974,18 @@ class ReferentialMapper {
 }
 
 /** Options for {@link EuRedact.addCustomPattern} (rules-engine#216). */
+/**
+ * What cloud mode needs from a client: `CloudClient` is one. Pass your own to
+ * `new EuRedact({ cloudClient })` to use a configuration of its own instead of
+ * the one `configure()` set, or a transport of your own, such as an n8n node's
+ * request helpers (rules-engine#242). `redact` resolves to the service's answer
+ * parsed by `toResult`; `groupPeople` numbers a split document's people.
+ */
+export interface CloudTransport {
+  redact(text: string, options: { country: string; idempotencyKey?: string }): Promise<RedactResult>;
+  groupPeople(names: string[]): Promise<number[]>;
+}
+
 export interface CustomPatternOptions {
   /** A built-in validator's name ("luhn", "iban", ...) or a function of the
    *  matched text; a match it rejects is no candidate. */
@@ -1136,6 +1148,7 @@ export class EuRedact {
   private customNames = new Set<string>();
   private excludeTypes: Set<string>;
   private masking: Pick<RedactOptions, "maskStyle" | "maskChar" | "replacement">;
+  private cloudClient: CloudTransport | null;
 
   /**
    * @param options.maxInputLength Longest document `redact` accepts, in characters.
@@ -1148,6 +1161,11 @@ export class EuRedact {
    * @param options.maskStyle, options.maskChar, options.replacement The default
    *   replacement for every call on this instance; see `RedactOptions`. A
    *   per-call value overrides each (rules-engine#218).
+   * @param options.cloudClient The client cloud mode sends through, for every
+   *   call on this instance. Default: a `CloudClient` built from `configure()`.
+   *   Pass `new CloudClient(config)` to give an instance its own key and
+   *   endpoint, so one process can serve several accounts, or any
+   *   `CloudTransport` (rules-engine#242).
    */
   constructor(options?: {
     maxInputLength?: number;
@@ -1158,6 +1176,7 @@ export class EuRedact {
     maskStyle?: RedactOptions["maskStyle"];
     maskChar?: string | null;
     replacement?: RedactOptions["replacement"];
+    cloudClient?: CloudTransport | null;
   }) {
     this.maxInputLength = options?.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
     this.allowlist = normalizeAllowlist(options?.allowlist);
@@ -1166,6 +1185,7 @@ export class EuRedact {
     this.excludeTypes = normalizeExcludeTypes(options?.excludeTypes);
     checkMasking(options ?? {});
     this.masking = { maskStyle: options?.maskStyle, maskChar: options?.maskChar, replacement: options?.replacement };
+    this.cloudClient = options?.cloudClient ?? null;
   }
 
   /**
@@ -1307,7 +1327,6 @@ export class EuRedact {
    */
   private async redactViaCloud(text: string, options: RedactOptions): Promise<RedactResult> {
     const masking = this.maskingFor(options);
-    const { CloudClient } = await import("./cloud/client.js");
     const { CloudError, TooLargeError } = await import("./cloud/errors.js");
     const { resolveChunking, runChunked } = await import("./cloud/chunking.js");
     const countries = options.countries ?? null;
@@ -1337,7 +1356,7 @@ export class EuRedact {
     const allowed = this.allowedFor(options);
     const domains = this.domainsFor(options);
     const excluded = this.excludedFor(options);
-    const client = new CloudClient();
+    const client = this.cloudClient ?? new (await import("./cloud/client.js")).CloudClient();
 
     // Dates are always on, whatever detectDates says: that is the rules output
     // the model was trained against, and a date of birth the rules can place

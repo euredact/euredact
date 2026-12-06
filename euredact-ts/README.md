@@ -305,6 +305,7 @@ new EuRedact({
   maskStyle?: "label" | "mask" | "partial" | null,
   maskChar?: string | null,
   replacement?: ((d: Detection) => string) | null,
+  cloudClient?: CloudTransport | null,
 })
 ```
 
@@ -316,6 +317,7 @@ new EuRedact({
 | `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `excludeTypes` | `null` | Entity types never reported or masked, for every call on this instance. See [Excluding entity types](#excluding-entity-types). |
 | `maskStyle`, `maskChar`, `replacement` | `null` | The default replacement for every call on this instance; a per-call value overrides each. |
+| `cloudClient` | `null` | The client `mode: "cloud"` sends through, for every call on this instance. `new CloudClient(config)` gives the instance its own key and endpoint, so one process can serve several accounts without `configure()`. Any `CloudTransport` works (`redact(text, { country, idempotencyKey })` resolving to a `RedactResult`, and `groupPeople(names)`). Default: a `CloudClient` from `configure()`, per call. |
 
 The result cache, referential-integrity labels and custom patterns are all per
 instance, which is what makes one instance per tenant the right default.
@@ -332,7 +334,7 @@ Anything not listed here is internal and may change in a minor release.
 | Types and names | `EntityType`, `DetectionSource`, `LEGACY_TYPE_ALIASES`, `canonicalType`; types `Detection`, `RedactResult`, `RedactOptions`, `Exemption`, `CountryEvidence`, `Review`, `ChunkInfo`, `ChunkingOptions` |
 | BIC registry | `setBicRegistry`; type `BicRegistryProvider` — see [BIC detection](#bic-detection) |
 | Cloud configuration | `configure`, `getConfig`; types `ConfigureOptions`, `CloudConfig`, `CloudRedactOptions`, `CloudInfo`, `Unlocated`, `Usage`, `UsageFactor` — see [`configure()`](#configureoptions) |
-| Cloud clients | `CloudClient`, `Account`, `Jobs`, `CUSTOM_ID`; types `ApiClientOptions`, `AccountSummary`, `ApiKey`, `Budget`, `CreditEntry`, `Credits`, `Extra`, `Job`, `KeyRevocation`, `KeyUsage`, `UsageDay` — see [Account, past jobs and the batch list](#account-past-jobs-and-the-batch-list) |
+| Cloud clients | `CloudClient`, `Account`, `Jobs`, `CUSTOM_ID`; types `CloudTransport`, `ApiClientOptions`, `AccountSummary`, `ApiKey`, `Budget`, `CreditEntry`, `Credits`, `Extra`, `Job`, `KeyRevocation`, `KeyUsage`, `UsageDay` — see [Account, past jobs and the batch list](#account-past-jobs-and-the-batch-list) |
 | Batches | `Batches`, `BatchError`; types `Batch`, `BatchDocument`, `BatchResults`, `BatchStore`, `BatchesOptions`, `Cipher`, `DocumentOutcome` — see [Batches](#batches) |
 | Errors | `CloudError`, `NotConfiguredError`, `NotFoundError`, `InferenceFailedError`, `InsufficientCreditsError`, `QuotaExceededError`, `RateLimitedError`, `ResultExpiredError`, `TooLargeError` — see [Handling errors](#handling-errors) |
 

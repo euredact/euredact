@@ -825,3 +825,52 @@ def test_scores_and_the_review_land_on_the_original(wire):
 
 def test_a_rules_result_has_no_review(wire):
     assert euredact.EuRedact().redact(LEDGER, countries=["NL"]).review is None
+
+
+# -- a cloud client per instance (rules-engine#242) ---------------------------
+
+def _answer_for(text):
+    """The service's answer for the masked text it was sent: the one name."""
+    at = text.index("Bas Verhoeven")
+    return {"job_id": "job-1", "status": "succeeded", "redacted_text": text, "unlocated": [],
+            "entities": [{"start": at, "end": at + 13, "text": "Bas Verhoeven",
+                          "type": "PERSON_NAME", "source": "model"}]}
+
+
+def _own_client(key, seen):
+    def handler(request):
+        seen.append(request.headers["Authorization"])
+        return _response(200, _answer_for(json.loads(request.content)["text"]))
+    config = cloud_config.CloudConfig(api_key=key, base_url="https://api.test")
+    return CloudClient(config, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_each_instance_sends_through_its_own_client():
+    """Two accounts in one process, and no configure() at all: each instance
+    sends with its own key."""
+    seen_a, seen_b = [], []
+    a = euredact.EuRedact(cloud_client=_own_client("erk_a", seen_a))
+    b = euredact.EuRedact(cloud_client=_own_client("erk_b", seen_b))
+    ra = a.redact(DOC, countries=["BE"], mode="cloud", cache=False)
+    b.redact(DOC, countries=["BE"], mode="cloud", cache=False)
+    assert seen_a == ["Bearer erk_a"] and seen_b == ["Bearer erk_b"]
+    assert ra.source == "cloud" and "Bas Verhoeven" not in ra.redacted_text
+
+
+def test_any_client_with_redact_and_group_people_will_do():
+    calls = []
+
+    class Transport:
+        def redact(self, text, *, country, idempotency_key=None):
+            calls.append(country)
+            return _to_result(_answer_for(text), text=text)
+
+        def group_people(self, names):
+            return list(range(1, len(names) + 1))
+
+    from euredact.cloud.client import _to_result
+    r = euredact.EuRedact(cloud_client=Transport()).redact(
+        DOC, countries=["BE"], mode="cloud", cache=False, tokenize=True)
+    assert calls == ["BE"]
+    assert "Bas Verhoeven" not in r.redacted_text
+    assert euredact.restore(r.redacted_text, r.tokens) == DOC

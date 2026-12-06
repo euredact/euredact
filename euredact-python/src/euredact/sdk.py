@@ -13,6 +13,7 @@ import unicodedata
 import warnings
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Callable, Iterator, Mapping
 
@@ -959,7 +960,8 @@ _GROUP_MAX_NAMES = 2_000
 _GROUP_MAX_NAME_CHARS = 200
 
 
-def _number_people_over_parts(text: str, detections: list[Detection]) -> list[Detection]:
+def _number_people_over_parts(text: str, detections: list[Detection],
+                              client: object | None = None) -> list[Detection]:
     """Number the people of a document sent in parts over the whole document.
 
     Each part's answer numbers its own people, and nothing in it links two
@@ -983,8 +985,8 @@ def _number_people_over_parts(text: str, detections: list[Detection]) -> list[De
                   f"{_GROUP_MAX_NAME_CHARS} characters")
     else:
         try:
-            with CloudClient() as client:
-                number = dict(zip(names, client.group_people(names)))
+            with (nullcontext(client) if client is not None else CloudClient()) as cloud:
+                number = dict(zip(names, cloud.group_people(names)))
             reason = None
         except CloudError as exc:
             reason = str(exc)
@@ -1035,6 +1037,7 @@ class EuRedact:
         mask_style: str | None = None,
         mask_char: str | None = None,
         replacement: Callable[[Detection], str] | None = None,
+        cloud_client: object | None = None,
     ) -> None:
         """
         Args:
@@ -1056,7 +1059,15 @@ class EuRedact:
             mask_style, mask_char, replacement: The default replacement for
                 every call on this instance; see :meth:`redact`. A per-call
                 value overrides each (rules-engine#218).
+            cloud_client: The client cloud mode sends through, for every call
+                on this instance: ``CloudClient(config)`` gives the instance a
+                key and endpoint of its own, so one process can serve several
+                accounts. Anything with ``redact(text, country=...,
+                idempotency_key=...)`` and ``group_people(names)`` will do. The
+                instance does not close it. Default: a ``CloudClient`` per call,
+                from :func:`euredact.configure` (rules-engine#242).
         """
+        self._cloud_client = cloud_client
         self._engine = RuleEngine()
         self._cache = ResultCache()
         self._referential_mapper = ReferentialMapper()
@@ -1513,7 +1524,8 @@ class EuRedact:
                 "referential_integrity is not supported in cloud mode")
         split = resolve_chunking(chunking)
 
-        with CloudClient() as client:
+        with (nullcontext(self._cloud_client) if self._cloud_client is not None
+              else CloudClient()) as client:
             # Dates are always on, whatever detect_dates says: that is the
             # rules output the model was trained against, and a date of birth
             # the rules can place has no reason to travel. It is the one
@@ -1559,7 +1571,7 @@ class EuRedact:
             detections = [d if d.entity is None else replace(d, entity=None)
                           for d in detections]
         elif remote.cloud is not None and len(remote.cloud.chunks) > 1:
-            detections = _number_people_over_parts(text, detections)
+            detections = _number_people_over_parts(text, detections, self._cloud_client)
         token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
                         if tokenize else None)
         return replace(

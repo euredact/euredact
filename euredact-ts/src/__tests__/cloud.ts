@@ -232,6 +232,36 @@ test("a client name that is not a name and version is refused", () => {
   }
 });
 
+// ── A cloud client per instance (rules-engine#242) ───────────────────────
+
+testAsync("each instance sends through its own client", async () => {
+  reset();
+  const seen: string[] = [];
+  const own = (apiKey: string) => {
+    const client = new CloudClient({ apiKey, baseUrl: "https://api.test", timeoutMs: 1000, pollTimeoutMs: 1000, maxRetries: 0, headers: {} });
+    // The service's answer for the masked text it was sent: the one name.
+    const impl: typeof fetch = async (_url, init) => {
+      seen.push(new Headers(init?.headers as HeadersInit).get("Authorization") ?? "");
+      const sent = JSON.parse(String(init?.body)).text as string;
+      const at = sent.indexOf("Bas Verhoeven");
+      return new Response(JSON.stringify({
+        job_id: "job-1", status: "succeeded", redacted_text: sent, unlocated: [],
+        entities: [{ start: at, end: at + 13, text: "Bas Verhoeven", type: "PERSON_NAME", source: "model" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    return {
+      redact: (text: string, o: { country: string; idempotencyKey?: string }) =>
+        client.redact(text, { ...o, fetchImpl: impl }),
+      groupPeople: (names: string[]) => client.groupPeople(names, impl),
+    };
+  };
+  const a = await new EuRedact({ cloudClient: own("erk_a") }).redactAsync(DOC, { countries: ["BE"], mode: "cloud", cache: false });
+  await new EuRedact({ cloudClient: own("erk_b") }).redactAsync(DOC, { countries: ["BE"], mode: "cloud", cache: false });
+  assert.deepEqual(seen, ["Bearer erk_a", "Bearer erk_b"]);
+  assert.equal(a.source, "cloud");
+  assert.ok(!a.redactedText.includes("Bas Verhoeven"));
+});
+
 test("a trailing slash on baseUrl is normalised", () => {
   assert.equal(configure({ apiKey: "k", baseUrl: "https://api.test/" }).baseUrl,
                "https://api.test");
