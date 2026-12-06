@@ -161,6 +161,20 @@ narrative lives. Sections here use that vocabulary
   vectors against a stubbed service response (the vectors gain a
   `cloudResponse` field).
 
+### Changed
+
+- **Bundled BIC list: GLEIF's November 2026 mapping** *(rules-engine#228)*,
+  refreshed from October 2026 before 1.2.0, as before every minor release.
+  - **Prefixes:** 10,380 → 10,362; 19 added and 37 removed. Of these, 4 and
+    11 are letters-only codes, the only kind the list decides.
+  - **Now masked when written bare beside an IBAN:** `APNTCHZZ`, `TPEOPLPW`,
+    `MYFNBGSF`.
+  - **Removed letters-only codes** (among them `POBNSKBA`, Poštová banka, which
+    GLEIF lists under no other code) behave like any unlisted bank: masked
+    behind a `BIC`/`SWIFT` label, not on their own. The list follows GLEIF
+    exactly (#161).
+  - **NOTICE:** "database rights November 2026".
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

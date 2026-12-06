@@ -38,6 +38,10 @@ which both test suites run.
 - `mask_style` / `maskStyle` (`"label"`, `"mask"`, `"partial"`), `mask_char` / `maskChar` and `replacement`: mask a value in place (`**** **** **** ****`), show the last four of a long one (`**** **** **** 7034`), or write your own replacement, per call or as an instance default. Not combinable with `tokenize` or `referential_integrity`. *(rules-engine#218)*
 - One person, one token: in cloud mode, person-name spans the service marks as one person carry `Detection.entity`, and `tokenize` gives them one id with a letter per surface form (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). **Token format:** such tokens end in a lower-case letter; `result.tokens` also maps the bare id. A service that sends no entity numbers, rules mode and every other type are unchanged. *(rules-engine#233)*
 
+### Changed
+
+- The bundled BIC list follows GLEIF's November 2026 mapping: 10,362 prefixes, 19 added and 37 removed. Letters-only codes GLEIF dropped are masked behind a `BIC`/`SWIFT` label only, like any unlisted bank. *(rules-engine#228)*
+
 ### Fixed
 
 - The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*
