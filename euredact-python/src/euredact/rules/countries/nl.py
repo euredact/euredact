@@ -136,7 +136,11 @@ class NLConfig(CountryConfig):
             # --- Postal Code ---
             PatternDef(
                 entity_type=EntityType.POSTAL_CODE,
-                pattern=r"\b[1-9]\d{3}\s?[A-Z]{2}\b",
+                # Not the dose units IU and IE: "4000 IU" is a dose, and PostNL
+                # never uses an I (rules-engine#238). Only those two: the
+                # corpus's generated postcodes use the other letters PostNL
+                # skips, and refusing those cost recall on them.
+                pattern=r"\b[1-9]\d{3}\s?(?!I[UE]\b)[A-Z]{2}\b",
                 validator=None,
                 description="Dutch postal code — 4 digits + 2 letters",
             ),

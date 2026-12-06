@@ -14,6 +14,16 @@ class CYConfig(CountryConfig):
             PatternDef(entity_type=EntityType.NATIONAL_ID, pattern=r"\b\d{8}[A-Z]\b",
                        validator=None,
                        description="Cypriot TIC / ID — 8 digits + letter"),
+            # The same number behind a tax label is the TIC: "Αρ. Φορολογικής
+            # Ταυτότητας (TIC): 60917345R" was a NATIONAL_ID, since a label
+            # cannot retype a pattern the country supports. This candidate
+            # wins on the tax cue (rules-engine#238).
+            PatternDef(entity_type=EntityType.TAX_ID, pattern=r"\b\d{8}[A-Z]\b",
+                       validator=None,
+                       description="Cypriot TIC — 8 digits + letter, behind a tax label",
+                       context_keywords=["φορολογικ", "Φορολογικ", "ΦΟΡΟΛΟΓΙΚ", "TIC",
+                                         "Tax Identification", "tax identification"],
+                       requires_context=True),
             # IBAN
             PatternDef(entity_type=EntityType.IBAN,
                        pattern=r"\bCY\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b",

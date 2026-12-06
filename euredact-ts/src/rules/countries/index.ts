@@ -359,7 +359,7 @@ const NL: CountryConfig = {
     p(EntityType.PHONE, String.raw`\+31\s?[1-9]\d{0,2}[\s\-]?\d{3,4}[\s\-]?\d{3,4}\b`, null, "Dutch international phone — +31"),
     p(EntityType.PASSPORT, String.raw`\b[A-Z][A-Z0-9]{8}\b`, null, "Dutch passport — letter + 8 alphanumeric", PASSPORT_CONTEXT, true),
     p(EntityType.LICENSE_PLATE, String.raw`\b(?:[A-Z]{2}[\-\s]?\d{3}[\-\s]?[A-Z]|\d[\-\s]?[A-Z]{3}[\-\s]?\d{2}|\d{2}[\-\s]?[A-Z]{3}[\-\s]?\d|[A-Z]{2}[\-\s]?\d{2}[\-\s]?[A-Z]{2}|\d{2}[\-\s]?[A-Z]{2}[\-\s]?\d{2}|\d[\-\s]?[A-Z]{2}[\-\s]?\d{3})\b`, null, "Dutch license plate — various formats"),
-    p(EntityType.POSTAL_CODE, String.raw`\b[1-9]\d{3}\s?[A-Z]{2}\b`, null, "Dutch postal code — 4 digits + 2 letters"),
+    p(EntityType.POSTAL_CODE, String.raw`\b[1-9]\d{3}\s?(?!I[UE]\b)[A-Z]{2}\b`, null, "Dutch postal code — 4 digits + 2 letters"),
   ],
 };
 
@@ -756,6 +756,10 @@ const CY: CountryConfig = {
   name: "Cyprus",
   patterns: [
     p(EntityType.NATIONAL_ID, String.raw`\b\d{8}[A-Z]\b`, null, "Cypriot TIC / ID — 8 digits + letter"),
+    // The same number behind a tax label is the TIC; this candidate wins on the
+    // tax cue (rules-engine#238).
+    p(EntityType.TAX_ID, String.raw`\b\d{8}[A-Z]\b`, null, "Cypriot TIC — 8 digits + letter, behind a tax label",
+      ["φορολογικ", "Φορολογικ", "ΦΟΡΟΛΟΓΙΚ", "TIC", "Tax Identification", "tax identification"], true),
     p(EntityType.IBAN, String.raw`\bCY\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b`, "iban", "Cypriot IBAN — grouped"),
     p(EntityType.IBAN, String.raw`\bCY\d{26}\b`, "iban", "Cypriot IBAN — compact"),
     p(EntityType.VAT, String.raw`\bCY[\s.]?\d{8}[A-Z]\b`, null, "Cypriot VAT — CY + 8 digits + letter"),
@@ -902,6 +906,8 @@ const EL: CountryConfig = {
     p(EntityType.VAT, String.raw`\bEL[\s.]?\d{9}\b`, null, "Greek VAT — EL + 9 digits"),
     p(EntityType.PHONE, String.raw`\b69\d[\s\-]?\d{3,4}[\s\-]?\d{4}\b`, null, "Greek mobile phone — 69X XXXX XXXX"),
     p(EntityType.PHONE, String.raw`\b69\d{8}\b`, null, "Greek mobile phone — compact"),
+    // Ten digits split once elsewhere: "6944 127305" (rules-engine#238).
+    p(EntityType.PHONE, String.raw`\b69(?:\d{2}[\s\-]\d{6}|\d[\s\-]\d{7}|\d{3}[\s\-]\d{5})\b`, null, "Greek mobile phone — 69XX XXXXXX"),
     // 21-28: no Greek area code starts 20 or 29 (rules-engine#188).
     p(EntityType.PHONE, String.raw`\b2[1-8]\d{0,2}[\s\-]?\d{3,4}[\s\-]?\d{3,4}\b`, null, "Greek landline — 2XX XXX XXXX"),
     // A five-digit area code, "26510 74219": the pattern above allows at most

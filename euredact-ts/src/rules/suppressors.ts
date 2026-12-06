@@ -342,6 +342,9 @@ function suppressSecretNotASecret(text: string, match: RawMatch): boolean {
   // shape (rules-engine#152). A reference to where a secret is kept still is not one.
   if (underACredentialKey(text, match)) return bare.startsWith("${") || CONNECTION_WITH_REFERENCE.test(bare);
   if (NOT_A_SECRET.test(bare)) return true;
+  // An address is an address whatever line it is on, and a ticket is not a
+  // credential: "src=85.74.112.36", "ticket=INC-2026-11873" (rules-engine#238).
+  if (IPV4_EXACT.test(bare) || underAKey(text, match, NOT_SECRET_KEYS)) return true;
   if (URL_LIKE.test(bare) && !URL_WITH_CREDENTIALS.test(bare)) return true;
   if (LDAP_DN.test(bare)) return true;
   if (HYPHENATED_WORDS.test(bare)) return true;
@@ -361,6 +364,21 @@ function suppressSecretNotASecret(text: string, match: RawMatch): boolean {
  * European currency codes are all consonants: "2297 DKK" read as a Spanish plate
  * 487 times across the corpus.
  */
+/**
+ * A dose or a lab value's unit right after the number: "ASA 100 mg", "CRP 148
+ * mg/L" are a drug or a test, not a plate (rules-engine#238). Case-sensitive.
+ */
+const DOSE_UNIT_AFTER = /^[ \t]*(?:mg|mcg|µg|μg|ng|g|kg|ml|mL|dl|dL|l|L|IU|IE|U|mmol|µmol|μmol|mEq|cc|%)(?:\/[A-Za-zµμ0-9]+)?(?![A-Za-z0-9])/;
+
+/** A plate-shaped abbreviation and number followed by a unit, unless a plate cue
+ *  is near (rules-engine#238). */
+function suppressPlateBeforeUnit(text: string, match: RawMatch): boolean {
+  if (match.patternDef.entityType !== EntityType.LICENSE_PLATE) return false;
+  if (!DOSE_UNIT_AFTER.test(cpAfter(text, match.end, 12))) return false;
+  const [before, after] = getContext(text, match.start, match.end);
+  return !PLATE_CUE_NEAR.test(before + after);
+}
+
 function suppressPlateAsCurrencyAmount(text: string, match: RawMatch): boolean {
   if (match.patternDef.entityType !== EntityType.LICENSE_PLATE) return false;
   if (CURRENCY_CODE_TAIL.test(match.text)) return true;
@@ -705,7 +723,7 @@ const NOT_POSTAL_BEFORE =
  * with its unit after it. Kept in sync with the Python SDK.
  */
 const TECH_WORD_BEFORE =
-  /(?<![A-Za-z0-9_])(?:build|version|policy\s+id|ticket(?:\s+[A-Za-z]{2,10})?|event|lease|pid|job|port|rfc|facture|invoice|r[ée]f[ée]rence|n[°º]|tn|sae|uczestnik|subject|narratief|participant)\.?\s*[:#=]?\s*["(«[]?\s*$/i;
+  /(?<![A-Za-z0-9_])(?:build|version|policy\s+id|ticket(?:\s+[A-Za-z]{2,10})?|event(?:\s*(?:id|code))?|lease|pid|job|port|rfc|facture|invoice|r[ée]f[ée]rence|n[°º]|tn|sae|uczestnik|subject|narratief|participant)\.?\s*[:#=]?\s*["(«[]?\s*$/i;
 const TECH_SHAPE_BEFORE = new RegExp("(?:" + [
   String.raw`"[A-Za-z_]*(?:id|port)"\s*:\s*"?`,          // "parent_id": 4400
   String.raw`(?<![A-Za-z0-9])[A-Z_]*PORT\s*[:=]\s*"?`,   // DB_PORT: "5432"
@@ -720,6 +738,9 @@ const TECH_SHAPE_BEFORE = new RegExp("(?:" + [
 const POSTAL_UNIT_AFTER =
   /^(?:\s?(?:ms|s|sec|secs|seconds?|secondes?|sekunden|sek|min|bits?|bytes?|kb|mb|gb|tb|kbps|mbps|px|%|records|rows|entries|datensätze|einträge|micrograms|µg|ug|mg|mmol|fl)(?![A-Za-zÀ-ÿ])|\s*→\s*\d+\s*(?:bits?|bytes?)(?![A-Za-z])|:\d|\|)/i;
 const PID_BEFORE = /[A-Za-z0-9_\-]\[$/;
+/** The Windows event log's channel in front of an event number, in a SIEM row:
+ *  "dc01 Security 4624 LogonType=2" (rules-engine#238). Capitalised only. */
+const EVENT_CHANNEL_BEFORE = /(?<![A-Za-z0-9_])Security[ \t]+$/;
 /** A standard's name as the letters of a lettered postcode: "RFC 5737". Not
  *  BS or EN: those are Bristol and Enfield. */
 const STANDARD_LETTERS = /^(?:RFC|ISO|IEC|DIN)\s?\d/;
@@ -742,6 +763,7 @@ function suppressPostalAfterDisqualifyingWord(text: string, match: RawMatch): bo
   if (TECH_WORD_BEFORE.test(before) || TECH_SHAPE_BEFORE.test(before) || POSTAL_UNIT_AFTER.test(after)
     || STANDARD_LETTERS.test(match.text)) return true;
   if (PID_BEFORE.test(before) && after.startsWith("]")) return true;
+  if (EVENT_CHANNEL_BEFORE.test(before)) return true;
   if (DATE_YEAR.test(match.text.trim()) && (YEAR_RANGE_BEFORE.test(before) || YEAR_RANGE_AFTER.test(after))) return true;
   return RECENT_YEAR.test(match.text.trim())
     && (YEAR_WORD_BEFORE.test(before) || YEAR_VERB_BEFORE.test(before))
@@ -1515,6 +1537,19 @@ const CREDENTIAL_KEY_WORDS = ["pass", "pwd", "pw", "pin", "otp", "passphrase", "
 
 /** The value is assigned to a key whose last word names a credential:
  *  `password=`, `client_secret =`; not `Passwort-Richtlinie`, `secret_name`. */
+/** An IPv4 address, exactly. */
+const IPV4_EXACT = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+/** Keys whose value is a reference, never a credential. */
+const NOT_SECRET_KEYS = new Set(["ticket", "incident", "case", "change", "request"]);
+
+/** The value is assigned to a key whose last word is in `names`. */
+function underAKey(text: string, match: RawMatch, names: Set<string>): boolean {
+  const key = assignmentKey(text, match.start);
+  if (key === null) return false;
+  const words = keyWords(key).trim().split(" ");
+  return words.length > 0 && names.has(words[words.length - 1]);
+}
+
 function underACredentialKey(text: string, match: RawMatch): boolean {
   const keywords = match.patternDef.contextKeywords;
   const key = keywords.length > 0 ? assignmentKey(text, match.start) : null;
@@ -1768,7 +1803,7 @@ const TYPE_SUPPRESSORS: Partial<Record<string, Suppressor[]>> = {
   [EntityType.POSTAL_CODE]: [suppressCurrency, suppressUnits, suppressMath, suppressLegal, suppressYearAsPostal, suppressPostalAfterDisqualifyingWord, suppressPostalInsideIban, suppressPostalAsHouseNumber, suppressPostalInLongerIdentifier, suppressReference],
   [EntityType.BIC]: [suppressBicWithoutEvidence],
   [EntityType.BANK_ACCOUNT]: [suppressReference],
-  [EntityType.LICENSE_PLATE]: [suppressPlateInCompound, suppressDePlateUnknownDistrict, suppressPlateAsCurrencyAmount],
+  [EntityType.LICENSE_PLATE]: [suppressPlateInCompound, suppressDePlateUnknownDistrict, suppressPlateAsCurrencyAmount, suppressPlateBeforeUnit],
   [EntityType.SECRET]: [suppressSecretOverStructured, suppressSecretNotASecret],
   [EntityType.CHAMBER_OF_COMMERCE]: [suppressReference],
   [EntityType.MAC_ADDRESS]: [suppressMacInReference],

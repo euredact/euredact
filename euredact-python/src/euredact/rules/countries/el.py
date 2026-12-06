@@ -35,6 +35,12 @@ class ELConfig(CountryConfig):
                        pattern=r"\b69\d{8}\b",
                        validator=None, description="Greek mobile phone — compact"),
             PatternDef(entity_type=EntityType.PHONE,
+                       # Ten digits split once elsewhere: "6944 127305",
+                       # "694 7182536", "69447 18253". "6944 127305" passed the
+                       # Austrian SVNR check instead (rules-engine#238).
+                       pattern=r"\b69(?:\d{2}[\s\-]\d{6}|\d[\s\-]\d{7}|\d{3}[\s\-]\d{5})\b",
+                       validator=None, description="Greek mobile phone — 69XX XXXXXX"),
+            PatternDef(entity_type=EntityType.PHONE,
                        # 21-28: no Greek area code starts 20 or 29, and
                        # without this "2026-014482", a year-prefixed case
                        # number, was a Greek landline (rules-engine#188).

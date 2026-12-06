@@ -97,6 +97,12 @@ export const CUES: Array<[EntityType, RegExp]> = [
   [EntityType.NATIONAL_ID,
    /(?<![A-Za-z0-9_])(?:bsn(?!r)|burgerservicenummer(?:\s*\(bsn\))?|personnummer|rijksregisternummer|nationaal\s*nummer|numéro\s*national|national\s*(?:id|number)|identiteitsnummer|henkilötunnus|kennitala|cpr(?:-?nummer|-?nr)?|nif|nie|dnie?(?![A-Za-z]|[^\x00-\x7F])|rr|nn|nir|insz|niss|nis|matricule|id\s*card(?:\s*(?:no|nr|number))?|ausweisnummer|personalausweis|osobní\s*číslo|ЕГН|EGN|dow[óo]d(?:u|em)?\s*osobist(?:y|ego|ym)|nr\s*dowodu|ahv(?:-?(?:nr|nummer))?|avs)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 
+  // Greek and Cypriot tax registration: "Αρ. Φορολογικής Ταυτότητας (TIC)" is a
+  // tax number, and the identity-card cue below would read its second word
+  // (rules-engine#238). Before that cue, since the first match wins.
+  [EntityType.TAX_ID,
+   /(?<![A-Za-z0-9_])(?:(?:αρ\.?\s*)?φορολογικ(?:ής|ού|ός)\s*(?:ταυτότητας|μητρώου|αριθμ(?:ός|ού))(?:\s*\(tic\))?|tax\s*identification\s*code)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+
   // Cyprus: "ID number" in both official languages, plus the Greek abbreviation
   // ΑΔΤ (Αστυνομική Ταυτότητα). Neither has a phone reading.
   [EntityType.NATIONAL_ID,
@@ -176,7 +182,7 @@ export const CUES: Array<[EntityType, RegExp]> = [
   // only thing that identifies one, which is why the engine emits this type
   // from here and nowhere else.
   [EntityType.INTERNAL_ID,
-   /(?<![A-Za-z0-9_])(?:medarbejdernummer|ansattnummer|anställningsnummer|personalnummer|personeelsnummer|matricule\s*salarié|employee\s*(?:no|number|id)|badge(?:\s*(?:no|number))?|betriebsstätten(?:nr|nummer)|grundstücks(?:nr|nummer)|dossier-?(?:nr|nummer)|aktenzeichen|schade(?:claim|nummer|dossier)|schadens?-?(?:nummer|nr)|num[ée]ro\s*de\s*sinistre|numero\s*(?:di\s*)?sinistro|n[úu]mero\s*de\s*siniestro|skade(?:nummer|sag)|claim\s*(?:no|number|id)|collar|osobní\s*(?:číslo\s*)?zaměstnance)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+   /(?<![A-Za-z0-9_])(?:medarbejdernummer|ansattnummer|anställningsnummer|personalnummer|personeelsnummer|matricule\s*salarié|employee\s*(?:no|number|id)|badge(?:\s*(?:no|number))?|betriebsstätten(?:nr|nummer)|grundstücks(?:nr|nummer)|dossier-?(?:nr|nummer)|aktenzeichen|schade(?:claim|nummer|dossier)|schadens?-?(?:nummer|nr)|num[ée]ro\s*de\s*sinistre|numero\s*(?:di\s*)?sinistro|n[úu]mero\s*de\s*siniestro|skade(?:nummer|sag)|claim\s*(?:no|number|id)|collar|osobní\s*(?:číslo\s*)?zaměstnance|κωδ(?:ικός|\.)?\s*πελάτη(?:\s*\(cif\))?|αρ(?:ιθμός|\.)?\s*μητρώου\s*εργοδότη(?:\s*e-?εφκα)?|αρ(?:ιθμός|\.)?\s*κάρτας\s*ανεργίας|αρ(?:ιθμός|\.)?\s*ενεργητικο[υύ]|α\.?\s?μ\.?\s+δ\.?\s?σ\.?(?:\s?[α-ω]\.?)?)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 
   // Credential. Typed SECRET because that is the type this SDK has; the
   // training pipeline's report asks for CREDENTIAL, which does not exist here.

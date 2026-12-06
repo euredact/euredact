@@ -172,6 +172,13 @@ CUES: tuple[tuple[EntityType, re.Pattern[str]], ...] = (
         # forms are spelled out: the run-on cannot cross the hyphen.
         r"|ahv(?:-?(?:nr|nummer))?|avs)"
         + _SEP, re.IGNORECASE)),
+    # Greek and Cypriot tax registration: "Αρ. Φορολογικής Ταυτότητας (TIC)" is
+    # a tax number, and the identity-card cue below would read its second word
+    # (rules-engine#238). Before that cue, since the first match wins.
+    (EntityType.TAX_ID, re.compile(
+        _B + r"(?:(?:αρ\.?\s*)?φορολογικ(?:ής|ού|ός)"
+        r"\s*(?:ταυτότητας|μητρώου|αριθμ(?:ός|ού))(?:\s*\(tic\))?"
+        r"|tax\s*identification\s*code)" + _SEP, re.IGNORECASE)),
     # Cyprus: "ID number" in both official languages, plus the Greek
     # abbreviation ΑΔΤ (Αστυνομική Ταυτότητα). Neither has a phone reading.
     (EntityType.NATIONAL_ID, re.compile(
@@ -348,7 +355,14 @@ CUES: tuple[tuple[EntityType, re.Pattern[str]], ...] = (
         r"|claim\s*(?:no|number|id)"
         # A garda's or police officer's collar number (rules-engine#111).
         r"|collar"
-        r"|osobní\s*(?:číslo\s*)?zaměstnance)" + _SEP, re.IGNORECASE)),
+        r"|osobní\s*(?:číslo\s*)?zaměstnance"
+        # Greek registers that have no shape of their own: a customer code, an
+        # employer's e-ΕΦΚΑ register number, an unemployment card, an asset
+        # number, a lawyer's bar number ("ΑΜ ΔΣΠ", "Α.Μ. Δ.Σ. Ηρακλείου").
+        # Without them each was a phone or a postal code (rules-engine#238).
+        r"|κωδ(?:ικός|\.)?\s*πελάτη(?:\s*\(cif\))?|αρ(?:ιθμός|\.)?\s*μητρώου\s*εργοδότη(?:\s*e-?εφκα)?"
+        r"|αρ(?:ιθμός|\.)?\s*κάρτας\s*ανεργίας|αρ(?:ιθμός|\.)?\s*ενεργητικο[υύ]"
+        r"|α\.?\s?μ\.?\s+δ\.?\s?σ\.?(?:\s?[α-ω]\.?)?)" + _SEP, re.IGNORECASE)),
 
     # ── Credential ─────────────────────────────────────────────────────
     # An activation code or one-time credential. Typed SECRET because that is
