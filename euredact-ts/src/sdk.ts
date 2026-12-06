@@ -254,6 +254,13 @@ const TOKEN_MAX_DRAWS = 100;
  */
 export const KEYED_TOKEN_SUFFIX_LENGTH = 12;
 const KEYED_TOKEN_DOMAIN = new TextEncoder().encode("euredact-token-v1\u0000");
+/**
+ * Length of a keyed person form's tag (rules-engine#233). Two forms of one
+ * person deriving one tag would throw; 26**5 is about 11.9 million.
+ */
+export const PERSON_FORM_TAG_LENGTH = 5;
+const PERSON_FORM_ALPHABET = "abcdefghijklmnopqrstuvwxyz";
+const PERSON_FORM_DOMAIN = new TextEncoder().encode("euredact-person-form-v1\u0000");
 const MIN_TOKEN_KEY_BYTES = 16;
 
 /** `key` as bytes (a string is UTF-8), refused if shorter than 16 bytes. */
@@ -277,26 +284,43 @@ export function tokenKeyBytes(key: string | Uint8Array): Uint8Array {
  * `keyed_token_suffix` derives the same characters from the same bytes.
  */
 export function keyedTokenSuffix(key: Uint8Array, entityType: string, value: string): string {
+  return keyedChars(key, KEYED_TOKEN_DOMAIN, entityType, value, TOKEN_ALPHABET, KEYED_TOKEN_SUFFIX_LENGTH);
+}
+
+/**
+ * The lower-case tag of `value` as a keyed person form (rules-engine#233),
+ * derived as `keyedTokenSuffix` is under its own domain
+ * `euredact-person-form-v1`, into a-z: the same key and form give the same tag
+ * in every call, so a token never stands for two forms. The Python SDK's
+ * `keyed_form_tag` gives the same letters.
+ */
+export function keyedFormTag(key: Uint8Array, entityType: string, value: string): string {
+  return keyedChars(key, PERSON_FORM_DOMAIN, entityType, value, PERSON_FORM_ALPHABET, PERSON_FORM_TAG_LENGTH);
+}
+
+function keyedChars(
+  key: Uint8Array, domain: Uint8Array, entityType: string, value: string, alphabet: string, length: number,
+): string {
   const enc = new TextEncoder();
   const type = enc.encode(entityType), val = enc.encode(value);
-  const message = new Uint8Array(KEYED_TOKEN_DOMAIN.length + type.length + 1 + val.length + 1);
-  message.set(KEYED_TOKEN_DOMAIN, 0);
-  message.set(type, KEYED_TOKEN_DOMAIN.length);
-  message[KEYED_TOKEN_DOMAIN.length + type.length] = 0;
-  message.set(val, KEYED_TOKEN_DOMAIN.length + type.length + 1);
-  const size = TOKEN_ALPHABET.length;
+  const message = new Uint8Array(domain.length + type.length + 1 + val.length + 1);
+  message.set(domain, 0);
+  message.set(type, domain.length);
+  message[domain.length + type.length] = 0;
+  message.set(val, domain.length + type.length + 1);
+  const size = alphabet.length;
   const limit = 256 - (256 % size);
-  let suffix = "";
-  for (let block = 0; suffix.length < KEYED_TOKEN_SUFFIX_LENGTH; block++) {
+  let out = "";
+  for (let block = 0; out.length < length; block++) {
     message[message.length - 1] = block;
     for (const byte of hmacSha256(key, message)) {
       if (byte < limit) {
-        suffix += TOKEN_ALPHABET[byte % size];
-        if (suffix.length === KEYED_TOKEN_SUFFIX_LENGTH) break;
+        out += alphabet[byte % size];
+        if (out.length === length) break;
       }
     }
   }
-  return suffix;
+  return out;
 }
 
 function escapeRegExp(s: string): string {
@@ -320,25 +344,113 @@ function escapeRegExp(s: string): string {
  * exactly such a document, and a fresh token colliding with an old one would
  * make `restore()` put the wrong value back.
  */
+/**
+ * The letter of a person's `n`-th form: a ... z, then aa, ab, ... Lower case,
+ * so it can never be read as part of the id, whose alphabet is upper case and
+ * digits (rules-engine#233).
+ */
+export function formLetter(n: number): string {
+  let letters = "";
+  for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) {
+    letters = String.fromCharCode(97 + ((k - 1) % 26)) + letters;
+  }
+  return letters;
+}
+
 export class TokenMapper {
   private byValue = new Map<string, string>();
   private taken = new Set<string>();
   /** Token -> original value, for `RedactResult.tokens`. */
   readonly tokens: Record<string, string> = {};
 
-  /** With a `key`, tokens are derived, not drawn (rules-engine#210). */
-  constructor(text: string, detections: Detection[], private readonly key: Uint8Array | null = null) {
+  /** A person's id, by type and entity (rules-engine#233). */
+  private personId = new Map<string, string>();
+  /** A person id's forms and their letters. */
+  private letters = new Map<string, Map<string, string>>();
+
+  /**
+   * With a `key`, tokens are derived, not drawn (rules-engine#210). A span the
+   * service marked as one person (`Detection.entity`) is labelled by the
+   * person: one id, then a lower-case letter per surface form in order of
+   * first appearance (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). The bare id
+   * maps to the first form, so a reply that drops the letter still restores.
+   * With a key, the id is derived from the person's first form and each
+   * form's letters from the form itself (`keyedFormTag`), so a token means the
+   * same form in every call and mappings from several calls can be merged
+   * (rules-engine#233).
+   */
+  constructor(
+    text: string,
+    detections: Detection[],
+    private readonly key: Uint8Array | null = null,
+    // With groupNames off, the service's person numbers are ignored and every
+    // value gets its own token, as before rules-engine#233.
+    private readonly groupNames: boolean = true,
+  ) {
     const types = [...new Set(detections.map(d => String(d.entityType)))].sort();
-    if (types.length === 0) return;
-    const shaped = new RegExp(
-      `(?:${types.map(escapeRegExp).join("|")})_[${TOKEN_ALPHABET}]{${TOKEN_SUFFIX_LENGTH}}`,
-      "g",
-    );
-    for (const m of text.matchAll(shaped)) this.taken.add(m[0]);
+    if (types.length > 0) {
+      const shaped = new RegExp(
+        `(?:${types.map(escapeRegExp).join("|")})_[${TOKEN_ALPHABET}]{${TOKEN_SUFFIX_LENGTH}}`,
+        "g",
+      );
+      for (const m of text.matchAll(shaped)) this.taken.add(m[0]);
+    }
+    // Labels are asked for right to left, so the order of a person's forms is
+    // fixed here rather than by the calls.
+    for (const d of [...detections].sort((a, b) => a.start - b.start || b.end - a.end)) {
+      if (d.entity !== undefined && this.groupNames) this.personForm(d, text.slice(d.start, d.end));
+    }
+  }
+
+  /** The token of `value` as a form of the person `det` belongs to. */
+  private personForm(det: Detection, value: string): string {
+    const label = String(det.entityType);
+    const person = `${label}\u0000${det.entity}`;
+    let base = this.personId.get(person);
+    if (base === undefined) {
+      if (this.key !== null) {
+        base = `${label}_${keyedTokenSuffix(this.key, label, value)}`;
+        const holder = this.tokens[base];
+        if (holder !== undefined && holder !== value) throw new Error(`two different ${label} values derived the same keyed token`);
+      } else {
+        base = this.draw(`${label}_`);
+      }
+      this.personId.set(person, base);
+      if (this.tokens[base] === undefined) this.tokens[base] = value;
+    }
+    let forms = this.letters.get(base);
+    if (forms === undefined) this.letters.set(base, forms = new Map());
+    let letter = forms.get(value);
+    if (letter === undefined) {
+      if (this.key === null) {
+        letter = formLetter(forms.size);
+      } else {
+        letter = keyedFormTag(this.key, label, value);
+        if ([...forms.values()].includes(letter)) throw new Error(`two forms of one ${label} derived the same keyed tag`);
+      }
+      forms.set(value, letter);
+      this.tokens[base + letter] = value;
+    }
+    return base + letter;
+  }
+
+  /** A fresh random token with `prefix`, clear of every token taken. */
+  private draw(prefix: string): string {
+    for (let draws = 0; draws < TOKEN_MAX_DRAWS; draws++) {
+      let suffix = "";
+      for (let i = 0; i < TOKEN_SUFFIX_LENGTH; i++) suffix += TOKEN_ALPHABET[randomIndex(TOKEN_ALPHABET.length)];
+      const token = prefix + suffix;
+      if (!this.taken.has(token)) {
+        this.taken.add(token);
+        return token;
+      }
+    }
+    throw new Error(`could not mint a unique token with prefix ${JSON.stringify(prefix)} after ${TOKEN_MAX_DRAWS} draws`);
   }
 
   /** Return the token for `value`, minting one on first sight. */
   getToken = (det: Detection, value: string): string => {
+    if (det.entity !== undefined && this.groupNames) return this.personForm(det, value);
     let token = this.byValue.get(value);
     if (token === undefined && this.key !== null) {
       const label = String(det.entityType);
@@ -349,21 +461,7 @@ export class TokenMapper {
       this.byValue.set(value, token);
       this.tokens[token] = value;
     } else if (token === undefined) {
-      const prefix = `${det.entityType}_`;
-      let draws = 0;
-      do {
-        if (draws++ >= TOKEN_MAX_DRAWS) {
-          throw new Error(
-            `could not mint a unique token with prefix ${JSON.stringify(prefix)} after ${TOKEN_MAX_DRAWS} draws`,
-          );
-        }
-        let suffix = "";
-        for (let i = 0; i < TOKEN_SUFFIX_LENGTH; i++) {
-          suffix += TOKEN_ALPHABET[randomIndex(TOKEN_ALPHABET.length)];
-        }
-        token = prefix + suffix;
-      } while (this.taken.has(token));
-      this.taken.add(token);
+      token = this.draw(`${det.entityType}_`);
       this.byValue.set(value, token);
       this.tokens[token] = value;
     }
@@ -762,6 +860,57 @@ function checkMasking(options: Pick<RedactOptions, "maskStyle" | "maskChar" | "r
   }
 }
 
+/** What `POST /v1/people/group` accepts (rules-engine#233). */
+const GROUP_MAX_NAMES = 2_000;
+const GROUP_MAX_NAME_CHARS = 200;
+
+/**
+ * Number the people of a document sent in parts over the whole document.
+ * Each part's answer numbers its own people, and nothing in it links two
+ * parts, so those numbers are dropped. The distinct person names, in document
+ * order, go to `POST /v1/people/group`, which numbers them as the service
+ * numbers a document sent whole; every person span takes its name's number.
+ * When that fails (a gateway without the endpoint, an error after retries, too
+ * many names) the person spans get no number, so they are labelled by exact
+ * text as before 1.2.0, with a warning (rules-engine#233).
+ */
+async function numberPeopleOverParts(
+  text: string,
+  detections: Detection[],
+  client: { groupPeople(names: string[]): Promise<number[]> },
+  cloudError: new (...args: never[]) => Error,
+): Promise<Detection[]> {
+  const isPerson = (d: Detection): boolean => d.entityType === EntityType.PERSON_NAME;
+  if (!detections.some(isPerson)) return detections;
+  const names = [...new Set(detections.filter(isPerson).map(d => text.slice(d.start, d.end)))];
+  const number = new Map<string, number>();
+  let reason: string | null = null;
+  // The limit counts characters as the service does: code points.
+  if (names.length > GROUP_MAX_NAMES || names.some(n => [...n].length > GROUP_MAX_NAME_CHARS)) {
+    reason = `over ${GROUP_MAX_NAMES} names, or a name over ${GROUP_MAX_NAME_CHARS} characters`;
+  } else {
+    try {
+      const numbers = await client.groupPeople(names);
+      names.forEach((n, i) => number.set(n, numbers[i]));
+    } catch (e) {
+      if (!(e instanceof cloudError)) throw e;
+      reason = e.message;
+    }
+  }
+  if (reason !== null) {
+    console.warn(
+      `[euredact] the people of a document sent in parts could not be numbered across the parts ` +
+      `(${reason}); its names are labelled by exact text`,
+    );
+  }
+  return detections.map((d) => {
+    if (!isPerson(d)) return d;
+    const { entity: _dropped, ...rest } = d;
+    const n = number.get(text.slice(d.start, d.end));
+    return n === undefined ? rest : { ...rest, entity: n };
+  });
+}
+
 /** Two label schemes for the same spans cannot both apply. */
 function checkLabelOptions(options: RedactOptions): void {
   if (options.tokenize && options.referentialIntegrity) {
@@ -772,6 +921,9 @@ function checkLabelOptions(options: RedactOptions): void {
   if (options.tokenKey !== undefined) {
     if (!options.tokenize) throw new Error("tokenKey applies to tokenize: true only");
     tokenKeyBytes(options.tokenKey);
+  }
+  if (options.groupNames !== undefined && !options.groupNames && !options.tokenize) {
+    throw new Error("groupNames applies to tokenize: true only");
   }
 }
 
@@ -870,6 +1022,15 @@ export interface RedactOptions {
    * result.
    */
   tokenKey?: string | Uint8Array;
+  /**
+   * With `tokenize`, one person's names share one token id, a letter per form
+   * (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`), when the cloud service numbers
+   * them (`Detection.entity`). `false` gives every exact text its own token,
+   * as before 1.2.0: for legal or audit work, where two people under one id is
+   * unacceptable and a few unjoined variants are fine, or for a downstream
+   * that expects one token per exact form. Default `true` (rules-engine#233).
+   */
+  groupNames?: boolean;
   /**
    * Values never to redact, matched whole and case-insensitively against each
    * detection. Merged with the instance's allowlist.
@@ -1213,13 +1374,30 @@ export class EuRedact {
     const exempted = cut.length === 0 ? byRule
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
+    const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
+    const people = !grouping
+      // The person numbers serve the tokens only; nothing else reads them, so
+      // they are not reported (rules-engine#233).
+      ? detections.map((d) => {
+        if (d.entity === undefined) return d;
+        const { entity: _dropped, ...rest } = d;
+        return rest;
+      })
+      : (remote.cloud?.chunks?.length ?? 0) > 1
+        ? await numberPeopleOverParts(text, detections, client, CloudError)
+        : detections;
     const tokenMapper = options.tokenize
-      ? new TokenMapper(text, detections, options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey))
+      ? new TokenMapper(
+        text,
+        people,
+        options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey),
+        options.groupNames ?? true,
+      )
       : null;
     return {
       ...local,
-      redactedText: applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
-      detections,
+      redactedText: applyReplacements(text, people, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
+      detections: people,
       source: "cloud",
       tokens: tokenMapper ? tokenMapper.tokens : {},
       exempted,
@@ -1370,7 +1548,12 @@ export class EuRedact {
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 
     const tokenMapper = tokenize
-      ? new TokenMapper(text, detections, options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey))
+      ? new TokenMapper(
+        text,
+        detections,
+        options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey),
+        options.groupNames ?? true,
+      )
       : null;
     const redacted = applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(referentialIntegrity, tokenMapper));
 

@@ -39,11 +39,39 @@ def conformance_sdk():
 _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domains",
                  "excludeTypes": "exclude_types",
                  "allowPatterns": "allow_patterns", "maskStyle": "mask_style",
-                 "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key"}
+                 "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key",
+                 "groupNames": "group_names"}
 
 
-def _redact(sdk, case):
+def _fake_cloud(monkeypatch, payload):
+    """Answer every cloud request with *payload*, through the real parser."""
+    from euredact.cloud import config as cloud_config
+    from euredact.cloud.client import _to_result
+
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def redact(self, text, **kw):
+            return _to_result(payload, text=text)
+
+    cloud_config.configure(api_key="erk_conformance", base_url="https://api.test")
+    monkeypatch.setattr("euredact.cloud.client.CloudClient", FakeClient)
+
+
+def _redact(sdk, case, monkeypatch=None):
     options = {_OPTION_NAMES[k]: v for k, v in (case.get("options") or {}).items()}
+    if case.get("cloudResponse") is not None:
+        # The service's answer is given by the case: mode="cloud" through a fake.
+        _fake_cloud(monkeypatch, case["cloudResponse"])
+        return EuRedact().redact(case["text"], countries=case.get("countries"),
+                                 mode="cloud", cache=False, **options)
     if case.get("customPatterns"):
         # Registrations are per instance, so a case that makes some gets its own.
         sdk = EuRedact()
@@ -68,8 +96,8 @@ def _detections_by_type(result) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
-def test_conformance_vector(conformance_sdk, case):
-    result = _redact(conformance_sdk, case)
+def test_conformance_vector(conformance_sdk, case, monkeypatch):
+    result = _redact(conformance_sdk, case, monkeypatch)
     got = _detections_by_type(result)
 
     if "expectRedactedText" in case:

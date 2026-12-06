@@ -736,6 +736,12 @@ KEYED_TOKEN_SUFFIX_LENGTH = 12
 #: Separates this derivation from any other use of the same key; versioned so
 #: a future change cannot silently re-map existing tokens.
 _KEYED_TOKEN_DOMAIN = b"euredact-token-v1\x00"
+#: Length of a keyed person form's tag (rules-engine#233). Two forms of one
+#: person deriving one tag would raise; 26**5 is about 11.9 million, so a
+#: person with five forms meets that about once in 1.2 million.
+PERSON_FORM_TAG_LENGTH = 5
+_PERSON_FORM_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+_PERSON_FORM_DOMAIN = b"euredact-person-form-v1\x00"
 _MIN_TOKEN_KEY_BYTES = 16
 
 
@@ -769,17 +775,34 @@ def keyed_token_suffix(key: bytes, entity_type: str, value: str) -> str:
     largest multiple of 28) picks ``byte % 28``, others are skipped, so every
     character is equally likely. Further blocks append a counter byte.
     """
-    message = _KEYED_TOKEN_DOMAIN + _utf8(entity_type) + b"\x00" + _utf8(value)
-    size = len(TOKEN_ALPHABET)
+    return _keyed_chars(key, _KEYED_TOKEN_DOMAIN, entity_type, value,
+                        TOKEN_ALPHABET, KEYED_TOKEN_SUFFIX_LENGTH)
+
+
+def keyed_form_tag(key: bytes, entity_type: str, value: str) -> str:
+    """The lower-case tag of *value* as a keyed person form (rules-engine#233).
+
+    Derived as :func:`keyed_token_suffix` is, under its own domain
+    ``euredact-person-form-v1``, into ``a``-``z``: the same key and form give
+    the same tag in every call, so a token never stands for two forms.
+    """
+    return _keyed_chars(key, _PERSON_FORM_DOMAIN, entity_type, value,
+                        _PERSON_FORM_ALPHABET, PERSON_FORM_TAG_LENGTH)
+
+
+def _keyed_chars(key: bytes, domain: bytes, entity_type: str, value: str,
+                 alphabet: str, length: int) -> str:
+    message = domain + _utf8(entity_type) + b"\x00" + _utf8(value)
+    size = len(alphabet)
     limit = 256 - 256 % size
     chars: list[str] = []
     block = 0
-    while len(chars) < KEYED_TOKEN_SUFFIX_LENGTH:
+    while len(chars) < length:
         digest = hmac.new(key, message + bytes([block]), hashlib.sha256).digest()
         for byte in digest:
             if byte < limit:
-                chars.append(TOKEN_ALPHABET[byte % size])
-                if len(chars) == KEYED_TOKEN_SUFFIX_LENGTH:
+                chars.append(alphabet[byte % size])
+                if len(chars) == length:
                     break
         block += 1
     return "".join(chars)
@@ -787,6 +810,20 @@ def keyed_token_suffix(key: bytes, entity_type: str, value: str) -> str:
 
 def _type_label(entity_type: EntityType | str) -> str:
     return entity_type.value if isinstance(entity_type, EntityType) else entity_type
+
+
+def _form_letter(n: int) -> str:
+    """The letter of a person's *n*-th form: a ... z, then aa, ab, ...
+
+    Lower case, so it can never be read as part of the id, whose alphabet is
+    upper case and digits.
+    """
+    letters = ""
+    n += 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        letters = chr(ord("a") + r) + letters
+    return letters
 
 
 class TokenMapper:
@@ -812,10 +849,25 @@ class TokenMapper:
     both SDKs (rules-engine#210). A keyed token found already in the document
     is the same value's, so it is no collision. Two different values deriving
     one token would be, and raise instead of being merged.
+
+    A span the service marked as one person (:attr:`Detection.entity`) is
+    labelled by the person, not by the value: one id, then a lower-case letter
+    per surface form in order of first appearance, ``PERSON_NAME_K7Q2a`` for
+    "Jānis Bērziņš" and ``PERSON_NAME_K7Q2b`` for "Jāņa". A reader sees one
+    person, and :func:`restore` puts each exact form back. The bare id is in
+    the mapping too, for the first form, so a reply that drops the letter
+    still restores. With a *key*, the id is derived from the person's first
+    form and each form's letters from the form itself
+    (:func:`keyed_form_tag`), so a token means the same form in every call
+    and mappings from several calls can be merged (rules-engine#233).
     """
 
-    def __init__(self, text: str, detections: list[Detection], key: bytes | None = None) -> None:
+    def __init__(self, text: str, detections: list[Detection], key: bytes | None = None,
+                 *, group_names: bool = True) -> None:
         self._key = key
+        # With group_names off, the service's person numbers are ignored and
+        # every value gets its own token, as before rules-engine#233.
+        self._group = group_names
         self._by_value: dict[str, str] = {}
         self._tokens: dict[str, str] = {}
         self._taken: set[str] = set()
@@ -826,9 +878,60 @@ class TokenMapper:
                 f"_[{TOKEN_ALPHABET}]{{{TOKEN_SUFFIX_LENGTH}}}"
             )
             self._taken.update(m.group(0) for m in shaped.finditer(text))
+        # One id per person, and its forms lettered in order of first
+        # appearance. Labels are asked for right to left, so the order is
+        # fixed here rather than by the calls.
+        self._person_id: dict[tuple[str, int], str] = {}
+        self._letters: dict[str, dict[str, str]] = {}
+        for d in sorted(detections, key=lambda d: (d.start, -d.end)):
+            if d.entity is not None and self._group:
+                self._person_form(d, text[d.start:d.end])
+
+    def _person_form(self, det: Detection, value: str) -> str:
+        """The token of *value* as a form of the person *det* belongs to."""
+        label = _type_label(det.entity_type)
+        person = (label, det.entity)
+        base = self._person_id.get(person)  # type: ignore[arg-type]
+        if base is None:
+            if self._key is not None:
+                base = f"{label}_{keyed_token_suffix(self._key, label, value)}"
+                if self._tokens.get(base, value) != value:
+                    raise RuntimeError(
+                        f"two different {label} values derived the same keyed token")
+            else:
+                base = self._draw(label + "_")
+            self._person_id[person] = base  # type: ignore[index]
+            self._tokens.setdefault(base, value)
+        letters = self._letters.setdefault(base, {})
+        letter = letters.get(value)
+        if letter is None:
+            if self._key is None:
+                letter = _form_letter(len(letters))
+            else:
+                letter = keyed_form_tag(self._key, label, value)
+                if letter in letters.values():
+                    raise RuntimeError(
+                        f"two forms of one {label} derived the same keyed tag")
+            letters[value] = letter
+            self._tokens[base + letter] = value
+        return base + letter
+
+    def _draw(self, prefix: str) -> str:
+        """A fresh random token with *prefix*, clear of every token taken."""
+        for _ in range(_TOKEN_MAX_DRAWS):
+            token = prefix + "".join(
+                secrets.choice(TOKEN_ALPHABET) for _ in range(TOKEN_SUFFIX_LENGTH))
+            if token not in self._taken:
+                self._taken.add(token)
+                return token
+        raise RuntimeError(
+            f"could not mint a unique token with prefix {prefix!r} "
+            f"after {_TOKEN_MAX_DRAWS} draws")
 
     def get_token(self, det: Detection, value: str) -> str:
         """Return the token for *value*, minting one on first sight."""
+        if det.entity is not None and self._group:
+            return self._person_form(det, value)
         token = self._by_value.get(value)
         if token is None and self._key is not None:
             label = _type_label(det.entity_type)
@@ -840,17 +943,7 @@ class TokenMapper:
             self._by_value[value] = token
             self._tokens[token] = value
         elif token is None:
-            prefix = _type_label(det.entity_type) + "_"
-            for _ in range(_TOKEN_MAX_DRAWS):
-                suffix = "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(TOKEN_SUFFIX_LENGTH))
-                token = prefix + suffix
-                if token not in self._taken:
-                    break
-            else:
-                raise RuntimeError(
-                    f"could not mint a unique token with prefix {prefix!r} "
-                    f"after {_TOKEN_MAX_DRAWS} draws")
-            self._taken.add(token)
+            token = self._draw(_type_label(det.entity_type) + "_")
             self._by_value[value] = token
             self._tokens[token] = value
         return token
@@ -859,6 +952,52 @@ class TokenMapper:
     def tokens(self) -> dict[str, str]:
         """Token -> original value, for :attr:`RedactResult.tokens`."""
         return self._tokens
+
+
+#: What ``POST /v1/people/group`` accepts (rules-engine#233).
+_GROUP_MAX_NAMES = 2_000
+_GROUP_MAX_NAME_CHARS = 200
+
+
+def _number_people_over_parts(text: str, detections: list[Detection]) -> list[Detection]:
+    """Number the people of a document sent in parts over the whole document.
+
+    Each part's answer numbers its own people, and nothing in it links two
+    parts, so those numbers are dropped. The distinct person names, in
+    document order, go to ``POST /v1/people/group``, which numbers them as the
+    service numbers a document sent whole; every person span takes its
+    name's number. When that fails (a gateway without the endpoint, an error
+    after retries, too many names) the person spans get no number, so they
+    are labelled by exact text as before 1.2.0, with a warning
+    (rules-engine#233).
+    """
+    from euredact.cloud.client import CloudClient, CloudError
+
+    people = [i for i, d in enumerate(detections) if d.entity_type == EntityType.PERSON_NAME]
+    if not people:
+        return detections
+    names = list(dict.fromkeys(text[detections[i].start:detections[i].end] for i in people))
+    number: dict[str, int] = {}
+    if len(names) > _GROUP_MAX_NAMES or any(len(n) > _GROUP_MAX_NAME_CHARS for n in names):
+        reason = (f"over {_GROUP_MAX_NAMES} names, or a name over "
+                  f"{_GROUP_MAX_NAME_CHARS} characters")
+    else:
+        try:
+            with CloudClient() as client:
+                number = dict(zip(names, client.group_people(names)))
+            reason = None
+        except CloudError as exc:
+            reason = str(exc)
+    if reason is not None:
+        warnings.warn(
+            f"euredact: the people of a document sent in parts could not be "
+            f"numbered across the parts ({reason}); its names are labelled by "
+            f"exact text", stacklevel=4)
+    out = list(detections)
+    for i in people:
+        d = out[i]
+        out[i] = replace(d, entity=number.get(text[d.start:d.end]))
+    return out
 
 
 def restore(text: str, tokens: Mapping[str, str]) -> str:
@@ -1009,6 +1148,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1054,6 +1194,14 @@ class EuRedact:
                 call and in both SDKs, ``TYPE_`` plus 12 characters. Keep the
                 key secret: with it, a dictionary of candidate values can be
                 tested against the tokens. Never stored on the result.
+            group_names: With *tokenize*, one person's names share one token
+                id, a letter per form (``PERSON_NAME_K7Q2a``, ``..._K7Q2b``),
+                when the cloud service numbers them (``Detection.entity``).
+                ``False`` gives every exact text its own token, as before
+                1.2.0: for legal or audit work, where two people under one id
+                is unacceptable and a few unjoined variants are fine, or for a
+                downstream that expects one token per exact form. Default
+                ``True`` (rules-engine#233).
             allowlist: Values never to redact, matched whole and
                 case-insensitively against each detection. Merged with the
                 instance's allowlist.
@@ -1109,6 +1257,8 @@ class EuRedact:
             if not tokenize:
                 raise ValueError("token_key applies to tokenize=True only")
             token_key = token_key_bytes(token_key)
+        if not group_names and not tokenize:
+            raise ValueError("group_names applies to tokenize=True only")
         # A call's mask_char needs a style to apply to: its own, or the instance's.
         _check_masking(mask_style if mask_style is not None else self._mask_style,
                        mask_char, replacement)
@@ -1132,6 +1282,7 @@ class EuRedact:
                 context=context, chunk_offset=chunk_offset,
                 referential_integrity=referential_integrity, tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
                 masking=masking, cache=cache, idempotency_key=idempotency_key, chunking=chunking,
             )
@@ -1152,6 +1303,7 @@ class EuRedact:
             context=context, chunk_offset=chunk_offset,
             referential_integrity=referential_integrity, tokenize=tokenize,
             token_key=token_key,
+            group_names=group_names,
             allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
             masking=masking, detect_dates=detect_dates, cache=cache,
         )
@@ -1167,6 +1319,7 @@ class EuRedact:
         referential_integrity: bool,
         tokenize: bool,
         token_key: bytes | None = None,
+        group_names: bool = True,
         allowed: dict[str, str],
         domains: dict[str, str],
         detect_dates: bool,
@@ -1271,7 +1424,8 @@ class EuRedact:
         detections.sort(key=lambda d: (d.start, -d.end))
 
         # Step 15: Apply replacements.
-        token_mapper = TokenMapper(text, detections, token_key) if tokenize else None
+        token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
+                        if tokenize else None)
         redacted = _apply_replacements(
             text, detections, masking or self._label_for(referential_integrity, token_mapper)
         )
@@ -1312,6 +1466,7 @@ class EuRedact:
         referential_integrity: bool,
         tokenize: bool,
         token_key: bytes | None = None,
+        group_names: bool = True,
         allowed: dict[str, str],
         domains: dict[str, str],
         cache: bool,
@@ -1398,7 +1553,15 @@ class EuRedact:
         if cut:
             exempted = sorted(cut + exempted, key=lambda e: (e.start, -e.end))
         detections.sort(key=lambda d: (d.start, -d.end))
-        token_mapper = TokenMapper(text, detections, token_key) if tokenize else None
+        if not (tokenize and group_names):
+            # The person numbers serve the tokens only; nothing else reads
+            # them, so they are not reported (rules-engine#233).
+            detections = [d if d.entity is None else replace(d, entity=None)
+                          for d in detections]
+        elif remote.cloud is not None and len(remote.cloud.chunks) > 1:
+            detections = _number_people_over_parts(text, detections)
+        token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
+                        if tokenize else None)
         return replace(
             local,
             redacted_text=_apply_replacements(
@@ -1423,6 +1586,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1454,6 +1618,7 @@ class EuRedact:
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
@@ -1478,6 +1643,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1509,6 +1675,7 @@ class EuRedact:
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
@@ -1532,6 +1699,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1567,6 +1735,7 @@ class EuRedact:
                     referential_integrity=referential_integrity,
                     tokenize=tokenize,
                     token_key=token_key,
+                    group_names=group_names,
                     allowlist=allowlist,
                     allowlist_domains=allowlist_domains,
                     allow_patterns=allow_patterns,
@@ -1590,6 +1759,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1618,6 +1788,7 @@ class EuRedact:
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,

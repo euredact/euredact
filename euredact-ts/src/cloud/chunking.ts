@@ -316,7 +316,14 @@ function merge(
   let detections: Detection[] = [];
   for (const [[start], result] of flat) {
     for (const d of result.detections) {
-      const moved = shift(d, start);
+      let moved = shift(d, start);
+      // Each part numbers its people from 1 and nothing in its answer links two
+      // parts' numbers, so they are dropped; the caller numbers the people over
+      // the whole document (rules-engine#233).
+      if (moved.entity !== undefined) {
+        const { entity: _dropped, ...rest } = moved;
+        moved = rest;
+      }
       const k = `${moved.start}|${moved.end}|${moved.entityType}`;
       if (seen.has(k)) continue;
       seen.add(k);

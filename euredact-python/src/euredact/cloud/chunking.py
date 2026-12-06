@@ -336,6 +336,11 @@ def _merge(text, answers, parts, options, to_original) -> RedactResult:
     for (start, _end), result in flat:
         for d in result.detections:
             moved = _shift(d, start)
+            if moved.entity is not None:
+                # Each part numbers its people from 1 and nothing in its answer
+                # links two parts' numbers, so they are dropped; the caller
+                # numbers the people over the whole document (rules-engine#233).
+                moved = replace(moved, entity=None)
             key = (moved.start, moved.end, str(moved.entity_type))
             if key in seen:
                 continue

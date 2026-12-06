@@ -132,6 +132,7 @@ interface RedactOptions {
   referentialIntegrity?: boolean;   // consistent labels, EMAIL_1
   tokenize?: boolean;               // reversible tokens, EMAIL_K7Q2
   tokenKey?: string | Uint8Array;   // with tokenize: the same token in every call
+  groupNames?: boolean;             // with tokenize: one id per person (default true)
   allowlist?: string[] | null;      // values never redacted
   allowlistDomains?: string[] | null; // domains never redacted (EMAIL/URL)
   allowPatterns?: string[] | null;  // regexes a detection may match whole to be kept
@@ -163,6 +164,7 @@ interface RedactOptions {
 | `referentialIntegrity` | `false` | Consistent label per distinct value (`EMAIL_1`), persisting **on the instance** across calls. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `tokenKey` | — | With `tokenize: true`: a secret (string or `Uint8Array`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Throws without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
+| `groupNames` | `true` | With `tokenize: true` in cloud mode: one person's names share one id, a letter per form. `false` gives each exact text its own token. Throws without `tokenize`. See [One person, one id](#one-person-one-id). |
 | `maskStyle` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `maskChar`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referentialIntegrity`. See [Masking style](#masking-style). |
 | `maskChar` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `null` | A function of the `Detection` returning the text to write in its place; overrides `maskStyle` and disables the cache. |
@@ -391,6 +393,7 @@ interface Detection {
                                    // Flagged, never dropped.
   score?: number | null;           // Cloud spans: the calibrated score in [0, 1]
   rule?: string | null;            // Rules detections: the rule that found it; absent for cloud spans
+  entity?: number;                 // Cloud PERSON_NAME spans: the person, the same number on each of their spans
 }
 ```
 
@@ -744,6 +747,9 @@ code points and JavaScript slices UTF-16 units; the client converts.
 **This is minimisation, not an exemption.** Three things still leave:
 
 - what the model is there to find — names, employers, job titles, diagnoses;
+- for a document sent in parts with tokens on, the person names the model
+  found, once more as a list, so they can be numbered over the whole document
+  ([One person, one id](#one-person-one-id));
 - anything the rules engine missed, such as an identifier in a format it does
   not know;
 - the surrounding prose.
@@ -1100,6 +1106,7 @@ function configure(options?: {
   pollTimeoutMs?: number;   // default 900_000
   maxRetries?: number;      // default 3
   headers?: Record<string, string>;
+  client?: string;          // the integration and its version, e.g. "n8n/0.1.0"
 }): CloudConfig;
 
 function getConfig(): CloudConfig | null;   // the active configuration; never throws
@@ -1113,8 +1120,38 @@ function getConfig(): CloudConfig | null;   // the active configuration; never t
 | `pollTimeoutMs` | `900000` | — | Ceiling for polling a document that outlives the synchronous window. |
 | `maxRetries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it throws `QuotaExceededError` at once, and a `402` throws `InsufficientCreditsError` at once. |
 | `headers` | `{}` | — | Extra headers sent with every request. |
+| `client` | — | `EUREDACT_CLIENT` | The integration making the calls and its own version: `"n8n/0.1.0"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. The name is up to 32 lowercase letters, digits and hyphens; the version after `/` up to 32 letters, digits and `.+-`; anything else throws. Set it in an integration built on euredact; an application calling euredact directly leaves it out. See [Integration names](#integration-names). |
 
-`configure()` reads the two environment variables itself, so it must still be
+Every request also carries `X-Euredact-SDK: euredact-js/1.2.0`, the SDK and its version, whether or not `client` is set. The service uses it to tell SDK versions apart; it carries nothing about you or your documents.
+
+#### Integration names
+
+`client` takes any name that fits the rule; there is no fixed list, so a new
+integration, or a vendor embedding euredact, needs no SDK release to send its
+own name. The name says which integration; the SDK and its version travel
+separately in `X-Euredact-SDK`, so the name does not repeat them.
+
+These names are reserved for euredact's own packages and surfaces:
+
+| Name | Used by |
+|---|---|
+| `n8n` | the n8n community node |
+| `langchain` | the LangChain middleware |
+| `haystack` | the Haystack components |
+| `presidio` | the Presidio recognizer plug-in |
+| `litellm` | the LiteLLM guardrail |
+| `vercel-ai` | the Vercel AI SDK middleware |
+| `llamaindex` | the LlamaIndex postprocessor |
+| `langfuse` | the Langfuse mask function |
+| `sentry` | the Sentry `before_send` hook |
+| `console` | the Try page in the euredact console |
+| `demo` | the live demo on euredact.dev |
+
+No `client` means a direct use of the SDK or the API. Nothing stops another
+caller from sending a reserved name, so the counts per name are attribution,
+not proof of where a request came from.
+
+`configure()` reads the environment variables itself, so it must still be
 called — with no arguments if the environment is set. The errors are listed in
 [Handling errors](#handling-errors).
 
@@ -1774,6 +1811,76 @@ const b = redact("Reply to jan@example.be", { countries: ["BE"], tokenize: true,
 Works in cloud mode via `redactAsync`: tokens are minted locally, after the
 response, over the local spans and the service's. What is sent to the service
 always carries `[TYPE]` placeholders, never tokens.
+
+### One person, one id
+
+In cloud mode the service says which person names are the same person:
+"Jānis Bērziņš", "Jāņa" and "Bērziņa kungs" in one letter are one person.
+Each such span carries the person's number in `detection.entity`. With
+`tokenize: true` the person then gets one id, with a lower-case letter per way
+of writing the name:
+
+```ts
+const r = await redactAsync("Jānis Bērziņš rakstīja. Jāņa māte zvanīja.",
+  { countries: ["LV"], mode: "cloud", tokenize: true });
+r.redactedText;
+// 'PERSON_NAME_W3NBa rakstīja. PERSON_NAME_W3NBb māte zvanīja.'
+r.tokens;
+// { PERSON_NAME_W3NB: 'Jānis Bērziņš', PERSON_NAME_W3NBa: 'Jānis Bērziņš',
+//   PERSON_NAME_W3NBb: 'Jāņa' }
+```
+
+- **A reader sees one person**, and `restore()` puts each exact form back, so
+  an inflected sentence stays grammatical. The letters follow the order in
+  which each form first appears; the same form written twice keeps its letter.
+- **The bare id restores too.** `result.tokens` maps it to the person's first
+  form, so a reply in which an LLM dropped the letter (`PERSON_NAME_W3NB`) is
+  still restored rather than leaving a token behind.
+- **With `tokenKey`**, the id is derived from the person's first form, so it
+  is the same keyed token that form gets on its own, and joins across calls
+  when that form comes first. Each form's letters are derived from the form
+  too: five lower-case letters instead of a counter. So a token stands for
+  the same form in every call, and the `tokens` mappings of several calls (chat
+  turns, workflow items) can be merged into one without a token taking two
+  values. A person whose first form differs between two calls gets two ids.
+  Without a key the letters count `a`, `b`, … and are per call.
+- **Only spans the service numbers.** The service numbers `PERSON_NAME` spans
+  only. A service that sends no numbers, `mode: "rules"`, and every other type
+  keep one token per value, without a letter.
+- **A long document sent in parts** is numbered over the whole document.
+  Each part's answer numbers only its own people, so with `tokenize: true` and
+  `groupNames` the SDK drops those numbers once every part is back and sends
+  the document's distinct person names, in order, to `POST
+  /v1/people/group`. The service numbers them as it numbers a document sent
+  whole, so "Jan Peeters" in the first and the last part is one person, and
+  with a key the ids are those of the document sent whole. The call carries
+  the names only, no text or offsets, and is not billed. If it fails (a
+  gateway without the endpoint, an error after the retries, more than 2,000
+  names or a name over 200 characters), that document's names are labelled by
+  exact text as before 1.2.0, `detection.entity` is unset on them, and a
+  warning says so (`console.warn`). Without `tokenize`, or with `groupNames` off,
+  no call is made.
+- **`detection.entity` comes with the tokens.** It is set only when
+  `tokenize` and `groupNames` are on, the case where it labels the tokens. Otherwise
+  it is unset on every span, for a short document and a long one alike.
+- **Token format.** A person's token ends in lower-case letters: `TYPE_XXXX`
+  plus `a`–`z`, then `aa`, `ab`, …, or with a key, `TYPE_` plus 12 characters
+  plus five letters. Code that parses tokens should accept it.
+  `referentialIntegrity` is unchanged: it labels each value.
+- **How often it joins wrongly.** On a blind gold set the service's joins
+  were right 99.5% of the time (precision 0.995) and found 85.8% of the
+  same-person pairs (recall 0.858): 7 wrong joins against 1,477 same-person
+  pairs. The wrong joins are of two kinds. A bare given name or surname is
+  joined to the only full name in the document that contains it, while the
+  writer meant someone else: "Özdemir" for an Ayşe Nur Özdemir whose full name
+  is never written, joined to the Mehmet Özdemir who is. And namesakes the
+  text tells apart by role or context. A missed join only costs a second id;
+  a wrong one puts two people under one id.
+- **Turning it off.** `groupNames: false` gives every exact text its own token, as before
+  1.2.0, and ignores `detection.entity`. Use it for legal or audit work, where
+  two people under one id is unacceptable and a few unjoined forms are fine,
+  or when a downstream expects one token per exact form. It needs
+  `tokenize: true`.
 
 ## Masking style
 

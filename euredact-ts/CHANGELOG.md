@@ -15,6 +15,16 @@ narrative lives. Sections here use that vocabulary
 
 ### Added
 
+- **Naming the integration** *(rules-engine#235)*. `configure({ client: "n8n/0.1.0" })`,
+  or `EUREDACT_CLIENT`, sends an `X-Euredact-Client` header on every cloud
+  request, so the service can tell which integration the traffic comes from:
+  a lowercase name of up to 32 letters, digits and hyphens, `/`, and the
+  integration's own version; anything else throws. Any such name is accepted;
+  the README lists the names reserved for euredact's own integrations
+  (`n8n`, `langchain`, …) and surfaces (`console`, `demo`). Every request also
+  carries `X-Euredact-SDK: euredact-js/1.2.0`, the SDK and its version,
+  always.
+
 - **Keyed tokens** *(rules-engine#210)*. `tokenize=True` with a secret
   `token_key` (`tokenKey` in TypeScript), at least 16 bytes, derives each token
   instead of drawing it. The same key, type and value give the same token in
@@ -137,6 +147,53 @@ narrative lives. Sections here use that vocabulary
   returns something other than text. In cloud mode the style applies to the
   result, while the request is masked with labels as before. Three vectors
   (`mask-style-*`) pin the styles in both SDKs.
+
+- **One person, one token** *(rules-engine#233)*. In cloud mode the service
+  now says which person-name spans are the same person: "Jānis Bērziņš",
+  "Jāņa" and "Bērziņa kungs" in one letter. Until now each form got its own
+  token, so a reader or an LLM saw several people.
+  - **`Detection.entity`:** the person's number, the same on each of their
+    `PERSON_NAME` spans, 1, 2, … in order of first span; absent everywhere
+    else. Reported only with `tokenize: true` and `groupNames` on.
+  - **`tokenize: true`:** such spans get one id and a lower-case letter per
+    surface form in order of first appearance: `PERSON_NAME_K7Q2a`,
+    `PERSON_NAME_K7Q2b`. `restore()` puts each exact form back, so inflected
+    text stays grammatical. `result.tokens` also maps the bare id to the first
+    form, so a reply that dropped the letter still restores.
+  - **With `tokenKey`:** the id is the keyed token of the person's first form,
+    and each form's five lower-case letters are derived from the form, so a
+    token means the same form in every call and mappings of several calls
+    can be merged.
+  - **A document sent in parts:** with tokens on, once every part is back the
+    SDK sends the document's distinct person names to the new gateway call
+    `POST /v1/people/group` (names only, not billed) and numbers the people
+    over the whole document, as when it is sent whole. If that fails, for
+    instance on a gateway without the endpoint, the document's names are
+    labelled by exact text, as before, with a warning.
+  - **`groupNames: false`** turns it off: every exact text gets its own token, as
+    before. On a blind gold set the service's joins had precision 0.995 and
+    recall 0.858 (7 wrong joins against 1,477 same-person pairs); for work
+    where two people under one id is unacceptable, turn it off.
+
+  **Token format (public API):** a person's token can now end in `a`–`z`, then
+  `aa`, `ab`, … Unchanged: a service that sends no entity numbers, rules mode,
+  every other type, and `referentialIntegrity`. Both SDKs run two shared
+  vectors against a stubbed service response (the vectors gain a
+  `cloudResponse` field).
+
+### Changed
+
+- **Bundled BIC list: GLEIF's November 2026 mapping** *(rules-engine#228)*,
+  refreshed from October 2026 before 1.2.0, as before every minor release.
+  - **Prefixes:** 10,380 → 10,362; 19 added and 37 removed. Of these, 4 and
+    11 are letters-only codes, the only kind the list decides.
+  - **Now masked when written bare beside an IBAN:** `APNTCHZZ`, `TPEOPLPW`,
+    `MYFNBGSF`.
+  - **Removed letters-only codes** (among them `POBNSKBA`, Poštová banka, which
+    GLEIF lists under no other code) behave like any unlisted bank: masked
+    behind a `BIC`/`SWIFT` label, not on their own. The list follows GLEIF
+    exactly (#161).
+  - **NOTICE:** "database rights November 2026".
 
 ### Fixed
 

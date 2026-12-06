@@ -56,7 +56,8 @@ def test_dist_tag_refuses_a_non_version() -> None:
 
 # ── bump_version ─────────────────────────────────────────────────────────
 
-_FILES = [bump_version.PYPROJECT, bump_version.INIT, bump_version.PACKAGE, bump_version.LOCK,
+_FILES = [bump_version.PYPROJECT, bump_version.INIT, bump_version.PACKAGE, bump_version.TS_VERSION,
+          bump_version.LOCK,
           *bump_version.PACKAGE_CHANGELOGS, bump_version.ROOT_CHANGELOG]
 
 

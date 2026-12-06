@@ -27,6 +27,8 @@
 
 import {
   type CloudConfig,
+  SDK_HEADER,
+  SDK_NAME,
   getConfig,
   requireSecureBaseUrl,
 } from "./config.js";
@@ -68,6 +70,8 @@ interface WireSpan {
   match?: string;
   confidence?: string;
   score?: unknown;
+  /** The person a PERSON_NAME span belongs to, per job (rules-engine#233). */
+  entity?: unknown;
 }
 
 interface WireResult {
@@ -291,6 +295,12 @@ export function cloudErrorFor(status: number, payload: Record<string, unknown>):
 
 /** @internal Shared with cloud/batches.ts. */
 /** A score in [0, 1], or null for anything else. @internal */
+/** The person a span belongs to (rules-engine#233), or null for anything that
+ *  is not a whole number: an older gateway sends no key at all. */
+export function toEntityId(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) ? value : null;
+}
+
 export function toScore(value: unknown): number | null {
   return typeof value === "number" && value >= 0 && value <= 1 ? value : null;
 }
@@ -344,6 +354,7 @@ export function toResult(payload: WireResult, text: string): RedactResult {
       ? { confidence: typeof span.confidence === "string" && span.confidence ? span.confidence : null,
           score: toScore(span.score) }
       : { confidence: span.confidence ?? "high" }),
+    ...(toEntityId(span.entity) !== null ? { entity: toEntityId(span.entity)! } : {}),
   }));
   detections.sort((a, b) => a.start - b.start || b.end - a.end);
   return {
@@ -372,15 +383,52 @@ export class CloudClient {
     this.config = resolved;
   }
 
-  private headers(idempotencyKey: string): Record<string, string> {
+  private headers(idempotencyKey: string | null): Record<string, string> {
     return {
       Authorization: `Bearer ${this.config.apiKey}`,
       "Content-Type": "application/json",
+      [SDK_HEADER]: SDK_NAME,
       // A retry after a timeout must not create a second job or a second usage
       // row. The key is per logical document, not per attempt.
-      "Idempotency-Key": idempotencyKey,
+      ...(idempotencyKey === null ? {} : { "Idempotency-Key": idempotencyKey }),
       ...this.config.headers,
     };
+  }
+
+  /**
+   * Number `names` as people over a whole document (rules-engine#233):
+   * `POST /v1/people/group` with the distinct person names of a document sent
+   * in parts, in document order; the answer is one person number per name, as
+   * the service numbers the people of a document sent whole. Not billed and
+   * pure, so it is retried as reads are and needs no Idempotency-Key. A
+   * gateway without the endpoint throws `NotFoundError`.
+   */
+  async groupPeople(names: string[], fetchImpl?: typeof fetch): Promise<number[]> {
+    const doFetch = requireFetch(fetchImpl);
+    const body = JSON.stringify({ names });
+    for (let attempt = 0; ; attempt++) {
+      let response: Response | undefined;
+      let payload: WireResult = {};
+      try {
+        response = await this.withTimeout(doFetch, `${this.config.baseUrl}/v1/people/group`, {
+          method: "POST",
+          headers: this.headers(null),
+          body,
+        });
+        payload = await readJson(response);
+      } catch (e) {
+        if (attempt >= this.config.maxRetries) {
+          throw new CloudError(`cloud request failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (response) {
+        if (response.status === 200) return peopleNumbers(payload as Record<string, unknown>, names.length);
+        if (!RETRY_STATUS.has(response.status) || attempt >= this.config.maxRetries) {
+          this.raiseFor(response.status, payload);
+        }
+      }
+      await sleep(backoffMs(attempt, retryAfterMs(response?.headers)));
+    }
   }
 
   private raiseFor(status: number, payload: WireResult): never {
@@ -492,6 +540,18 @@ export class CloudClient {
       clearTimeout(timer);
     }
   }
+}
+
+/**
+ * The `entity` list of a people-grouping answer, one whole number per name
+ * sent; anything else throws rather than mis-numbering people.
+ */
+function peopleNumbers(payload: Record<string, unknown>, count: number): number[] {
+  const numbers = payload.entity;
+  if (!Array.isArray(numbers) || numbers.length !== count || numbers.some(n => toEntityId(n) === null)) {
+    throw new CloudError("malformed answer from /v1/people/group");
+  }
+  return numbers as number[];
 }
 
 /** @internal */

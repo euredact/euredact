@@ -7,8 +7,8 @@
 It changes, and nothing else:
 
 - the version in ``euredact-python/pyproject.toml``,
-  ``euredact-python/src/euredact/__init__.py``, ``euredact-ts/package.json``
-  and the two entries of ``euredact-ts/package-lock.json`` that name the
+  ``euredact-python/src/euredact/__init__.py``, ``euredact-ts/package.json``,
+  ``euredact-ts/src/version.ts`` and the two entries of ``euredact-ts/package-lock.json`` that name the
   package itself;
 - ``## Unreleased`` to ``## X.Y.Z (date)`` in both package changelogs;
 - in the root ``CHANGELOG.md`` (Keep a Changelog): an empty
@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = "euredact-python/pyproject.toml"
 INIT = "euredact-python/src/euredact/__init__.py"
 PACKAGE = "euredact-ts/package.json"
+TS_VERSION = "euredact-ts/src/version.ts"
 LOCK = "euredact-ts/package-lock.json"
 PACKAGE_CHANGELOGS = ("euredact-python/CHANGELOG.md", "euredact-ts/CHANGELOG.md")
 ROOT_CHANGELOG = "CHANGELOG.md"
@@ -48,6 +49,7 @@ _VERSION = re.compile(r"\d+\.\d+\.\d+")
 _PYPROJECT_LINE = re.compile(r'(?m)^version = "(\d+\.\d+\.\d+)"$')
 _INIT_LINE = re.compile(r'(?m)^__version__ = "(\d+\.\d+\.\d+)"$')
 _PACKAGE_LINE = re.compile(r'(?m)^  "version": "(\d+\.\d+\.\d+)",$')
+_TS_VERSION_LINE = re.compile(r'(?m)^export const VERSION = "(\d+\.\d+\.\d+)";$')
 
 
 class BumpError(Exception):
@@ -62,12 +64,14 @@ def _one(pattern: re.Pattern[str], text: str, path: str) -> re.Match[str]:
 
 
 def declared(root: Path = ROOT) -> dict[str, str]:
-    """The version each of the four places declares."""
+    """The version each of the five places declares."""
     lock = json.loads((root / LOCK).read_text(encoding="utf-8"))
     return {
         PYPROJECT: _one(_PYPROJECT_LINE, (root / PYPROJECT).read_text(encoding="utf-8"), PYPROJECT)[1],
         INIT: _one(_INIT_LINE, (root / INIT).read_text(encoding="utf-8"), INIT)[1],
         PACKAGE: _one(_PACKAGE_LINE, (root / PACKAGE).read_text(encoding="utf-8"), PACKAGE)[1],
+        TS_VERSION: _one(_TS_VERSION_LINE, (root / TS_VERSION).read_text(encoding="utf-8"),
+                         TS_VERSION)[1],
         LOCK: f'{lock["version"]} / {lock["packages"][""]["version"]}',
     }
 
@@ -111,6 +115,7 @@ def bump(version: str, date: str, branch: str = "main", root: Path = ROOT) -> st
     _replace(root / PYPROJECT, _PYPROJECT_LINE, version)
     _replace(root / INIT, _INIT_LINE, version)
     _replace(root / PACKAGE, _PACKAGE_LINE, version)
+    _replace(root / TS_VERSION, _TS_VERSION_LINE, version)
     lock_path = root / LOCK
     lock_text = lock_path.read_text(encoding="utf-8")
     # Only the two entries that name the package: the top level and

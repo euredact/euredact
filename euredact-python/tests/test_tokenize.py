@@ -346,3 +346,113 @@ class TestKeyedTokens:
         a = sdk.redact(DOC, countries=["NL"], tokenize=True)
         b = sdk.redact(DOC, countries=["NL"], tokenize=True)
         assert all(TOKEN.match(t) for t in a.tokens) and set(a.tokens) != set(b.tokens)
+
+
+# ── One person, one id (rules-engine#233) ───────────────────────────────────
+
+from euredact.cloud.client import _to_result  # noqa: E402
+from euredact.sdk import _form_letter, keyed_form_tag  # noqa: E402
+
+PEOPLE = "Jānis Bērziņš rakstīja. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja."
+
+
+def _people(entity_of=lambda value: {"Jānis Bērziņš": 1, "Jāņa": 1, "Annai Ozolai": 2}[value]):
+    spans = []
+    for value in ("Jānis Bērziņš", "Jāņa", "Annai Ozolai"):
+        at = PEOPLE.find(value)
+        while at >= 0:
+            spans.append({"start": at, "end": at + len(value), "text": value,
+                          "type": "PERSON_NAME", "source": "model", "entity": entity_of(value)})
+            at = PEOPLE.find(value, at + 1)
+    return _to_result({"entities": spans}, text=PEOPLE).detections
+
+
+def test_a_persons_forms_share_an_id_with_a_letter_each():
+    dets = _people()
+    mapper = TokenMapper(PEOPLE, dets)
+    out = _apply_replacements(PEOPLE, dets, mapper.get_token)
+    tokens = re.findall(r"PERSON_NAME_[A-Z0-9]{4}[a-z]+", out)
+    assert len(tokens) == 4
+    jb, jana, anna, jb2 = tokens
+    assert jb == jb2 and jb[:-1] == jana[:-1] and jb[-1] == "a" and jana[-1] == "b"
+    assert anna[:-1] != jb[:-1] and anna[-1] == "a"
+    assert restore(out, mapper.tokens) == PEOPLE
+
+
+def test_a_reply_that_drops_the_letter_still_restores():
+    dets = _people()
+    mapper = TokenMapper(PEOPLE, dets)
+    out = _apply_replacements(PEOPLE, dets, mapper.get_token)
+    person = re.search(r"PERSON_NAME_[A-Z0-9]{4}", out).group(0)
+    assert restore(f"Write to {person} today.", mapper.tokens) == "Write to Jānis Bērziņš today."
+
+
+def test_without_entity_ids_every_value_gets_its_own_token():
+    dets = _people(lambda value: None)
+    assert all(d.entity is None for d in dets)
+    out = _apply_replacements(PEOPLE, dets, TokenMapper(PEOPLE, dets).get_token)
+    assert len(set(re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![a-z])", out))) == 3
+
+
+def _keyed_call(text, forms):
+    spans = []
+    for value in forms:
+        at = text.find(value)
+        while at >= 0:
+            spans.append({"start": at, "end": at + len(value), "text": value,
+                          "type": "PERSON_NAME", "source": "model", "entity": 1})
+            at = text.find(value, at + 1)
+    dets = _to_result({"entities": spans}, text=text).detections
+    mapper = TokenMapper(text, dets, KEY.encode())
+    return _apply_replacements(text, dets, mapper.get_token), mapper.tokens
+
+
+def test_keyed_forms_keep_their_token_across_calls():
+    # The same person in two calls whose second forms differ: no token may
+    # stand for two forms, so the two mappings merge into one.
+    a_text, a = _keyed_call("Jānis Bērziņš rakstīja. Jāņa māte zvanīja.", ["Jānis Bērziņš", "Jāņa"])
+    b_text, b = _keyed_call("Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.",
+                            ["Jānis Bērziņš", "Bērziņa kungs"])
+    assert all(a[t] == b[t] for t in a.keys() & b.keys())
+    assert {v: t for t, v in a.items() if t[-1].islower()}["Jānis Bērziņš"] == \
+        {v: t for t, v in b.items() if t[-1].islower()}["Jānis Bērziņš"]
+    merged = {**a, **b}
+    assert restore(a_text + " " + b_text, merged) == (
+        "Jānis Bērziņš rakstīja. Jāņa māte zvanīja. "
+        "Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.")
+
+
+def test_keyed_form_tag_is_five_lower_case_letters():
+    tag = keyed_form_tag(KEY.encode(), "PERSON_NAME", "Jāņa")
+    assert re.fullmatch(r"[a-z]{5}", tag)
+    assert tag == keyed_form_tag(KEY.encode(), "PERSON_NAME", "Jāņa")
+    assert tag != keyed_form_tag(KEY.encode() + b"!", "PERSON_NAME", "Jāņa")
+
+
+def test_group_names_off_gives_every_value_its_own_token():
+    dets = _people()
+    out = _apply_replacements(PEOPLE, dets, TokenMapper(PEOPLE, dets, group_names=False).get_token)
+    tokens = re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![a-z])", out)
+    assert len(tokens) == 4 and len(set(tokens)) == 3
+
+
+def test_group_names_needs_tokenize():
+    with pytest.raises(ValueError, match="group_names applies to tokenize=True only"):
+        euredact.EuRedact().redact(PEOPLE, countries=["LV"], group_names=False)
+    euredact.EuRedact().redact(PEOPLE, countries=["LV"], tokenize=True, group_names=False)
+
+
+@pytest.mark.parametrize("bad", [True, "1", 1.5, None])
+def test_an_entity_that_is_not_a_whole_number_is_ignored(bad):
+    dets = _people(lambda value: bad)
+    assert all(d.entity is None for d in dets)
+
+
+def test_form_letters_run_a_to_z_then_aa():
+    assert [_form_letter(i) for i in (0, 1, 25, 26, 27, 701, 702)] == \
+        ["a", "b", "z", "aa", "ab", "zz", "aaa"]
+
+
+def test_restore_reads_the_longest_form_first():
+    tokens = {"PERSON_NAME_K7Q2": "Jan", "PERSON_NAME_K7Q2a": "Jan", "PERSON_NAME_K7Q2ab": "Jana"}
+    assert restore("PERSON_NAME_K7Q2ab and PERSON_NAME_K7Q2a", tokens) == "Jana and Jan"

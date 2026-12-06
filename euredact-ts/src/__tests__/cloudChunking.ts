@@ -9,7 +9,8 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EuRedact } from "../sdk.js";
+import { EuRedact, restore } from "../sdk.js";
+import { EntityType } from "../types.js";
 import { configure, reset } from "../cloud/config.js";
 import { CloudError, TooLargeError } from "../cloud/errors.js";
 import { plan } from "../cloud/chunking.js";
@@ -33,7 +34,14 @@ function documentText(paragraphs = 60): string {
 class Service {
   sent: string[] = [];
   keys: string[] = [];
-  constructor(readonly opts: { cap?: number; failOn?: number; findOnlyFirst?: boolean } = {}) {}
+  /** Bodies and headers of POST /v1/people/group (rules-engine#233). */
+  grouped: unknown[] = [];
+  groupHeaders: Headers[] = [];
+  constructor(readonly opts: {
+    cap?: number; failOn?: number; findOnlyFirst?: boolean; entity?: boolean; find?: string[];
+    /** The numbers the grouping answers, by name; a name it does not list is a person of its own. */
+    people?: Record<string, number>; groupStatus?: number; groupUnreachable?: boolean;
+  } = {}) {}
   get cap(): number { return this.opts.cap ?? 13_000; }
 
   handle(text: string, key: string): Response {
@@ -46,10 +54,14 @@ class Service {
     const entities = [];
     if (!(this.opts.findOnlyFirst && this.sent.length > 1)) {
       // The service counts code points, as the real one does.
-      for (let at = text.indexOf(NAME); at >= 0; at = text.indexOf(NAME, at + 1)) {
-        const cp = [...text.slice(0, at)].length;
-        entities.push({ start: cp, end: cp + NAME.length, text: NAME, type: "PERSON_NAME",
-          source: "model", score: 0.97, confidence: "high" });
+      for (const needle of this.opts.find ?? [NAME]) {
+        for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+          const cp = [...text.slice(0, at)].length;
+          entities.push({ start: cp, end: cp + [...needle].length, text: needle, type: "PERSON_NAME",
+            source: "model", score: 0.97, confidence: "high",
+            // Each job numbers its people from 1.
+            ...(this.opts.entity ? { entity: 1 } : {}) });
+        }
       }
     }
     const tokens = Math.floor(text.length / 4);
@@ -58,6 +70,18 @@ class Service {
       unlocated: [], model_version: "euredact-4b@test",
       usage: { tokens, billing_rate: 1.0, credits: tokens, factors: [] },
     });
+  }
+
+  group(body: { names: string[] }, headers: Headers): Response {
+    this.grouped.push(body);
+    this.groupHeaders.push(headers);
+    if (this.opts.groupUnreachable) throw new TypeError("fetch failed");
+    const json = (status: number, payload: unknown) =>
+      new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+    if ((this.opts.groupStatus ?? 200) !== 200) return json(this.opts.groupStatus!, { error: "nope" });
+    const numbers = new Map<string, number>();
+    for (const n of body.names) if (!numbers.has(n)) numbers.set(n, this.opts.people?.[n] ?? 100 + numbers.size);
+    return json(200, { entity: body.names.map(n => numbers.get(n)) });
   }
 
   get tokens(): number {
@@ -70,8 +94,9 @@ let service = new Service();
 async function withService<T>(fn: () => Promise<T>): Promise<T> {
   const realFetch = globalThis.fetch;
   configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
-  globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
+  globalThis.fetch = async (url: unknown, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
+    if (String(url).endsWith("/v1/people/group")) return service.group(JSON.parse(String(init?.body)), headers);
     return service.handle(JSON.parse(String(init?.body)).text, headers.get("Idempotency-Key") ?? "");
   };
   try {
@@ -190,6 +215,19 @@ const CASES: Case[] = JSON.parse(
     assert.deepEqual(service.sent, []);
   });
 
+  for (const o of [{}, { tokenize: true, groupNames: false }]) {
+    for (const chunking of ["auto", "off"] as const) {
+      await check(`no person numbers unless tokens use them (rules-engine#233): ${JSON.stringify(o)} ${chunking}`, async () => {
+        service = new Service({ entity: true, cap: chunking === "off" ? 1e9 : 13_000 });
+        const r = await redact(documentText(), { chunking, ...o });
+        const people = r.detections.filter((d) => d.entityType === EntityType.PERSON_NAME);
+        assert.ok(people.length > 0 && people.every((d) => d.entity === undefined));
+        assert.deepEqual(service.grouped, []);
+        service = new Service();
+      });
+    }
+  }
+
   await check("a value found in one part is masked in the others", async () => {
     service = new Service({ findOnlyFirst: true });
     const text = documentText();
@@ -262,6 +300,100 @@ const CASES: Case[] = JSON.parse(
   await check("cloud sources are kept", async () => {
     const r = await redact(documentText());
     assert.deepEqual(new Set(r.detections.map(d => d.source)), new Set(["rules", "cloud"]));
+  });
+
+  // ── People over a document sent in parts (rules-engine#233) ──────────────
+  const FILLER = "Het dossier werd besproken en de volgende stappen werden vastgelegd in het verslag van de vergadering. ".repeat(6);
+  const twoParts = () => `Jan Peeters belde. ${FILLER}Peeters vroeg om een afspraak.\n\n`
+    + `Marie Peeters schreef. ${FILLER}Peeters tekende. Jan Peeters keek mee.`;
+  const peopleService = (o: ConstructorParameters<typeof Service>[0] = {}) =>
+    new Service({ find: ["Marie Peeters", "Jan Peeters", "Peeters"], entity: true, ...o });
+  const PEOPLE = { "Jan Peeters": 1, Peeters: 2, "Marie Peeters": 3 };
+  const tokenized = (text: string, o: RedactOptions = {}) =>
+    redact(text, { tokenize: true, chunking: { maxChars: 1_000, overlapChars: 0 }, ...o });
+  const quietly = async <T>(fn: () => Promise<T>): Promise<[T, string[]]> => {
+    const realWarn = console.warn, warned: string[] = [];
+    console.warn = (m: unknown) => { warned.push(String(m)); };
+    try { return [await fn(), warned]; } finally { console.warn = realWarn; }
+  };
+
+  await check("people are numbered over the whole document", async () => {
+    service = peopleService({ people: PEOPLE });
+    const text = twoParts();
+    const r = await tokenized(text);
+    assert.equal(r.cloud!.chunks!.length, 2);
+    assert.deepEqual(service.grouped, [{ names: ["Jan Peeters", "Peeters", "Marie Peeters"] }]);
+    assert.equal(service.groupHeaders[0].get("Idempotency-Key"), null);
+    const byName = new Map<string, Set<number | undefined>>();
+    for (const d of names(r) as Array<{ text: string; entity?: number }>) {
+      byName.set(d.text, (byName.get(d.text) ?? new Set()).add(d.entity));
+    }
+    assert.deepEqual(Object.fromEntries([...byName].map(([k, v]) => [k, [...v]])),
+      { "Jan Peeters": [1], Peeters: [2], "Marie Peeters": [3] });
+    const tokens = r.redactedText.match(/PERSON_NAME_[A-Z0-9]{4}[a-z]+/g) ?? [];
+    const jan = tokens.filter(t => r.tokens[t] === "Jan Peeters");
+    const peeters = tokens.filter(t => r.tokens[t] === "Peeters");
+    assert.equal(jan.length, 2);
+    assert.equal(new Set(jan).size, 1);
+    assert.notEqual(peeters[0].slice(0, -1), jan[0].slice(0, -1));
+    assert.equal(restore(r.redactedText, r.tokens), text);
+  });
+
+  await check("a name in the overlap is sent once", async () => {
+    service = new Service({ entity: true });
+    await redact(documentText(), { tokenize: true });
+    assert.deepEqual(service.grouped, [{ names: [NAME] }]);
+  });
+
+  for (const failure of [{ groupStatus: 404 }, { groupStatus: 500 }, { groupUnreachable: true }]) {
+    await check(`without the grouping names are labelled by exact text: ${JSON.stringify(failure)}`, async () => {
+      service = peopleService(failure);
+      const text = twoParts();
+      const [r, warned] = await quietly(() => tokenized(text));
+      assert.ok(warned.some(w => w.includes("numbered across the parts")));
+      const people = names(r) as Array<{ entity?: number }>;
+      assert.ok(people.length > 0 && people.every(d => d.entity === undefined));
+      const tokens = r.redactedText.match(/PERSON_NAME_[A-Z0-9]{4}(?![A-Z0-9a-z])/g) ?? [];
+      assert.equal(tokens.length, people.length);
+      assert.equal(new Set(tokens).size, 3);
+      assert.equal(restore(r.redactedText, r.tokens), text);
+    });
+  }
+
+  for (const o of [{ groupNames: false }, { tokenize: false }]) {
+    await check(`no grouping without tokenize and groupNames: ${JSON.stringify(o)}`, async () => {
+      service = peopleService();
+      await tokenized(twoParts(), o);
+      assert.deepEqual(service.grouped, []);
+    });
+  }
+
+  await check("keyed ids of a split document equal those of the whole", async () => {
+    const tokenKey = "test-key-0123456789abcdef";
+    service = peopleService({ people: PEOPLE });
+    const text = twoParts();
+    const split = await tokenized(text, { tokenKey });
+    // The same document sent whole, with the service numbering it the same way.
+    const spans: Array<[number, number, string]> = [];
+    for (const n of ["Marie Peeters", "Jan Peeters", "Peeters"]) {
+      for (let at = text.indexOf(n); at >= 0; at = text.indexOf(n, at + 1)) {
+        if (!spans.some(([s, e]) => s <= at && at < e)) spans.push([at, at + n.length, n]);
+      }
+    }
+    service = new Service();
+    service.handle = () => new Response(JSON.stringify({
+      job_id: "job-whole", status: "succeeded", redacted_text: text, unlocated: [],
+      entities: spans.map(([start, end, n]) => ({ start, end, text: n, type: "PERSON_NAME", source: "model",
+        entity: PEOPLE[n as keyof typeof PEOPLE] })),
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const whole = await redact(text, { tokenize: true, tokenKey, chunking: "off" });
+    assert.equal(split.redactedText, whole.redactedText);
+  });
+
+  await check("a document sent whole is not grouped", async () => {
+    service = peopleService();
+    await redact(`Mail ${NAME} over de afspraak.`, { tokenize: true });
+    assert.deepEqual(service.grouped, []);
   });
 
   for (const c of CASES) {

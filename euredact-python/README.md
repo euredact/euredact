@@ -138,6 +138,7 @@ euredact.redact(
     referential_integrity: bool = False,
     tokenize: bool = False,
     token_key: str | bytes | None = None,
+    group_names: bool = True,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     allow_patterns: list[str] | None = None,
@@ -174,6 +175,7 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | `referential_integrity` | `False` | Replace each distinct value with a consistent label (`EMAIL_1`). Labels persist **on the instance** across calls, so two documents sharing a value get the same label. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `token_key` | `None` | With `tokenize=True`: a secret (`str` or `bytes`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Raises without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
+| `group_names` | `True` | With `tokenize=True` in cloud mode: one person's names share one id, a letter per form. `False` gives each exact text its own token. Raises without `tokenize`. See [One person, one id](#one-person-one-id). |
 | `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `mask_char`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
 | `mask_char` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `None` | A function of the `Detection` returning the text to write in its place; overrides `mask_style` and disables the cache. |
@@ -205,6 +207,7 @@ euredact.redact_batch(
     referential_integrity: bool = False,
     tokenize: bool = False,
     token_key: str | bytes | None = None,
+    group_names: bool = True,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     allow_patterns: list[str] | None = None,
@@ -229,8 +232,8 @@ async euredact.aredact(
     *,
     # every keyword argument of redact(), with the same defaults:
     countries, country_hint, context, chunk_offset, mode,
-    referential_integrity, tokenize, token_key, allowlist, allowlist_domains,
-    allow_patterns, exclude_types, mask_style, mask_char,
+    referential_integrity, tokenize, token_key, group_names, allowlist,
+    allowlist_domains, allow_patterns, exclude_types, mask_style, mask_char,
     replacement, detect_dates, cache, idempotency_key, chunking,
 ) -> RedactResult
 ```
@@ -246,7 +249,7 @@ async euredact.aredact_batch(
     *,
     # the keyword arguments of redact_batch(), with the same defaults:
     countries, country_hint, mode, referential_integrity, tokenize, token_key,
-    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    group_names, allowlist, allowlist_domains, allow_patterns, exclude_types,
     mask_style, mask_char, replacement, detect_dates, cache,
     max_concurrency: int = 4,
 ) -> list[RedactResult]
@@ -264,7 +267,7 @@ euredact.redact_iter(
     *,
     # the keyword arguments of redact_batch(), with the same defaults:
     countries, country_hint, mode, referential_integrity, tokenize, token_key,
-    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    group_names, allowlist, allowlist_domains, allow_patterns, exclude_types,
     mask_style, mask_char, replacement, detect_dates, cache,
 ) -> Iterator[RedactResult]
 ```
@@ -472,6 +475,7 @@ class Detection:
                                      # Flagged, never dropped.
     score: float | None = None       # Cloud spans: the calibrated score in [0, 1]; None otherwise
     rule: str | None = None          # Rules detections: the rule that found it; None for cloud spans
+    entity: int | None = None        # Cloud PERSON_NAME spans: the person, the same number on each of their spans
 ```
 
 **`rule`** says why a rules detection was made, in the same words in both SDKs:
@@ -802,6 +806,9 @@ original, so `detections` always index the document you passed in.
 **This is minimisation, not an exemption.** Three things still leave:
 
 - what the model is there to find — names, employers, job titles, diagnoses;
+- for a document sent in parts with tokens on, the person names the model
+  found, once more as a list, so they can be numbered over the whole document
+  ([One person, one id](#one-person-one-id));
 - anything the rules engine missed, such as an identifier in a format it does
   not know;
 - the surrounding prose.
@@ -1171,6 +1178,7 @@ euredact.configure(
     poll_timeout_s: float = 900.0,
     max_retries: int = 3,
     headers: dict[str, str] | None = None,
+    client: str | None = None,
 ) -> CloudConfig
 ```
 
@@ -1182,8 +1190,38 @@ euredact.configure(
 | `poll_timeout_s` | `900.0` | — | Ceiling for polling a document that outlives the synchronous window. |
 | `max_retries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it raises `QuotaExceededError` at once, and a `402` raises `InsufficientCreditsError` at once. |
 | `headers` | `None` | — | Extra headers sent with every request. |
+| `client` | `None` | `EUREDACT_CLIENT` | The integration making the calls and its own version: `"n8n/0.1.0"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. The name is up to 32 lowercase letters, digits and hyphens; the version after `/` up to 32 letters, digits and `.+-`; anything else raises `ValueError`. Set it in an integration built on euredact; an application calling euredact directly leaves it out. See [Integration names](#integration-names). |
 
-`configure()` reads the two environment variables itself, so it must still be
+Every request also carries `X-Euredact-SDK: euredact-python/1.2.0`, the SDK and its version, whether or not `client` is set. The service uses it to tell SDK versions apart; it carries nothing about you or your documents.
+
+#### Integration names
+
+`client` takes any name that fits the rule; there is no fixed list, so a new
+integration, or a vendor embedding euredact, needs no SDK release to send its
+own name. The name says which integration; the SDK and its version travel
+separately in `X-Euredact-SDK`, so the name does not repeat them.
+
+These names are reserved for euredact's own packages and surfaces:
+
+| Name | Used by |
+|---|---|
+| `n8n` | the n8n community node |
+| `langchain` | the LangChain middleware |
+| `haystack` | the Haystack components |
+| `presidio` | the Presidio recognizer plug-in |
+| `litellm` | the LiteLLM guardrail |
+| `vercel-ai` | the Vercel AI SDK middleware |
+| `llamaindex` | the LlamaIndex postprocessor |
+| `langfuse` | the Langfuse mask function |
+| `sentry` | the Sentry `before_send` hook |
+| `console` | the Try page in the euredact console |
+| `demo` | the live demo on euredact.dev |
+
+No `client` means a direct use of the SDK or the API. Nothing stops another
+caller from sending a reserved name, so the counts per name are attribution,
+not proof of where a request came from.
+
+`configure()` reads the environment variables itself, so it must still be
 called — but with no arguments if the environment is set. Errors are
 `NotConfiguredError`; `InsufficientCreditsError` (402, the Budget and extra
 volume spent); `InferenceFailedError` (502, the job ran and failed, raised at
@@ -1937,6 +1975,76 @@ b = euredact.redact("Reply to jan@example.be", countries=["BE"], tokenize=True, 
 Works in cloud mode: tokens are minted locally, after the response, over the
 local spans and the service's. What is sent to the service always carries
 `[TYPE]` placeholders, never tokens.
+
+### One person, one id
+
+In cloud mode the service says which person names are the same person:
+"Jānis Bērziņš", "Jāņa" and "Bērziņa kungs" in one letter are one person.
+Each such span carries the person's number in `detection.entity`. With
+`tokenize=True` the person then gets one id, with a lower-case letter per way
+of writing the name:
+
+```python
+r = euredact.redact("Jānis Bērziņš rakstīja. Jāņa māte zvanīja.",
+                    countries=["LV"], mode="cloud", tokenize=True)
+r.redacted_text
+# 'PERSON_NAME_W3NBa rakstīja. PERSON_NAME_W3NBb māte zvanīja.'
+r.tokens
+# {'PERSON_NAME_W3NB': 'Jānis Bērziņš', 'PERSON_NAME_W3NBa': 'Jānis Bērziņš',
+#  'PERSON_NAME_W3NBb': 'Jāņa'}
+```
+
+- **A reader sees one person**, and `restore()` puts each exact form back, so
+  an inflected sentence stays grammatical. The letters follow the order in
+  which each form first appears; the same form written twice keeps its letter.
+- **The bare id restores too.** `result.tokens` maps it to the person's first
+  form, so a reply in which an LLM dropped the letter (`PERSON_NAME_W3NB`) is
+  still restored rather than leaving a token behind.
+- **With `token_key`**, the id is derived from the person's first form, so it
+  is the same keyed token that form gets on its own, and joins across calls
+  when that form comes first. Each form's letters are derived from the form
+  too: five lower-case letters instead of a counter. So a token stands for
+  the same form in every call, and the `tokens` mappings of several calls (chat
+  turns, workflow items) can be merged into one without a token taking two
+  values. A person whose first form differs between two calls gets two ids.
+  Without a key the letters count `a`, `b`, … and are per call.
+- **Only spans the service numbers.** The service numbers `PERSON_NAME` spans
+  only. A service that sends no numbers, `mode="rules"`, and every other type
+  keep one token per value, without a letter.
+- **A long document sent in parts** is numbered over the whole document.
+  Each part's answer numbers only its own people, so with `tokenize=True` and
+  `group_names=True` the SDK drops those numbers once every part is back and sends
+  the document's distinct person names, in order, to `POST
+  /v1/people/group`. The service numbers them as it numbers a document sent
+  whole, so "Jan Peeters" in the first and the last part is one person, and
+  with a key the ids are those of the document sent whole. The call carries
+  the names only, no text or offsets, and is not billed. If it fails (a
+  gateway without the endpoint, an error after the retries, more than 2,000
+  names or a name over 200 characters), that document's names are labelled by
+  exact text as before 1.2.0, `detection.entity` is `None` on them, and a
+  warning says so (a `UserWarning`). Without `tokenize`, or with `group_names` off,
+  no call is made.
+- **`detection.entity` comes with the tokens.** It is set only when
+  `tokenize` and `group_names` are on, the case where it labels the tokens. Otherwise
+  it is `None` on every span, for a short document and a long one alike.
+- **Token format.** A person's token ends in lower-case letters: `TYPE_XXXX`
+  plus `a`–`z`, then `aa`, `ab`, …, or with a key, `TYPE_` plus 12 characters
+  plus five letters. Code that parses tokens should accept it.
+  `referential_integrity` is unchanged: it labels each value.
+- **How often it joins wrongly.** On a blind gold set the service's joins
+  were right 99.5% of the time (precision 0.995) and found 85.8% of the
+  same-person pairs (recall 0.858): 7 wrong joins against 1,477 same-person
+  pairs. The wrong joins are of two kinds. A bare given name or surname is
+  joined to the only full name in the document that contains it, while the
+  writer meant someone else: "Özdemir" for an Ayşe Nur Özdemir whose full name
+  is never written, joined to the Mehmet Özdemir who is. And namesakes the
+  text tells apart by role or context. A missed join only costs a second id;
+  a wrong one puts two people under one id.
+- **Turning it off.** `group_names=False` gives every exact text its own token, as before
+  1.2.0, and ignores `detection.entity`. Use it for legal or audit work, where
+  two people under one id is unacceptable and a few unjoined forms are fine,
+  or when a downstream expects one token per exact form. It needs
+  `tokenize=True`.
 
 ## Masking style
 

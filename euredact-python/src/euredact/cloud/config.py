@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -74,6 +75,13 @@ def require_secure_base_url(base_url: str) -> None:
 
 _config: CloudConfig | None = None
 
+#: The header that names the integration calling the service.
+CLIENT_HEADER = "X-Euredact-Client"
+#: The integration's name and its own version: ``n8n/0.1.0``. The name is
+#: lowercase letters, digits and hyphens; the SDK's own name and version travel
+#: in ``X-Euredact-SDK``, so the name does not repeat them.
+_CLIENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}/[A-Za-z0-9][A-Za-z0-9.+-]{0,31}")
+
 
 def configure(
     api_key: str | None = None,
@@ -83,12 +91,26 @@ def configure(
     poll_timeout_s: float = DEFAULT_POLL_TIMEOUT_S,
     max_retries: int = DEFAULT_MAX_RETRIES,
     headers: dict[str, str] | None = None,
+    client: str | None = None,
 ) -> CloudConfig:
     """Configure the cloud tier.
 
     Falls back to ``EUREDACT_API_KEY`` and ``EUREDACT_BASE_URL`` so a key never
     has to be written into source to get started.
+
+    *client* names the integration making the calls and its own version,
+    ``"n8n/0.1.0"`` (falls back to ``EUREDACT_CLIENT``). It is sent as the
+    ``X-Euredact-Client`` header on every request, so the service can tell
+    which integration the traffic comes from. The name is up to 32 lowercase
+    letters, digits and hyphens; the version after ``/`` up to 32 letters,
+    digits and ``.+-``. Anything else raises.
     """
+    client = client if client is not None else os.getenv("EUREDACT_CLIENT") or None
+    if client is not None and not _CLIENT_NAME.fullmatch(client):
+        raise ValueError(
+            "client must be an integration name and its version such as "
+            "'n8n/0.1.0': up to 32 lowercase letters, digits and hyphens, '/', "
+            f"then up to 32 letters, digits and .+-; got {client!r}")
     key = api_key or os.getenv("EUREDACT_API_KEY", "")
     if not key:
         raise ValueError(
@@ -100,7 +122,7 @@ def configure(
         timeout_s=timeout_s,
         poll_timeout_s=poll_timeout_s,
         max_retries=max_retries,
-        headers=dict(headers or {}),
+        headers={**({CLIENT_HEADER: client} if client else {}), **(headers or {})},
     )
     return _config
 

@@ -194,6 +194,44 @@ test("configure reads the environment", () => {
   }
 });
 
+testAsync("the client name is sent on every request", async () => {
+  const saved = process.env.EUREDACT_CLIENT;
+  delete process.env.EUREDACT_CLIENT;
+  try {
+    for (const [client, want] of [["n8n/0.1.0", "n8n/0.1.0"], [undefined, null]] as const) {
+      configure({ apiKey: "erk_test", baseUrl: "https://api.test", ...(client ? { client } : {}) });
+      const { impl, calls } = scripted([{ status: 200, body: SUCCESS }]);
+      await new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl });
+      assert.equal(calls[0].headers.get("X-Euredact-Client"), want);
+    }
+    process.env.EUREDACT_CLIENT = "litellm/2.3.0";
+    assert.equal(configure({ apiKey: "erk_test" }).headers["X-Euredact-Client"], "litellm/2.3.0");
+    assert.equal(configure({ apiKey: "erk_test", client: "n8n/0.1.0" }).headers["X-Euredact-Client"], "n8n/0.1.0");
+  } finally {
+    if (saved === undefined) delete process.env.EUREDACT_CLIENT;
+    else process.env.EUREDACT_CLIENT = saved;
+  }
+});
+
+testAsync("the SDK and its version are sent on every request", async () => {
+  // The version in src/version.ts must be package.json's (scripts/bump_version.py sets both).
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test", client: "n8n/0.1.0" });
+  const { impl, calls } = scripted([{ status: 200, body: SUCCESS }]);
+  await new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl });
+  assert.equal(calls[0].headers.get("X-Euredact-SDK"), `euredact-js/${pkg.version}`);
+});
+
+test("a client name that is not a name and version is refused", () => {
+  for (const name of ["", "n8n", "n8n/", "N8n/0.1.0", "n8n node/1", "-n8n/1", "n8n_node/1", `${"a".repeat(33)}/1`,
+    `n8n/${"1".repeat(33)}`, "n8n/0.1.0\r\nX-Evil: 1", "naïve/1", "n8n/0.1/2"]) {
+    assert.throws(() => configure({ apiKey: "erk_test", client: name }), /client must be an integration name/);
+  }
+  for (const name of ["n8n/0.1.0", "vercel-ai/1.0.0-beta.2", "console/2026.12.6"]) {
+    assert.equal(configure({ apiKey: "erk_test", client: name }).headers["X-Euredact-Client"], name);
+  }
+});
+
 test("a trailing slash on baseUrl is normalised", () => {
   assert.equal(configure({ apiKey: "k", baseUrl: "https://api.test/" }).baseUrl,
                "https://api.test");

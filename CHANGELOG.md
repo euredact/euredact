@@ -29,6 +29,7 @@ which both test suites run.
 
 ### Added
 
+- `configure(client=...)` / `configure({ client })`, or `EUREDACT_CLIENT`: names the integration calling the cloud service and its version (`n8n/0.1.0`; names for euredact's own integrations are reserved in the READMEs), sent as the `X-Euredact-Client` header. Every cloud request also names the SDK and its version in `X-Euredact-SDK` (`euredact-python/1.2.0`, `euredact-js/1.2.0`). *(rules-engine#235)*
 - Keyed tokens: `tokenize=True` with a secret `token_key` (`tokenKey`) gives the same token for the same value in every call and in both SDKs (`TYPE_` plus 12 characters, HMAC-SHA256); without a key tokens stay random per call. *(rules-engine#210)*
 - `add_custom_pattern` / `addCustomPattern` take a `validator`: a built-in validator's name (`"luhn"`, `"iban"`, ...) or a function of the matched text. The engine filters the custom matches itself, before overlaps are resolved, so a rejected match leaves its span to the built-in patterns. A function that raises keeps the match and warns once. *(rules-engine#216)*
 - `Detection.rule` names the rule behind a rules detection: the pattern's description, `Custom pattern NAME`, or a structural detector, noting a retype or a rescue by its label. It reads the same in both SDKs: the TypeScript patterns now carry the Python descriptions, checked against `conformance/pattern_descriptions.json`. *(rules-engine#222)*
@@ -36,6 +37,11 @@ which both test suites run.
 - `add_custom_pattern(..., context=[...])` / `addCustomPattern(..., { context })`: a custom pattern can be gated on a nearby label, as the built-in label-gated patterns are, so a broad pattern (`\b\d{8}\b` for a claim number) keeps only labelled matches. *(rules-engine#219)*
 - `remove_custom_pattern(name)` / `removeCustomPattern(name)` and `custom_patterns()` / `customPatterns()`: drop a custom pattern, and list what is registered (`CustomPattern`), without building a new instance. *(rules-engine#223)*
 - `mask_style` / `maskStyle` (`"label"`, `"mask"`, `"partial"`), `mask_char` / `maskChar` and `replacement`: mask a value in place (`**** **** **** ****`), show the last four of a long one (`**** **** **** 7034`), or write your own replacement, per call or as an instance default. Not combinable with `tokenize` or `referential_integrity`. *(rules-engine#218)*
+- One person, one token: in cloud mode, person-name spans the service marks as one person carry `Detection.entity` (with `tokenize` only), and `tokenize` gives them one id with a letter per surface form (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). **Token format:** such tokens end in a lower-case letter; `result.tokens` also maps the bare id. A document sent in parts is numbered over the whole document by the new gateway call `POST /v1/people/group` (names only, not billed), falling back to exact-text tokens with a warning when the call fails. `group_names=False` / `groupNames: false` turns it off (precision 0.995, recall 0.858 on a blind gold set). A service that sends no entity numbers, rules mode and every other type are unchanged. *(rules-engine#233)*
+
+### Changed
+
+- The bundled BIC list follows GLEIF's November 2026 mapping: 10,362 prefixes, 19 added and 37 removed. Letters-only codes GLEIF dropped are masked behind a `BIC`/`SWIFT` label only, like any unlisted bank. *(rules-engine#228)*
 
 ### Fixed
 

@@ -673,6 +673,52 @@ def test_a_hand_built_config_is_checked_too():
         cloud_config.CloudConfig(api_key="erk_test", base_url="http://api.example.com")
 
 
+# -- naming the integration that calls ---------------------------------------
+
+def _sent_headers(**cfg):
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers)
+        return _response(200, SUCCESS)
+
+    with _client(handler, **cfg) as client:
+        client.redact(DOC, country="BE")
+    return seen[0]
+
+
+@pytest.mark.parametrize("name", ["n8n/0.1.0", "vercel-ai/1.0.0-beta.2", "console/2026.12.6"])
+def test_an_integration_name_and_version_is_accepted(name):
+    assert cloud_config.configure(api_key="erk_test", client=name).headers["X-Euredact-Client"] == name
+
+
+def test_the_client_name_is_sent_on_every_request(monkeypatch):
+    monkeypatch.delenv("EUREDACT_CLIENT", raising=False)
+    assert _sent_headers(client="n8n/0.1.0")["X-Euredact-Client"] == "n8n/0.1.0"
+    assert "X-Euredact-Client" not in _sent_headers()
+
+
+def test_the_sdk_and_its_version_are_sent_on_every_request(monkeypatch):
+    monkeypatch.delenv("EUREDACT_CLIENT", raising=False)
+    want = f"euredact-python/{euredact.__version__}"
+    assert _sent_headers()["X-Euredact-SDK"] == want
+    assert _sent_headers(client="n8n/0.1.0")["X-Euredact-SDK"] == want
+
+
+def test_the_client_name_falls_back_to_the_environment(monkeypatch):
+    monkeypatch.setenv("EUREDACT_CLIENT", "litellm/2.3.0")
+    assert _sent_headers()["X-Euredact-Client"] == "litellm/2.3.0"
+    assert _sent_headers(client="n8n/0.1.0")["X-Euredact-Client"] == "n8n/0.1.0"
+
+
+@pytest.mark.parametrize("name", [
+    "", "n8n", "n8n/", "N8n/0.1.0", "n8n node/1", "-n8n/1", "n8n_node/1", "a" * 33 + "/1",
+    "n8n/" + "1" * 33, "n8n/0.1.0\r\nX-Evil: 1", "naïve/1", "n8n/0.1/2"])
+def test_a_client_name_that_is_not_a_name_and_version_is_refused(name):
+    with pytest.raises(ValueError, match="client must be an integration name"):
+        cloud_config.configure(api_key="erk_test", client=name)
+
+
 # -- what a request cost (rules-engine#89) -----------------------------------
 
 USAGE = json.loads(

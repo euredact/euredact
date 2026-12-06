@@ -161,6 +161,16 @@ export interface Detection {
    */
   rule?: string | null;
   /**
+   * For a cloud `PERSON_NAME` span: which person it is, the same number on
+   * every span of one person in this result (1, 2, ... in order of each
+   * person's first span), so "Jānis Bērziņš" and "Jāņa" share it. Absent on
+   * every other span, and on every span from a service that does not send it.
+   * Reported only with `tokenize: true` and `groupNames` on, which label one
+   * person with one token id; a document sent in parts is numbered over the
+   * whole document (rules-engine#233).
+   */
+  entity?: number;
+  /**
    * How strongly the document supports {@link Detection.country}, in [0, 1].
    *
    * 0 when no country was attributed or nothing corroborated it — which is the
