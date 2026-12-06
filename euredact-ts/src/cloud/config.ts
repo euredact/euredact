@@ -38,11 +38,11 @@ export interface ConfigureOptions {
   maxRetries?: number;
   headers?: Record<string, string>;
   /**
-   * The integration making the calls, `name/version` such as `"n8n-node/0.1"`
-   * (falls back to `EUREDACT_CLIENT`). Sent as the `X-Euredact-Client` header on
-   * every request, so the service can tell which integration the traffic comes
-   * from. Up to 64 letters, digits and `._+/-`, starting with a letter or
-   * digit; anything else throws.
+   * The integration making the calls and its own version, `"n8n/0.1.0"` (falls
+   * back to `EUREDACT_CLIENT`). Sent as the `X-Euredact-Client` header on every
+   * request, so the service can tell which integration the traffic comes from.
+   * The name is up to 32 lowercase letters, digits and hyphens; the version
+   * after `/` up to 32 letters, digits and `.+-`. Anything else throws.
    */
   client?: string;
 }
@@ -53,8 +53,12 @@ export const CLIENT_HEADER = "X-Euredact-Client";
 export const SDK_HEADER = "X-Euredact-SDK";
 /** Its value: `euredact-js/<version>`. */
 export const SDK_NAME = `euredact-js/${VERSION}`;
-/** A product name and version, as in a User-Agent token: `n8n-node/0.1`. */
-const CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,63}$/;
+/**
+ * The integration's name and its own version: `n8n/0.1.0`. The name is
+ * lowercase letters, digits and hyphens; the SDK's own name and version travel
+ * in `X-Euredact-SDK`, so the name does not repeat them.
+ */
+const CLIENT_NAME = /^[a-z0-9][a-z0-9-]{0,31}\/[A-Za-z0-9][A-Za-z0-9.+-]{0,31}$/;
 
 /** Hosts a plain-HTTP base URL may name: a gateway or TLS proxy on this machine. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -108,8 +112,9 @@ export function configure(options: ConfigureOptions = {}): CloudConfig {
   const client = options.client ?? (env("EUREDACT_CLIENT") || undefined);
   if (client !== undefined && !CLIENT_NAME.test(client)) {
     throw new Error(
-      "client must be a name and version such as 'n8n-node/0.1': up to 64 letters, digits " +
-      `and ._+/-, starting with a letter or digit; got ${JSON.stringify(client)}`,
+      "client must be an integration name and its version such as 'n8n/0.1.0': up to 32 " +
+      "lowercase letters, digits and hyphens, '/', then up to 32 letters, digits and .+-; " +
+      `got ${JSON.stringify(client)}`,
     );
   }
   config = {

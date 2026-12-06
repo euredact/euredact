@@ -1190,9 +1190,36 @@ euredact.configure(
 | `poll_timeout_s` | `900.0` | — | Ceiling for polling a document that outlives the synchronous window. |
 | `max_retries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it raises `QuotaExceededError` at once, and a `402` raises `InsufficientCreditsError` at once. |
 | `headers` | `None` | — | Extra headers sent with every request. |
-| `client` | `None` | `EUREDACT_CLIENT` | The integration making the calls, as `name/version`: `"n8n-node/0.1"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. Up to 64 letters, digits and `._+/-`, starting with a letter or digit; anything else raises `ValueError`. Set it in an integration or plugin built on euredact; an application calling euredact directly can leave it out. |
+| `client` | `None` | `EUREDACT_CLIENT` | The integration making the calls and its own version: `"n8n/0.1.0"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. The name is up to 32 lowercase letters, digits and hyphens; the version after `/` up to 32 letters, digits and `.+-`; anything else raises `ValueError`. Set it in an integration built on euredact; an application calling euredact directly leaves it out. See [Integration names](#integration-names). |
 
 Every request also carries `X-Euredact-SDK: euredact-python/1.2.0`, the SDK and its version, whether or not `client` is set. The service uses it to tell SDK versions apart; it carries nothing about you or your documents.
+
+#### Integration names
+
+`client` takes any name that fits the rule; there is no fixed list, so a new
+integration, or a vendor embedding euredact, needs no SDK release to send its
+own name. The name says which integration; the SDK and its version travel
+separately in `X-Euredact-SDK`, so the name does not repeat them.
+
+These names are reserved for euredact's own packages and surfaces:
+
+| Name | Used by |
+|---|---|
+| `n8n` | the n8n community node |
+| `langchain` | the LangChain middleware |
+| `haystack` | the Haystack components |
+| `presidio` | the Presidio recognizer plug-in |
+| `litellm` | the LiteLLM guardrail |
+| `vercel-ai` | the Vercel AI SDK middleware |
+| `llamaindex` | the LlamaIndex postprocessor |
+| `langfuse` | the Langfuse mask function |
+| `sentry` | the Sentry `before_send` hook |
+| `console` | the Try page in the euredact console |
+| `demo` | the live demo on euredact.dev |
+
+No `client` means a direct use of the SDK or the API. Nothing stops another
+caller from sending a reserved name, so the counts per name are attribution,
+not proof of where a request came from.
 
 `configure()` reads the environment variables itself, so it must still be
 called — but with no arguments if the environment is set. Errors are

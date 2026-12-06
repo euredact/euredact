@@ -687,9 +687,14 @@ def _sent_headers(**cfg):
     return seen[0]
 
 
+@pytest.mark.parametrize("name", ["n8n/0.1.0", "vercel-ai/1.0.0-beta.2", "console/2026.12.6"])
+def test_an_integration_name_and_version_is_accepted(name):
+    assert cloud_config.configure(api_key="erk_test", client=name).headers["X-Euredact-Client"] == name
+
+
 def test_the_client_name_is_sent_on_every_request(monkeypatch):
     monkeypatch.delenv("EUREDACT_CLIENT", raising=False)
-    assert _sent_headers(client="n8n-node/0.1")["X-Euredact-Client"] == "n8n-node/0.1"
+    assert _sent_headers(client="n8n/0.1.0")["X-Euredact-Client"] == "n8n/0.1.0"
     assert "X-Euredact-Client" not in _sent_headers()
 
 
@@ -697,18 +702,20 @@ def test_the_sdk_and_its_version_are_sent_on_every_request(monkeypatch):
     monkeypatch.delenv("EUREDACT_CLIENT", raising=False)
     want = f"euredact-python/{euredact.__version__}"
     assert _sent_headers()["X-Euredact-SDK"] == want
-    assert _sent_headers(client="n8n-node/0.1")["X-Euredact-SDK"] == want
+    assert _sent_headers(client="n8n/0.1.0")["X-Euredact-SDK"] == want
 
 
 def test_the_client_name_falls_back_to_the_environment(monkeypatch):
-    monkeypatch.setenv("EUREDACT_CLIENT", "litellm-hook/2.3")
-    assert _sent_headers()["X-Euredact-Client"] == "litellm-hook/2.3"
-    assert _sent_headers(client="n8n-node/0.1")["X-Euredact-Client"] == "n8n-node/0.1"
+    monkeypatch.setenv("EUREDACT_CLIENT", "litellm/2.3.0")
+    assert _sent_headers()["X-Euredact-Client"] == "litellm/2.3.0"
+    assert _sent_headers(client="n8n/0.1.0")["X-Euredact-Client"] == "n8n/0.1.0"
 
 
-@pytest.mark.parametrize("name", ["", "n8n node", "-n8n", "a" * 65, "n8n\r\nX-Evil: 1", "naïve/1"])
-def test_a_client_name_that_is_not_a_product_token_is_refused(name):
-    with pytest.raises(ValueError, match="client must be a name and version"):
+@pytest.mark.parametrize("name", [
+    "", "n8n", "n8n/", "N8n/0.1.0", "n8n node/1", "-n8n/1", "n8n_node/1", "a" * 33 + "/1",
+    "n8n/" + "1" * 33, "n8n/0.1.0\r\nX-Evil: 1", "naïve/1", "n8n/0.1/2"])
+def test_a_client_name_that_is_not_a_name_and_version_is_refused(name):
+    with pytest.raises(ValueError, match="client must be an integration name"):
         cloud_config.configure(api_key="erk_test", client=name)
 
 

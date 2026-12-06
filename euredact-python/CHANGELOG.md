@@ -15,12 +15,15 @@ narrative lives. Sections here use that vocabulary
 
 ### Added
 
-- **Naming the integration** *(rules-engine#235)*. `configure(client="n8n-node/0.1")`,
+- **Naming the integration** *(rules-engine#235)*. `configure(client="n8n/0.1.0")`,
   or `EUREDACT_CLIENT`, sends an `X-Euredact-Client` header on every cloud
-  request, so the service can tell which integration the traffic comes from.
-  A name and version of up to 64 letters, digits and `._+/-`; anything else
-  raises `ValueError`. Every request also carries `X-Euredact-SDK:
-  euredact-python/1.2.0`, the SDK and its version, always.
+  request, so the service can tell which integration the traffic comes from:
+  a lowercase name of up to 32 letters, digits and hyphens, `/`, and the
+  integration's own version; anything else raises `ValueError`. Any such name is accepted;
+  the README lists the names reserved for euredact's own integrations
+  (`n8n`, `langchain`, …) and surfaces (`console`, `demo`). Every request also
+  carries `X-Euredact-SDK: euredact-python/1.2.0`, the SDK and its version,
+  always.
 
 - **Keyed tokens** *(rules-engine#210)*. `tokenize=True` with a secret
   `token_key` (`tokenKey` in TypeScript), at least 16 bytes, derives each token
