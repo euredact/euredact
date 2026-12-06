@@ -1804,14 +1804,20 @@ r.tokens;
   still restored rather than leaving a token behind.
 - **With `tokenKey`**, the id is derived from the person's first form, so it
   is the same keyed token that form gets on its own, and joins across calls
-  when that form comes first. The letters are per call.
+  when that form comes first. Each form's letters are derived from the form
+  too: five lower-case letters instead of a counter. So a token stands for
+  the same form in every call, and the `tokens` mappings of several calls (chat
+  turns, workflow items) can be merged into one without a token taking two
+  values. A person whose first form differs between two calls gets two ids.
+  Without a key the letters count `a`, `b`, … and are per call.
 - **Only spans the service numbers.** The service numbers `PERSON_NAME` spans
   only. A service that sends no numbers, `mode: "rules"`, and every other type
   keep one token per value, without a letter.
 - **A long document sent in parts** is numbered per part, and one person in
   two parts gets two ids: nothing in the service's answer links them.
-- **Token format.** A person's token ends in a letter: `TYPE_XXXX` plus
-  `a`–`z`, then `aa`, `ab`, … Code that parses tokens should accept it.
+- **Token format.** A person's token ends in lower-case letters: `TYPE_XXXX`
+  plus `a`–`z`, then `aa`, `ab`, …, or with a key, `TYPE_` plus 12 characters
+  plus five letters. Code that parses tokens should accept it.
   `referentialIntegrity` is unchanged: it labels each value.
 - **How often it joins wrongly.** On a blind gold set the service's joins
   were right 99.5% of the time (precision 0.995) and found 85.8% of the

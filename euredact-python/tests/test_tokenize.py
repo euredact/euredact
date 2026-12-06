@@ -351,7 +351,7 @@ class TestKeyedTokens:
 # ── One person, one id (rules-engine#233) ───────────────────────────────────
 
 from euredact.cloud.client import _to_result  # noqa: E402
-from euredact.sdk import _form_letter  # noqa: E402
+from euredact.sdk import _form_letter, keyed_form_tag  # noqa: E402
 
 PEOPLE = "Jānis Bērziņš rakstīja. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja."
 
@@ -392,6 +392,41 @@ def test_without_entity_ids_every_value_gets_its_own_token():
     assert all(d.entity is None for d in dets)
     out = _apply_replacements(PEOPLE, dets, TokenMapper(PEOPLE, dets).get_token)
     assert len(set(re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![a-z])", out))) == 3
+
+
+def _keyed_call(text, forms):
+    spans = []
+    for value in forms:
+        at = text.find(value)
+        while at >= 0:
+            spans.append({"start": at, "end": at + len(value), "text": value,
+                          "type": "PERSON_NAME", "source": "model", "entity": 1})
+            at = text.find(value, at + 1)
+    dets = _to_result({"entities": spans}, text=text).detections
+    mapper = TokenMapper(text, dets, KEY.encode())
+    return _apply_replacements(text, dets, mapper.get_token), mapper.tokens
+
+
+def test_keyed_forms_keep_their_token_across_calls():
+    # The same person in two calls whose second forms differ: no token may
+    # stand for two forms, so the two mappings merge into one.
+    a_text, a = _keyed_call("Jānis Bērziņš rakstīja. Jāņa māte zvanīja.", ["Jānis Bērziņš", "Jāņa"])
+    b_text, b = _keyed_call("Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.",
+                            ["Jānis Bērziņš", "Bērziņa kungs"])
+    assert all(a[t] == b[t] for t in a.keys() & b.keys())
+    assert {v: t for t, v in a.items() if t[-1].islower()}["Jānis Bērziņš"] == \
+        {v: t for t, v in b.items() if t[-1].islower()}["Jānis Bērziņš"]
+    merged = {**a, **b}
+    assert restore(a_text + " " + b_text, merged) == (
+        "Jānis Bērziņš rakstīja. Jāņa māte zvanīja. "
+        "Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.")
+
+
+def test_keyed_form_tag_is_five_lower_case_letters():
+    tag = keyed_form_tag(KEY.encode(), "PERSON_NAME", "Jāņa")
+    assert re.fullmatch(r"[a-z]{5}", tag)
+    assert tag == keyed_form_tag(KEY.encode(), "PERSON_NAME", "Jāņa")
+    assert tag != keyed_form_tag(KEY.encode() + b"!", "PERSON_NAME", "Jāņa")
 
 
 def test_group_names_off_gives_every_value_its_own_token():

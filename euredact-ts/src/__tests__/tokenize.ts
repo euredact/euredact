@@ -11,7 +11,9 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, formLetter, keyedTokenSuffix, restore } from "../sdk.js";
+import {
+  EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, formLetter, keyedFormTag, keyedTokenSuffix, restore, tokenKeyBytes,
+} from "../sdk.js";
 import { toResult } from "../cloud/client.js";
 import { CloudError } from "../cloud/errors.js";
 import { configure, reset } from "../cloud/config.js";
@@ -362,6 +364,34 @@ test("person: without entity ids every value gets its own token", () => {
   assert.ok(dets.every((d) => d.entity === undefined));
   const out = applyReplacements(PEOPLE, dets, new TokenMapper(PEOPLE, dets).getToken);
   assert.equal(new Set(out.match(/PERSON_NAME_[A-Z0-9]{4}(?![a-z])/g)).size, 3);
+});
+function keyedCall(text: string, forms: string[]): [string, Record<string, string>] {
+  const spans: Array<Record<string, unknown>> = [];
+  for (const value of forms) {
+    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1)) {
+      spans.push({ start: at, end: at + value.length, text: value, type: "PERSON_NAME", source: "model", entity: 1 });
+    }
+  }
+  const dets = toResult({ entities: spans } as never, text).detections;
+  const mapper = new TokenMapper(text, dets, tokenKeyBytes(KEY));
+  return [applyReplacements(text, dets, mapper.getToken), mapper.tokens];
+}
+test("person: keyed forms keep their token across calls", () => {
+  // The same person in two calls whose second forms differ: no token may stand
+  // for two forms, so the two mappings merge into one.
+  const [aText, a] = keyedCall("Jānis Bērziņš rakstīja. Jāņa māte zvanīja.", ["Jānis Bērziņš", "Jāņa"]);
+  const [bText, b] = keyedCall("Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.", ["Jānis Bērziņš", "Bērziņa kungs"]);
+  for (const t of Object.keys(a)) if (t in b) assert.equal(a[t], b[t]);
+  assert.equal(aText.split(" ")[0], bText.split(" ")[0]);
+  assert.equal(restore(`${aText} ${bText}`, { ...a, ...b }),
+    "Jānis Bērziņš rakstīja. Jāņa māte zvanīja. Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.");
+});
+test("person: a keyed form tag is five lower-case letters", () => {
+  const key = tokenKeyBytes(KEY);
+  const tag = keyedFormTag(key, "PERSON_NAME", "Jāņa");
+  assert.match(tag, /^[a-z]{5}$/);
+  assert.equal(tag, keyedFormTag(key, "PERSON_NAME", "Jāņa"));
+  assert.notEqual(tag, keyedFormTag(tokenKeyBytes(KEY + "!"), "PERSON_NAME", "Jāņa"));
 });
 test("person: groupNames off gives every value its own token", () => {
   const dets = people();

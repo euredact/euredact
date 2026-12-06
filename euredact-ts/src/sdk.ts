@@ -254,6 +254,13 @@ const TOKEN_MAX_DRAWS = 100;
  */
 export const KEYED_TOKEN_SUFFIX_LENGTH = 12;
 const KEYED_TOKEN_DOMAIN = new TextEncoder().encode("euredact-token-v1\u0000");
+/**
+ * Length of a keyed person form's tag (rules-engine#233). Two forms of one
+ * person deriving one tag would throw; 26**5 is about 11.9 million.
+ */
+export const PERSON_FORM_TAG_LENGTH = 5;
+const PERSON_FORM_ALPHABET = "abcdefghijklmnopqrstuvwxyz";
+const PERSON_FORM_DOMAIN = new TextEncoder().encode("euredact-person-form-v1\u0000");
 const MIN_TOKEN_KEY_BYTES = 16;
 
 /** `key` as bytes (a string is UTF-8), refused if shorter than 16 bytes. */
@@ -277,26 +284,43 @@ export function tokenKeyBytes(key: string | Uint8Array): Uint8Array {
  * `keyed_token_suffix` derives the same characters from the same bytes.
  */
 export function keyedTokenSuffix(key: Uint8Array, entityType: string, value: string): string {
+  return keyedChars(key, KEYED_TOKEN_DOMAIN, entityType, value, TOKEN_ALPHABET, KEYED_TOKEN_SUFFIX_LENGTH);
+}
+
+/**
+ * The lower-case tag of `value` as a keyed person form (rules-engine#233),
+ * derived as `keyedTokenSuffix` is under its own domain
+ * `euredact-person-form-v1`, into a-z: the same key and form give the same tag
+ * in every call, so a token never stands for two forms. The Python SDK's
+ * `keyed_form_tag` gives the same letters.
+ */
+export function keyedFormTag(key: Uint8Array, entityType: string, value: string): string {
+  return keyedChars(key, PERSON_FORM_DOMAIN, entityType, value, PERSON_FORM_ALPHABET, PERSON_FORM_TAG_LENGTH);
+}
+
+function keyedChars(
+  key: Uint8Array, domain: Uint8Array, entityType: string, value: string, alphabet: string, length: number,
+): string {
   const enc = new TextEncoder();
   const type = enc.encode(entityType), val = enc.encode(value);
-  const message = new Uint8Array(KEYED_TOKEN_DOMAIN.length + type.length + 1 + val.length + 1);
-  message.set(KEYED_TOKEN_DOMAIN, 0);
-  message.set(type, KEYED_TOKEN_DOMAIN.length);
-  message[KEYED_TOKEN_DOMAIN.length + type.length] = 0;
-  message.set(val, KEYED_TOKEN_DOMAIN.length + type.length + 1);
-  const size = TOKEN_ALPHABET.length;
+  const message = new Uint8Array(domain.length + type.length + 1 + val.length + 1);
+  message.set(domain, 0);
+  message.set(type, domain.length);
+  message[domain.length + type.length] = 0;
+  message.set(val, domain.length + type.length + 1);
+  const size = alphabet.length;
   const limit = 256 - (256 % size);
-  let suffix = "";
-  for (let block = 0; suffix.length < KEYED_TOKEN_SUFFIX_LENGTH; block++) {
+  let out = "";
+  for (let block = 0; out.length < length; block++) {
     message[message.length - 1] = block;
     for (const byte of hmacSha256(key, message)) {
       if (byte < limit) {
-        suffix += TOKEN_ALPHABET[byte % size];
-        if (suffix.length === KEYED_TOKEN_SUFFIX_LENGTH) break;
+        out += alphabet[byte % size];
+        if (out.length === length) break;
       }
     }
   }
-  return suffix;
+  return out;
 }
 
 function escapeRegExp(s: string): string {
@@ -350,8 +374,10 @@ export class TokenMapper {
    * person: one id, then a lower-case letter per surface form in order of
    * first appearance (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). The bare id
    * maps to the first form, so a reply that drops the letter still restores.
-   * With a key, the id is derived from the person's first form; the letters
-   * are per call (rules-engine#233).
+   * With a key, the id is derived from the person's first form and each
+   * form's letters from the form itself (`keyedFormTag`), so a token means the
+   * same form in every call and mappings from several calls can be merged
+   * (rules-engine#233).
    */
   constructor(
     text: string,
@@ -396,7 +422,12 @@ export class TokenMapper {
     if (forms === undefined) this.letters.set(base, forms = new Map());
     let letter = forms.get(value);
     if (letter === undefined) {
-      letter = formLetter(forms.size);
+      if (this.key === null) {
+        letter = formLetter(forms.size);
+      } else {
+        letter = keyedFormTag(this.key, label, value);
+        if ([...forms.values()].includes(letter)) throw new Error(`two forms of one ${label} derived the same keyed tag`);
+      }
       forms.set(value, letter);
       this.tokens[base + letter] = value;
     }

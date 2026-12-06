@@ -150,8 +150,10 @@ narrative lives. Sections here use that vocabulary
     `PERSON_NAME_K7Q2b`. `restore()` puts each exact form back, so inflected
     text stays grammatical. `result.tokens` also maps the bare id to the first
     form, so a reply that dropped the letter still restores.
-  - **With `tokenKey`:** the id is the keyed token of the person's first form;
-    the letters are per call.
+  - **With `tokenKey`:** the id is the keyed token of the person's first form,
+    and each form's five lower-case letters are derived from the form, so a
+    token means the same form in every call and mappings of several calls
+    can be merged.
   - **A document sent in parts:** numbered per part; one person in two parts
     gets two ids, since nothing in the answer links them.
   - **`groupNames: false`** turns it off: every exact text gets its own token, as

@@ -736,6 +736,12 @@ KEYED_TOKEN_SUFFIX_LENGTH = 12
 #: Separates this derivation from any other use of the same key; versioned so
 #: a future change cannot silently re-map existing tokens.
 _KEYED_TOKEN_DOMAIN = b"euredact-token-v1\x00"
+#: Length of a keyed person form's tag (rules-engine#233). Two forms of one
+#: person deriving one tag would raise; 26**5 is about 11.9 million, so a
+#: person with five forms meets that about once in 1.2 million.
+PERSON_FORM_TAG_LENGTH = 5
+_PERSON_FORM_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+_PERSON_FORM_DOMAIN = b"euredact-person-form-v1\x00"
 _MIN_TOKEN_KEY_BYTES = 16
 
 
@@ -769,17 +775,34 @@ def keyed_token_suffix(key: bytes, entity_type: str, value: str) -> str:
     largest multiple of 28) picks ``byte % 28``, others are skipped, so every
     character is equally likely. Further blocks append a counter byte.
     """
-    message = _KEYED_TOKEN_DOMAIN + _utf8(entity_type) + b"\x00" + _utf8(value)
-    size = len(TOKEN_ALPHABET)
+    return _keyed_chars(key, _KEYED_TOKEN_DOMAIN, entity_type, value,
+                        TOKEN_ALPHABET, KEYED_TOKEN_SUFFIX_LENGTH)
+
+
+def keyed_form_tag(key: bytes, entity_type: str, value: str) -> str:
+    """The lower-case tag of *value* as a keyed person form (rules-engine#233).
+
+    Derived as :func:`keyed_token_suffix` is, under its own domain
+    ``euredact-person-form-v1``, into ``a``-``z``: the same key and form give
+    the same tag in every call, so a token never stands for two forms.
+    """
+    return _keyed_chars(key, _PERSON_FORM_DOMAIN, entity_type, value,
+                        _PERSON_FORM_ALPHABET, PERSON_FORM_TAG_LENGTH)
+
+
+def _keyed_chars(key: bytes, domain: bytes, entity_type: str, value: str,
+                 alphabet: str, length: int) -> str:
+    message = domain + _utf8(entity_type) + b"\x00" + _utf8(value)
+    size = len(alphabet)
     limit = 256 - 256 % size
     chars: list[str] = []
     block = 0
-    while len(chars) < KEYED_TOKEN_SUFFIX_LENGTH:
+    while len(chars) < length:
         digest = hmac.new(key, message + bytes([block]), hashlib.sha256).digest()
         for byte in digest:
             if byte < limit:
-                chars.append(TOKEN_ALPHABET[byte % size])
-                if len(chars) == KEYED_TOKEN_SUFFIX_LENGTH:
+                chars.append(alphabet[byte % size])
+                if len(chars) == length:
                     break
         block += 1
     return "".join(chars)
@@ -834,7 +857,9 @@ class TokenMapper:
     person, and :func:`restore` puts each exact form back. The bare id is in
     the mapping too, for the first form, so a reply that drops the letter
     still restores. With a *key*, the id is derived from the person's first
-    form; the letters are per call (rules-engine#233).
+    form and each form's letters from the form itself
+    (:func:`keyed_form_tag`), so a token means the same form in every call
+    and mappings from several calls can be merged (rules-engine#233).
     """
 
     def __init__(self, text: str, detections: list[Detection], key: bytes | None = None,
@@ -880,7 +905,14 @@ class TokenMapper:
         letters = self._letters.setdefault(base, {})
         letter = letters.get(value)
         if letter is None:
-            letter = letters[value] = _form_letter(len(letters))
+            if self._key is None:
+                letter = _form_letter(len(letters))
+            else:
+                letter = keyed_form_tag(self._key, label, value)
+                if letter in letters.values():
+                    raise RuntimeError(
+                        f"two forms of one {label} derived the same keyed tag")
+            letters[value] = letter
             self._tokens[base + letter] = value
         return base + letter
 

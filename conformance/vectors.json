@@ -9466,8 +9466,47 @@
         ],
         "unlocated": []
       },
-      "expectRedactedText": "PERSON_NAME_ZV2V7S5QDKP3a rakstīja vēstuli. PERSON_NAME_ZV2V7S5QDKP3b māte zvanīja PERSON_NAME_QRQPZDF3HJK9a. PERSON_NAME_ZV2V7S5QDKP3a atbildēja.",
-      "notes": "rules-engine#233: spans the service marks as one person share one token id, with a letter per surface form, so restore() puts each exact form back."
+      "expectRedactedText": "PERSON_NAME_ZV2V7S5QDKP3xyvuf rakstīja vēstuli. PERSON_NAME_ZV2V7S5QDKP3iesnf māte zvanīja PERSON_NAME_QRQPZDF3HJK9uzwzs. PERSON_NAME_ZV2V7S5QDKP3xyvuf atbildēja.",
+      "notes": "rules-engine#233: spans the service marks as one person share one token id; with a key each surface form's five letters are derived from the form, so restore() puts each exact form back and the same form gets the same token in every call."
+    },
+    {
+      "id": "cloud-person-keyed-letters-follow-the-form",
+      "text": "Jānis Bērziņš atbildēja. Bērziņa kungs piekrita.",
+      "countries": [
+        "LV"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-0123456789"
+      },
+      "cloudResponse": {
+        "job_id": "00000000-0000-0000-0000-000000000233",
+        "status": "succeeded",
+        "redacted_text": "",
+        "entities": [
+          {
+            "start": 0,
+            "end": 13,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          },
+          {
+            "start": 25,
+            "end": 38,
+            "text": "Bērziņa kungs",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          }
+        ],
+        "unlocated": []
+      },
+      "expectRedactedText": "PERSON_NAME_ZV2V7S5QDKP3xyvuf atbildēja. PERSON_NAME_ZV2V7S5QDKP3cghtm piekrita.",
+      "notes": "rules-engine#233: another call about the same person, whose second form differs. \"Jānis Bērziņš\" gets the token it gets in cloud-person-entity-one-id-per-person, and \"Bērziņa kungs\" gets letters of its own, so the two calls' mappings can be merged."
     },
     {
       "id": "cloud-person-without-entity-labels-by-value",
