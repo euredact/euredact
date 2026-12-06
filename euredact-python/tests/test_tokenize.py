@@ -394,6 +394,19 @@ def test_without_entity_ids_every_value_gets_its_own_token():
     assert len(set(re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![a-z])", out))) == 3
 
 
+def test_group_names_off_gives_every_value_its_own_token():
+    dets = _people()
+    out = _apply_replacements(PEOPLE, dets, TokenMapper(PEOPLE, dets, group_names=False).get_token)
+    tokens = re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![a-z])", out)
+    assert len(tokens) == 4 and len(set(tokens)) == 3
+
+
+def test_group_names_needs_tokenize():
+    with pytest.raises(ValueError, match="group_names applies to tokenize=True only"):
+        euredact.EuRedact().redact(PEOPLE, countries=["LV"], group_names=False)
+    euredact.EuRedact().redact(PEOPLE, countries=["LV"], tokenize=True, group_names=False)
+
+
 @pytest.mark.parametrize("bad", [True, "1", 1.5, None])
 def test_an_entity_that_is_not_a_whole_number_is_ignored(bad):
     dets = _people(lambda value: bad)

@@ -837,8 +837,12 @@ class TokenMapper:
     form; the letters are per call (rules-engine#233).
     """
 
-    def __init__(self, text: str, detections: list[Detection], key: bytes | None = None) -> None:
+    def __init__(self, text: str, detections: list[Detection], key: bytes | None = None,
+                 *, group_names: bool = True) -> None:
         self._key = key
+        # With group_names off, the service's person numbers are ignored and
+        # every value gets its own token, as before rules-engine#233.
+        self._group = group_names
         self._by_value: dict[str, str] = {}
         self._tokens: dict[str, str] = {}
         self._taken: set[str] = set()
@@ -855,7 +859,7 @@ class TokenMapper:
         self._person_id: dict[tuple[str, int], str] = {}
         self._letters: dict[str, dict[str, str]] = {}
         for d in sorted(detections, key=lambda d: (d.start, -d.end)):
-            if d.entity is not None:
+            if d.entity is not None and self._group:
                 self._person_form(d, text[d.start:d.end])
 
     def _person_form(self, det: Detection, value: str) -> str:
@@ -894,7 +898,7 @@ class TokenMapper:
 
     def get_token(self, det: Detection, value: str) -> str:
         """Return the token for *value*, minting one on first sight."""
-        if det.entity is not None:
+        if det.entity is not None and self._group:
             return self._person_form(det, value)
         token = self._by_value.get(value)
         if token is None and self._key is not None:
@@ -1066,6 +1070,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1111,6 +1116,14 @@ class EuRedact:
                 call and in both SDKs, ``TYPE_`` plus 12 characters. Keep the
                 key secret: with it, a dictionary of candidate values can be
                 tested against the tokens. Never stored on the result.
+            group_names: With *tokenize*, one person's names share one token
+                id, a letter per form (``PERSON_NAME_K7Q2a``, ``..._K7Q2b``),
+                when the cloud service numbers them (``Detection.entity``).
+                ``False`` gives every exact text its own token, as before
+                1.2.0: for legal or audit work, where two people under one id
+                is unacceptable and a few unjoined variants are fine, or for a
+                downstream that expects one token per exact form. Default
+                ``True`` (rules-engine#233).
             allowlist: Values never to redact, matched whole and
                 case-insensitively against each detection. Merged with the
                 instance's allowlist.
@@ -1166,6 +1179,8 @@ class EuRedact:
             if not tokenize:
                 raise ValueError("token_key applies to tokenize=True only")
             token_key = token_key_bytes(token_key)
+        if not group_names and not tokenize:
+            raise ValueError("group_names applies to tokenize=True only")
         # A call's mask_char needs a style to apply to: its own, or the instance's.
         _check_masking(mask_style if mask_style is not None else self._mask_style,
                        mask_char, replacement)
@@ -1189,6 +1204,7 @@ class EuRedact:
                 context=context, chunk_offset=chunk_offset,
                 referential_integrity=referential_integrity, tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
                 masking=masking, cache=cache, idempotency_key=idempotency_key, chunking=chunking,
             )
@@ -1209,6 +1225,7 @@ class EuRedact:
             context=context, chunk_offset=chunk_offset,
             referential_integrity=referential_integrity, tokenize=tokenize,
             token_key=token_key,
+            group_names=group_names,
             allowed=allowed, domains=domains, excluded=excluded, patterns=patterns,
             masking=masking, detect_dates=detect_dates, cache=cache,
         )
@@ -1224,6 +1241,7 @@ class EuRedact:
         referential_integrity: bool,
         tokenize: bool,
         token_key: bytes | None = None,
+        group_names: bool = True,
         allowed: dict[str, str],
         domains: dict[str, str],
         detect_dates: bool,
@@ -1328,7 +1346,8 @@ class EuRedact:
         detections.sort(key=lambda d: (d.start, -d.end))
 
         # Step 15: Apply replacements.
-        token_mapper = TokenMapper(text, detections, token_key) if tokenize else None
+        token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
+                        if tokenize else None)
         redacted = _apply_replacements(
             text, detections, masking or self._label_for(referential_integrity, token_mapper)
         )
@@ -1369,6 +1388,7 @@ class EuRedact:
         referential_integrity: bool,
         tokenize: bool,
         token_key: bytes | None = None,
+        group_names: bool = True,
         allowed: dict[str, str],
         domains: dict[str, str],
         cache: bool,
@@ -1455,7 +1475,8 @@ class EuRedact:
         if cut:
             exempted = sorted(cut + exempted, key=lambda e: (e.start, -e.end))
         detections.sort(key=lambda d: (d.start, -d.end))
-        token_mapper = TokenMapper(text, detections, token_key) if tokenize else None
+        token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
+                        if tokenize else None)
         return replace(
             local,
             redacted_text=_apply_replacements(
@@ -1480,6 +1501,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1511,6 +1533,7 @@ class EuRedact:
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
@@ -1535,6 +1558,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1566,6 +1590,7 @@ class EuRedact:
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,
@@ -1589,6 +1614,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1624,6 +1650,7 @@ class EuRedact:
                     referential_integrity=referential_integrity,
                     tokenize=tokenize,
                     token_key=token_key,
+                    group_names=group_names,
                     allowlist=allowlist,
                     allowlist_domains=allowlist_domains,
                     allow_patterns=allow_patterns,
@@ -1647,6 +1674,7 @@ class EuRedact:
         referential_integrity: bool = False,
         tokenize: bool = False,
         token_key: str | bytes | None = None,
+        group_names: bool = True,
         allowlist: list[str] | None = None,
         allowlist_domains: list[str] | None = None,
         allow_patterns: list[str] | None = None,
@@ -1675,6 +1703,7 @@ class EuRedact:
                 referential_integrity=referential_integrity,
                 tokenize=tokenize,
                 token_key=token_key,
+                group_names=group_names,
                 allowlist=allowlist,
                 allowlist_domains=allowlist_domains,
                 allow_patterns=allow_patterns,

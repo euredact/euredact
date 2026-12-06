@@ -138,6 +138,7 @@ euredact.redact(
     referential_integrity: bool = False,
     tokenize: bool = False,
     token_key: str | bytes | None = None,
+    group_names: bool = True,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     allow_patterns: list[str] | None = None,
@@ -174,6 +175,7 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | `referential_integrity` | `False` | Replace each distinct value with a consistent label (`EMAIL_1`). Labels persist **on the instance** across calls, so two documents sharing a value get the same label. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `token_key` | `None` | With `tokenize=True`: a secret (`str` or `bytes`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Raises without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
+| `group_names` | `True` | With `tokenize=True` in cloud mode: one person's names share one id, a letter per form. `False` gives each exact text its own token. Raises without `tokenize`. See [One person, one id](#one-person-one-id). |
 | `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `mask_char`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
 | `mask_char` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `None` | A function of the `Detection` returning the text to write in its place; overrides `mask_style` and disables the cache. |
@@ -205,6 +207,7 @@ euredact.redact_batch(
     referential_integrity: bool = False,
     tokenize: bool = False,
     token_key: str | bytes | None = None,
+    group_names: bool = True,
     allowlist: list[str] | None = None,
     allowlist_domains: list[str] | None = None,
     allow_patterns: list[str] | None = None,
@@ -229,8 +232,8 @@ async euredact.aredact(
     *,
     # every keyword argument of redact(), with the same defaults:
     countries, country_hint, context, chunk_offset, mode,
-    referential_integrity, tokenize, token_key, allowlist, allowlist_domains,
-    allow_patterns, exclude_types, mask_style, mask_char,
+    referential_integrity, tokenize, token_key, group_names, allowlist,
+    allowlist_domains, allow_patterns, exclude_types, mask_style, mask_char,
     replacement, detect_dates, cache, idempotency_key, chunking,
 ) -> RedactResult
 ```
@@ -246,7 +249,7 @@ async euredact.aredact_batch(
     *,
     # the keyword arguments of redact_batch(), with the same defaults:
     countries, country_hint, mode, referential_integrity, tokenize, token_key,
-    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    group_names, allowlist, allowlist_domains, allow_patterns, exclude_types,
     mask_style, mask_char, replacement, detect_dates, cache,
     max_concurrency: int = 4,
 ) -> list[RedactResult]
@@ -264,7 +267,7 @@ euredact.redact_iter(
     *,
     # the keyword arguments of redact_batch(), with the same defaults:
     countries, country_hint, mode, referential_integrity, tokenize, token_key,
-    allowlist, allowlist_domains, allow_patterns, exclude_types,
+    group_names, allowlist, allowlist_domains, allow_patterns, exclude_types,
     mask_style, mask_char, replacement, detect_dates, cache,
 ) -> Iterator[RedactResult]
 ```
@@ -1974,6 +1977,20 @@ r.tokens
 - **Token format.** A person's token ends in a letter: `TYPE_XXXX` plus
   `a`–`z`, then `aa`, `ab`, … Code that parses tokens should accept it.
   `referential_integrity` is unchanged: it labels each value.
+- **How often it joins wrongly.** On a blind gold set the service's joins
+  were right 99.5% of the time (precision 0.995) and found 85.8% of the
+  same-person pairs (recall 0.858): 7 wrong joins against 1,477 same-person
+  pairs. The wrong joins are of two kinds. A bare given name or surname is
+  joined to the only full name in the document that contains it, while the
+  writer meant someone else: "Özdemir" for an Ayşe Nur Özdemir whose full name
+  is never written, joined to the Mehmet Özdemir who is. And namesakes the
+  text tells apart by role or context. A missed join only costs a second id;
+  a wrong one puts two people under one id.
+- **Turning it off.** `group_names=False` gives every exact text its own token, as before
+  1.2.0, and ignores `detection.entity`. Use it for legal or audit work, where
+  two people under one id is unacceptable and a few unjoined forms are fine,
+  or when a downstream expects one token per exact form. It needs
+  `tokenize=True`.
 
 ## Masking style
 

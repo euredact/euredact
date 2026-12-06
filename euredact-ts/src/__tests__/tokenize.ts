@@ -363,6 +363,17 @@ test("person: without entity ids every value gets its own token", () => {
   const out = applyReplacements(PEOPLE, dets, new TokenMapper(PEOPLE, dets).getToken);
   assert.equal(new Set(out.match(/PERSON_NAME_[A-Z0-9]{4}(?![a-z])/g)).size, 3);
 });
+test("person: groupNames off gives every value its own token", () => {
+  const dets = people();
+  const out = applyReplacements(PEOPLE, dets, new TokenMapper(PEOPLE, dets, null, false).getToken);
+  const tokens = out.match(/PERSON_NAME_[A-Z0-9]{4}(?![a-z])/g) ?? [];
+  assert.equal(tokens.length, 4);
+  assert.equal(new Set(tokens).size, 3);
+});
+test("person: groupNames needs tokenize", () => {
+  assert.throws(() => new EuRedact().redact(PEOPLE, { countries: ["LV"], groupNames: false }), /groupNames applies to tokenize/);
+  new EuRedact().redact(PEOPLE, { countries: ["LV"], tokenize: true, groupNames: false });
+});
 test("person: an entity that is not a whole number is ignored", () => {
   for (const bad of [true, "1", 1.5, null]) assert.ok(people(() => bad).every((d) => d.entity === undefined));
 });

@@ -39,7 +39,8 @@ def conformance_sdk():
 _OPTION_NAMES = {"allowlist": "allowlist", "allowlistDomains": "allowlist_domains",
                  "excludeTypes": "exclude_types",
                  "allowPatterns": "allow_patterns", "maskStyle": "mask_style",
-                 "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key"}
+                 "maskChar": "mask_char", "tokenize": "tokenize", "tokenKey": "token_key",
+                 "groupNames": "group_names"}
 
 
 def _fake_cloud(monkeypatch, payload):

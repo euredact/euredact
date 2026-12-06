@@ -132,6 +132,7 @@ interface RedactOptions {
   referentialIntegrity?: boolean;   // consistent labels, EMAIL_1
   tokenize?: boolean;               // reversible tokens, EMAIL_K7Q2
   tokenKey?: string | Uint8Array;   // with tokenize: the same token in every call
+  groupNames?: boolean;             // with tokenize: one id per person (default true)
   allowlist?: string[] | null;      // values never redacted
   allowlistDomains?: string[] | null; // domains never redacted (EMAIL/URL)
   allowPatterns?: string[] | null;  // regexes a detection may match whole to be kept
@@ -163,6 +164,7 @@ interface RedactOptions {
 | `referentialIntegrity` | `false` | Consistent label per distinct value (`EMAIL_1`), persisting **on the instance** across calls. See [Referential Integrity](#referential-integrity). |
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `tokenKey` | — | With `tokenize: true`: a secret (string or `Uint8Array`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Throws without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
+| `groupNames` | `true` | With `tokenize: true` in cloud mode: one person's names share one id, a letter per form. `false` gives each exact text its own token. Throws without `tokenize`. See [One person, one id](#one-person-one-id). |
 | `maskStyle` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `maskChar`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referentialIntegrity`. See [Masking style](#masking-style). |
 | `maskChar` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `null` | A function of the `Detection` returning the text to write in its place; overrides `maskStyle` and disables the cache. |
@@ -1811,6 +1813,20 @@ r.tokens;
 - **Token format.** A person's token ends in a letter: `TYPE_XXXX` plus
   `a`–`z`, then `aa`, `ab`, … Code that parses tokens should accept it.
   `referentialIntegrity` is unchanged: it labels each value.
+- **How often it joins wrongly.** On a blind gold set the service's joins
+  were right 99.5% of the time (precision 0.995) and found 85.8% of the
+  same-person pairs (recall 0.858): 7 wrong joins against 1,477 same-person
+  pairs. The wrong joins are of two kinds. A bare given name or surname is
+  joined to the only full name in the document that contains it, while the
+  writer meant someone else: "Özdemir" for an Ayşe Nur Özdemir whose full name
+  is never written, joined to the Mehmet Özdemir who is. And namesakes the
+  text tells apart by role or context. A missed join only costs a second id;
+  a wrong one puts two people under one id.
+- **Turning it off.** `groupNames: false` gives every exact text its own token, as before
+  1.2.0, and ignores `detection.entity`. Use it for legal or audit work, where
+  two people under one id is unacceptable and a few unjoined forms are fine,
+  or when a downstream expects one token per exact form. It needs
+  `tokenize: true`.
 
 ## Masking style
 

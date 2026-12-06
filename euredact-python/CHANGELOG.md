@@ -151,6 +151,10 @@ narrative lives. Sections here use that vocabulary
     the letters are per call.
   - **A document sent in parts:** numbered per part; one person in two parts
     gets two ids, since nothing in the answer links them.
+  - **`group_names=False`** turns it off: every exact text gets its own token, as
+    before. On a blind gold set the service's joins had precision 0.995 and
+    recall 0.858 (7 wrong joins against 1,477 same-person pairs); for work
+    where two people under one id is unacceptable, turn it off.
 
   **Token format (public API):** a person's token can now end in `a`–`z`, then
   `aa`, `ab`, … Unchanged: a service that sends no entity numbers, rules mode,

@@ -25,7 +25,7 @@ interface Case {
   mustDetect?: Record<string, string[]>;
   mustNotDetect?: string[];
   options?: Pick<RedactOptions, "allowlist" | "allowlistDomains" | "excludeTypes" | "allowPatterns"
-    | "maskStyle" | "maskChar" | "tokenize" | "tokenKey">;
+    | "maskStyle" | "maskChar" | "tokenize" | "tokenKey" | "groupNames">;
   customPatterns?: Array<{ name: string; pattern: string; validator?: string; context?: string[] }>;
   expectRules?: Record<string, string>;
   /** The service's job response; the case runs in cloud mode against it. */

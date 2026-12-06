@@ -9523,6 +9523,64 @@
       "notes": "rules-engine#233: a service that sends no entity ids gets the tokens it always got, one per value."
     },
     {
+      "id": "cloud-person-group-names-off-labels-by-value",
+      "text": "Jānis Bērziņš rakstīja vēstuli. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja.",
+      "countries": [
+        "LV"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-0123456789",
+        "groupNames": false
+      },
+      "cloudResponse": {
+        "job_id": "00000000-0000-0000-0000-000000000233",
+        "status": "succeeded",
+        "redacted_text": "",
+        "entities": [
+          {
+            "start": 0,
+            "end": 13,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          },
+          {
+            "start": 32,
+            "end": 36,
+            "text": "Jāņa",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          },
+          {
+            "start": 50,
+            "end": 62,
+            "text": "Annai Ozolai",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 2
+          },
+          {
+            "start": 64,
+            "end": 77,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          }
+        ],
+        "unlocated": []
+      },
+      "expectRedactedText": "PERSON_NAME_ZV2V7S5QDKP3 rakstīja vēstuli. PERSON_NAME_5XFPHCJV32KV māte zvanīja PERSON_NAME_QRQPZDF3HJK9. PERSON_NAME_ZV2V7S5QDKP3 atbildēja.",
+      "notes": "rules-engine#233: with groupNames off the service's person ids are ignored, and the tokens are the ones a response without ids gets, one per value."
+    },
+    {
       "id": "bic-gleif-november-apntch-letters-only",
       "text": "Überweisung an AT61 1904 3002 3457 3201, APNTCHZZ, Verwendungszweck Miete",
       "countries": [

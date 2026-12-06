@@ -353,7 +353,14 @@ export class TokenMapper {
    * With a key, the id is derived from the person's first form; the letters
    * are per call (rules-engine#233).
    */
-  constructor(text: string, detections: Detection[], private readonly key: Uint8Array | null = null) {
+  constructor(
+    text: string,
+    detections: Detection[],
+    private readonly key: Uint8Array | null = null,
+    // With groupNames off, the service's person numbers are ignored and every
+    // value gets its own token, as before rules-engine#233.
+    private readonly groupNames: boolean = true,
+  ) {
     const types = [...new Set(detections.map(d => String(d.entityType)))].sort();
     if (types.length > 0) {
       const shaped = new RegExp(
@@ -365,7 +372,7 @@ export class TokenMapper {
     // Labels are asked for right to left, so the order of a person's forms is
     // fixed here rather than by the calls.
     for (const d of [...detections].sort((a, b) => a.start - b.start || b.end - a.end)) {
-      if (d.entity !== undefined) this.personForm(d, text.slice(d.start, d.end));
+      if (d.entity !== undefined && this.groupNames) this.personForm(d, text.slice(d.start, d.end));
     }
   }
 
@@ -412,7 +419,7 @@ export class TokenMapper {
 
   /** Return the token for `value`, minting one on first sight. */
   getToken = (det: Detection, value: string): string => {
-    if (det.entity !== undefined) return this.personForm(det, value);
+    if (det.entity !== undefined && this.groupNames) return this.personForm(det, value);
     let token = this.byValue.get(value);
     if (token === undefined && this.key !== null) {
       const label = String(det.entityType);
@@ -833,6 +840,9 @@ function checkLabelOptions(options: RedactOptions): void {
     if (!options.tokenize) throw new Error("tokenKey applies to tokenize: true only");
     tokenKeyBytes(options.tokenKey);
   }
+  if (options.groupNames !== undefined && !options.groupNames && !options.tokenize) {
+    throw new Error("groupNames applies to tokenize: true only");
+  }
 }
 
 /** Entry count at which a one-time warning is emitted. */
@@ -930,6 +940,15 @@ export interface RedactOptions {
    * result.
    */
   tokenKey?: string | Uint8Array;
+  /**
+   * With `tokenize`, one person's names share one token id, a letter per form
+   * (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`), when the cloud service numbers
+   * them (`Detection.entity`). `false` gives every exact text its own token,
+   * as before 1.2.0: for legal or audit work, where two people under one id is
+   * unacceptable and a few unjoined variants are fine, or for a downstream
+   * that expects one token per exact form. Default `true` (rules-engine#233).
+   */
+  groupNames?: boolean;
   /**
    * Values never to redact, matched whole and case-insensitively against each
    * detection. Merged with the instance's allowlist.
@@ -1274,7 +1293,12 @@ export class EuRedact {
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
     const tokenMapper = options.tokenize
-      ? new TokenMapper(text, detections, options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey))
+      ? new TokenMapper(
+        text,
+        detections,
+        options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey),
+        options.groupNames ?? true,
+      )
       : null;
     return {
       ...local,
@@ -1430,7 +1454,12 @@ export class EuRedact {
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 
     const tokenMapper = tokenize
-      ? new TokenMapper(text, detections, options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey))
+      ? new TokenMapper(
+        text,
+        detections,
+        options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey),
+        options.groupNames ?? true,
+      )
       : null;
     const redacted = applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(referentialIntegrity, tokenMapper));
 
