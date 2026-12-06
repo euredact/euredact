@@ -135,6 +135,29 @@ narrative lives. Sections here use that vocabulary
   result, while the request is masked with labels as before. Three vectors
   (`mask-style-*`) pin the styles in both SDKs.
 
+- **One person, one token** *(rules-engine#233)*. In cloud mode the service
+  now says which person-name spans are the same person: "Jānis Bērziņš",
+  "Jāņa" and "Bērziņa kungs" in one letter. Until now each form got its own
+  token, so a reader or an LLM saw several people.
+  - **`Detection.entity`:** the person's number, the same on each of their
+    `PERSON_NAME` spans, 1, 2, … in order of first span; `None` everywhere
+    else.
+  - **`tokenize=True`:** such spans get one id and a lower-case letter per
+    surface form in order of first appearance: `PERSON_NAME_K7Q2a`,
+    `PERSON_NAME_K7Q2b`. `restore()` puts each exact form back, so inflected
+    text stays grammatical. `result.tokens` also maps the bare id to the first
+    form, so a reply that dropped the letter still restores.
+  - **With `token_key`:** the id is the keyed token of the person's first form;
+    the letters are per call.
+  - **A document sent in parts:** numbered per part; one person in two parts
+    gets two ids, since nothing in the answer links them.
+
+  **Token format (public API):** a person's token can now end in `a`–`z`, then
+  `aa`, `ab`, … Unchanged: a service that sends no entity numbers, rules mode,
+  every other type, and `referential_integrity`. Both SDKs run two shared
+  vectors against a stubbed service response (the vectors gain a
+  `cloudResponse` field).
+
 ### Fixed
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.

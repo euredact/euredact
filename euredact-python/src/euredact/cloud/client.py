@@ -255,6 +255,14 @@ def _string(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _entity_id(value: object) -> int | None:
+    """The person a span belongs to (rules-engine#233), or None for anything
+    that is not a whole number: an older gateway sends no key at all."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 def _score(value: object) -> float | None:
     """A score in [0, 1], or None for anything else (a bool, NaN, out of range)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -369,6 +377,7 @@ def _to_result(payload: dict, *, text: str) -> RedactResult:
             else (span.get("confidence") or "high"),
             score=(_score(span.get("score"))
                    if source is DetectionSource.CLOUD else None),
+            entity=_entity_id(span.get("entity")),
         ))
     detections.sort(key=lambda d: (d.start, -d.end))
     return RedactResult(

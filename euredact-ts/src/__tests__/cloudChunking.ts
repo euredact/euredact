@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { EuRedact } from "../sdk.js";
+import { EntityType } from "../types.js";
 import { configure, reset } from "../cloud/config.js";
 import { CloudError, TooLargeError } from "../cloud/errors.js";
 import { plan } from "../cloud/chunking.js";
@@ -33,7 +34,7 @@ function documentText(paragraphs = 60): string {
 class Service {
   sent: string[] = [];
   keys: string[] = [];
-  constructor(readonly opts: { cap?: number; failOn?: number; findOnlyFirst?: boolean } = {}) {}
+  constructor(readonly opts: { cap?: number; failOn?: number; findOnlyFirst?: boolean; entity?: boolean } = {}) {}
   get cap(): number { return this.opts.cap ?? 13_000; }
 
   handle(text: string, key: string): Response {
@@ -49,7 +50,9 @@ class Service {
       for (let at = text.indexOf(NAME); at >= 0; at = text.indexOf(NAME, at + 1)) {
         const cp = [...text.slice(0, at)].length;
         entities.push({ start: cp, end: cp + NAME.length, text: NAME, type: "PERSON_NAME",
-          source: "model", score: 0.97, confidence: "high" });
+          source: "model", score: 0.97, confidence: "high",
+          // Each job numbers its people from 1.
+          ...(this.opts.entity ? { entity: 1 } : {}) });
       }
     }
     const tokens = Math.floor(text.length / 4);
@@ -188,6 +191,20 @@ const CASES: Case[] = JSON.parse(
   await check("maxChunks refuses before anything is sent", async () => {
     await assert.rejects(redact(documentText(), { chunking: { maxChunks: 1 } }), /maxChunks/);
     assert.deepEqual(service.sent, []);
+  });
+
+  await check("people are numbered per part and never joined across parts (rules-engine#233)", async () => {
+    service = new Service({ entity: true });
+    const r = await redact(documentText());
+    const ids = r.detections.filter((d) => d.entityType === EntityType.PERSON_NAME).map((d) => d.entity);
+    assert.ok(ids.every((i) => i !== undefined));
+    assert.equal(ids[0], 1);
+    const distinct = [...new Set(ids)];
+    assert.deepEqual(distinct, distinct.map((_, i) => i + 1));
+    assert.ok(ids.every((id, i) => i === 0 || id! >= ids[i - 1]!));
+    // More than one person although every part called its person 1.
+    assert.ok(distinct.length > 1 && distinct.length <= r.cloud!.chunks!.length);
+    service = new Service();
   });
 
   await check("a value found in one part is masked in the others", async () => {

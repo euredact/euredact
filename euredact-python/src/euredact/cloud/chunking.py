@@ -333,9 +333,14 @@ def _merge(text, answers, parts, options, to_original) -> RedactResult:
     flat = [(span, r) for got in answers for span, r in got]
     detections: list[Detection] = []
     seen: set[tuple[int, int, str]] = set()
-    for (start, _end), result in flat:
+    for part, ((start, _end), result) in enumerate(flat):
         for d in result.detections:
             moved = _shift(d, start)
+            if moved.entity is not None:
+                # Each part numbers its people from 1 and nothing on the wire
+                # links two parts' numbers, so every part keeps its own
+                # (renumbered below; rules-engine#233).
+                moved = replace(moved, entity=(part, moved.entity))  # type: ignore[arg-type]
             key = (moved.start, moved.end, str(moved.entity_type))
             if key in seen:
                 continue
@@ -353,6 +358,12 @@ def _merge(text, answers, parts, options, to_original) -> RedactResult:
     if options.propagate and len(parts) > 1:
         detections.extend(_propagated(text, detections))
     detections.sort(key=lambda d: (d.start, -d.end))
+    # People numbered 1, 2, ... over the whole document, by first span.
+    people: dict[object, int] = {}
+    for i, d in enumerate(detections):
+        if d.entity is not None:
+            person = people.setdefault(d.entity, len(people) + 1)
+            detections[i] = replace(d, entity=person)
 
     unlocated: list[Unlocated] = []
     for _, result in flat:

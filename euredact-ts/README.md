@@ -391,6 +391,7 @@ interface Detection {
                                    // Flagged, never dropped.
   score?: number | null;           // Cloud spans: the calibrated score in [0, 1]
   rule?: string | null;            // Rules detections: the rule that found it; absent for cloud spans
+  entity?: number;                 // Cloud PERSON_NAME spans: the person, the same number on each of their spans
 }
 ```
 
@@ -1774,6 +1775,42 @@ const b = redact("Reply to jan@example.be", { countries: ["BE"], tokenize: true,
 Works in cloud mode via `redactAsync`: tokens are minted locally, after the
 response, over the local spans and the service's. What is sent to the service
 always carries `[TYPE]` placeholders, never tokens.
+
+### One person, one id
+
+In cloud mode the service says which person names are the same person:
+"Jānis Bērziņš", "Jāņa" and "Bērziņa kungs" in one letter are one person.
+Each such span carries the person's number in `detection.entity`. With
+`tokenize: true` the person then gets one id, with a lower-case letter per way
+of writing the name:
+
+```ts
+const r = await redactAsync("Jānis Bērziņš rakstīja. Jāņa māte zvanīja.",
+  { countries: ["LV"], mode: "cloud", tokenize: true });
+r.redactedText;
+// 'PERSON_NAME_W3NBa rakstīja. PERSON_NAME_W3NBb māte zvanīja.'
+r.tokens;
+// { PERSON_NAME_W3NB: 'Jānis Bērziņš', PERSON_NAME_W3NBa: 'Jānis Bērziņš',
+//   PERSON_NAME_W3NBb: 'Jāņa' }
+```
+
+- **A reader sees one person**, and `restore()` puts each exact form back, so
+  an inflected sentence stays grammatical. The letters follow the order in
+  which each form first appears; the same form written twice keeps its letter.
+- **The bare id restores too.** `result.tokens` maps it to the person's first
+  form, so a reply in which an LLM dropped the letter (`PERSON_NAME_W3NB`) is
+  still restored rather than leaving a token behind.
+- **With `tokenKey`**, the id is derived from the person's first form, so it
+  is the same keyed token that form gets on its own, and joins across calls
+  when that form comes first. The letters are per call.
+- **Only spans the service numbers.** The service numbers `PERSON_NAME` spans
+  only. A service that sends no numbers, `mode: "rules"`, and every other type
+  keep one token per value, without a letter.
+- **A long document sent in parts** is numbered per part, and one person in
+  two parts gets two ids: nothing in the service's answer links them.
+- **Token format.** A person's token ends in a letter: `TYPE_XXXX` plus
+  `a`–`z`, then `aa`, `ab`, … Code that parses tokens should accept it.
+  `referentialIntegrity` is unchanged: it labels each value.
 
 ## Masking style
 

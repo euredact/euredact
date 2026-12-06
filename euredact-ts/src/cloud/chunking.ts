@@ -305,6 +305,9 @@ function tokensOf(results: RedactResult[]): number | null {
   return found.length ? found.reduce((a, b) => a + b, 0) : null;
 }
 
+/** Room for one part's people when parts are told apart (rules-engine#233). */
+const PART_PEOPLE = 100_000;
+
 const shift = (d: Detection, by: number): Detection => ({ ...d, start: d.start + by, end: d.end + by });
 
 function merge(
@@ -314,9 +317,13 @@ function merge(
   const flat = answers.flat();
   const seen = new Set<string>();
   let detections: Detection[] = [];
-  for (const [[start], result] of flat) {
+  for (const [part, [[start], result]] of flat.entries()) {
     for (const d of result.detections) {
-      const moved = shift(d, start);
+      let moved = shift(d, start);
+      // Each part numbers its people from 1 and nothing on the wire links two
+      // parts' numbers, so every part keeps its own (renumbered below;
+      // rules-engine#233).
+      if (moved.entity !== undefined) moved = { ...moved, entity: part * PART_PEOPLE + moved.entity };
       const k = `${moved.start}|${moved.end}|${moved.entityType}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -329,6 +336,13 @@ function merge(
     && o.start <= d.start && d.end <= o.end && (o.end - o.start) > (d.end - d.start)));
   if (options.propagate && parts.length > 1) detections.push(...propagated(text, detections));
   detections.sort((a, b) => a.start - b.start || b.end - a.end);
+  // People numbered 1, 2, ... over the whole document, by first span.
+  const people = new Map<number, number>();
+  detections = detections.map((d) => {
+    if (d.entity === undefined) return d;
+    if (!people.has(d.entity)) people.set(d.entity, people.size + 1);
+    return { ...d, entity: people.get(d.entity)! };
+  });
 
   const unlocated: Unlocated[] = [];
   for (const [, r] of flat) {

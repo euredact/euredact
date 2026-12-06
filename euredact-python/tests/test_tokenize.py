@@ -346,3 +346,65 @@ class TestKeyedTokens:
         a = sdk.redact(DOC, countries=["NL"], tokenize=True)
         b = sdk.redact(DOC, countries=["NL"], tokenize=True)
         assert all(TOKEN.match(t) for t in a.tokens) and set(a.tokens) != set(b.tokens)
+
+
+# ── One person, one id (rules-engine#233) ───────────────────────────────────
+
+from euredact.cloud.client import _to_result  # noqa: E402
+from euredact.sdk import _form_letter  # noqa: E402
+
+PEOPLE = "Jānis Bērziņš rakstīja. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja."
+
+
+def _people(entity_of=lambda value: {"Jānis Bērziņš": 1, "Jāņa": 1, "Annai Ozolai": 2}[value]):
+    spans = []
+    for value in ("Jānis Bērziņš", "Jāņa", "Annai Ozolai"):
+        at = PEOPLE.find(value)
+        while at >= 0:
+            spans.append({"start": at, "end": at + len(value), "text": value,
+                          "type": "PERSON_NAME", "source": "model", "entity": entity_of(value)})
+            at = PEOPLE.find(value, at + 1)
+    return _to_result({"entities": spans}, text=PEOPLE).detections
+
+
+def test_a_persons_forms_share_an_id_with_a_letter_each():
+    dets = _people()
+    mapper = TokenMapper(PEOPLE, dets)
+    out = _apply_replacements(PEOPLE, dets, mapper.get_token)
+    tokens = re.findall(r"PERSON_NAME_[A-Z0-9]{4}[a-z]+", out)
+    assert len(tokens) == 4
+    jb, jana, anna, jb2 = tokens
+    assert jb == jb2 and jb[:-1] == jana[:-1] and jb[-1] == "a" and jana[-1] == "b"
+    assert anna[:-1] != jb[:-1] and anna[-1] == "a"
+    assert restore(out, mapper.tokens) == PEOPLE
+
+
+def test_a_reply_that_drops_the_letter_still_restores():
+    dets = _people()
+    mapper = TokenMapper(PEOPLE, dets)
+    out = _apply_replacements(PEOPLE, dets, mapper.get_token)
+    person = re.search(r"PERSON_NAME_[A-Z0-9]{4}", out).group(0)
+    assert restore(f"Write to {person} today.", mapper.tokens) == "Write to Jānis Bērziņš today."
+
+
+def test_without_entity_ids_every_value_gets_its_own_token():
+    dets = _people(lambda value: None)
+    assert all(d.entity is None for d in dets)
+    out = _apply_replacements(PEOPLE, dets, TokenMapper(PEOPLE, dets).get_token)
+    assert len(set(re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![a-z])", out))) == 3
+
+
+@pytest.mark.parametrize("bad", [True, "1", 1.5, None])
+def test_an_entity_that_is_not_a_whole_number_is_ignored(bad):
+    dets = _people(lambda value: bad)
+    assert all(d.entity is None for d in dets)
+
+
+def test_form_letters_run_a_to_z_then_aa():
+    assert [_form_letter(i) for i in (0, 1, 25, 26, 27, 701, 702)] == \
+        ["a", "b", "z", "aa", "ab", "zz", "aaa"]
+
+
+def test_restore_reads_the_longest_form_first():
+    tokens = {"PERSON_NAME_K7Q2": "Jan", "PERSON_NAME_K7Q2a": "Jan", "PERSON_NAME_K7Q2ab": "Jana"}
+    assert restore("PERSON_NAME_K7Q2ab and PERSON_NAME_K7Q2a", tokens) == "Jana and Jan"

@@ -10,7 +10,8 @@
     "options": "optional per-call options, camelCase as in the TypeScript RedactOptions; today `allowlist` (values never to redact), `allowlistDomains` (domains whose addresses are never redacted), `allowPatterns` (regular expressions a detection's whole text may match to be kept, written in the syntax both SDKs share), `excludeTypes` (entity types neither reported nor masked), `maskStyle` and `maskChar` (what replaces a detected value), and `tokenize` with `tokenKey` (keyed tokens, deterministic, so their exact text can be expected; rules-engine#210)",
     "expectRedactedText": "optional exact redacted output; the default bracketed labels, with no referential or token option",
     "customPatterns": "optional list of {name, pattern, validator?, context?} registered with addCustomPattern on a fresh instance before the call; validator is a built-in validator's name, context a list of words one of which must be near a match",
-    "expectRules": "optional map of detected text -> Detection.rule, the rule that found it"
+    "expectRules": "optional map of detected text -> Detection.rule, the rule that found it",
+    "cloudResponse": "optional job response of the cloud service; the case then runs redact in mode cloud against it, served by a fake client in each SDK"
   },
   "cases": [
     {
@@ -9410,6 +9411,116 @@
       },
       "expectRedactedText": "Bel ████ ██ ██ ██.",
       "notes": "rules-engine#218: the mask character."
+    },
+    {
+      "id": "cloud-person-entity-one-id-per-person",
+      "text": "Jānis Bērziņš rakstīja vēstuli. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja.",
+      "countries": [
+        "LV"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-0123456789"
+      },
+      "cloudResponse": {
+        "job_id": "00000000-0000-0000-0000-000000000233",
+        "status": "succeeded",
+        "redacted_text": "",
+        "entities": [
+          {
+            "start": 0,
+            "end": 13,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          },
+          {
+            "start": 32,
+            "end": 36,
+            "text": "Jāņa",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          },
+          {
+            "start": 50,
+            "end": 62,
+            "text": "Annai Ozolai",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 2
+          },
+          {
+            "start": 64,
+            "end": 77,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body",
+            "entity": 1
+          }
+        ],
+        "unlocated": []
+      },
+      "expectRedactedText": "PERSON_NAME_ZV2V7S5QDKP3a rakstīja vēstuli. PERSON_NAME_ZV2V7S5QDKP3b māte zvanīja PERSON_NAME_QRQPZDF3HJK9a. PERSON_NAME_ZV2V7S5QDKP3a atbildēja.",
+      "notes": "rules-engine#233: spans the service marks as one person share one token id, with a letter per surface form, so restore() puts each exact form back."
+    },
+    {
+      "id": "cloud-person-without-entity-labels-by-value",
+      "text": "Jānis Bērziņš rakstīja vēstuli. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja.",
+      "countries": [
+        "LV"
+      ],
+      "options": {
+        "tokenize": true,
+        "tokenKey": "conformance-key-0123456789"
+      },
+      "cloudResponse": {
+        "job_id": "00000000-0000-0000-0000-000000000233",
+        "status": "succeeded",
+        "redacted_text": "",
+        "entities": [
+          {
+            "start": 0,
+            "end": 13,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body"
+          },
+          {
+            "start": 32,
+            "end": 36,
+            "text": "Jāņa",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body"
+          },
+          {
+            "start": 50,
+            "end": 62,
+            "text": "Annai Ozolai",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body"
+          },
+          {
+            "start": 64,
+            "end": 77,
+            "text": "Jānis Bērziņš",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body"
+          }
+        ],
+        "unlocated": []
+      },
+      "expectRedactedText": "PERSON_NAME_ZV2V7S5QDKP3 rakstīja vēstuli. PERSON_NAME_5XFPHCJV32KV māte zvanīja PERSON_NAME_QRQPZDF3HJK9. PERSON_NAME_ZV2V7S5QDKP3 atbildēja.",
+      "notes": "rules-engine#233: a service that sends no entity ids gets the tokens it always got, one per value."
     }
   ]
 }

@@ -15,6 +15,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { EuRedact, type RedactOptions } from "../sdk.js";
+import { configure, reset as resetCloud } from "../cloud/config.js";
 import type { RedactResult } from "../types.js";
 
 interface Case {
@@ -27,6 +28,8 @@ interface Case {
     | "maskStyle" | "maskChar" | "tokenize" | "tokenKey">;
   customPatterns?: Array<{ name: string; pattern: string; validator?: string; context?: string[] }>;
   expectRules?: Record<string, string>;
+  /** The service's job response; the case runs in cloud mode against it. */
+  cloudResponse?: unknown;
   expectRedactedText?: string;
 }
 
@@ -77,7 +80,40 @@ function detectionsByType(result: RedactResult): Record<string, string[]> {
   return byType;
 }
 
-for (const c of cases) {
+function expect(c: Case, result: RedactResult): void {
+    const got = detectionsByType(result);
+    if (c.expectRedactedText !== undefined) {
+      assert.equal(result.redactedText, c.expectRedactedText, "redacted text mismatch");
+    }
+    for (const etype of c.mustNotDetect ?? []) {
+      assert.deepEqual(got[etype] ?? [], [], `expected no ${etype}, got ${JSON.stringify(got[etype])}`);
+    }
+    for (const [etype, expected] of Object.entries(c.mustDetect ?? {})) {
+      assert.deepEqual(got[etype] ?? [], expected, `${etype} mismatch`);
+    }
+}
+
+// Cloud cases: the service's answer is given by the case, served by a fetch
+// stub, and redactAsync runs mode "cloud" against it.
+for (const c of cases.filter((c) => c.cloudResponse !== undefined)) {
+  const realFetch = globalThis.fetch;
+  configure({ apiKey: "erk_conformance", baseUrl: "https://api.test" });
+  globalThis.fetch = (async () => new Response(JSON.stringify(c.cloudResponse),
+    { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  try {
+    const result = await new EuRedact().redactAsync(c.text, {
+      countries: c.countries, mode: "cloud", cache: false, ...(c.options ?? {}),
+    });
+    check(c.id, () => expect(c, result));
+  } catch (e) {
+    check(c.id, () => { throw e; });
+  } finally {
+    globalThis.fetch = realFetch;
+    resetCloud();
+  }
+}
+
+for (const c of cases.filter((c) => c.cloudResponse === undefined)) {
   check(c.id, () => {
     const result = run(c);
     const got = detectionsByType(result);

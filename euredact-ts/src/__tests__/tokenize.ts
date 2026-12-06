@@ -11,7 +11,8 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, keyedTokenSuffix, restore } from "../sdk.js";
+import { EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, formLetter, keyedTokenSuffix, restore } from "../sdk.js";
+import { toResult } from "../cloud/client.js";
 import { CloudError } from "../cloud/errors.js";
 import { configure, reset } from "../cloud/config.js";
 import { resultChars } from "../cache.js";
@@ -319,6 +320,57 @@ testAsync("spans that do not match the document throw", () =>
       (e: unknown) => e instanceof CloudError && /span offsets/.test(e.message),
     );
   }));
+
+// ── One person, one id (rules-engine#233) ──────────────────────────────────
+
+const PEOPLE = "Jānis Bērziņš rakstīja. Jāņa māte zvanīja Annai Ozolai. Jānis Bērziņš atbildēja.";
+const PERSON_IDS: Record<string, unknown> = { "Jānis Bērziņš": 1, "Jāņa": 1, "Annai Ozolai": 2 };
+
+function people(entityOf: (value: string) => unknown = (v) => PERSON_IDS[v]): Detection[] {
+  const spans: Array<Record<string, unknown>> = [];
+  for (const value of Object.keys(PERSON_IDS)) {
+    for (let at = PEOPLE.indexOf(value); at >= 0; at = PEOPLE.indexOf(value, at + 1)) {
+      spans.push({ start: at, end: at + value.length, text: value, type: "PERSON_NAME", source: "model", entity: entityOf(value) });
+    }
+  }
+  return toResult({ entities: spans } as never, PEOPLE).detections;
+}
+
+test("person: a person's forms share an id with a letter each", () => {
+  const dets = people();
+  const mapper = new TokenMapper(PEOPLE, dets);
+  const out = applyReplacements(PEOPLE, dets, mapper.getToken);
+  const tokens = out.match(/PERSON_NAME_[A-Z0-9]{4}[a-z]+/g) ?? [];
+  assert.equal(tokens.length, 4);
+  const [jb, jana, anna, jb2] = tokens;
+  assert.equal(jb, jb2);
+  assert.equal(jb.slice(0, -1), jana.slice(0, -1));
+  assert.equal(jb.at(-1), "a");
+  assert.equal(jana.at(-1), "b");
+  assert.notEqual(anna.slice(0, -1), jb.slice(0, -1));
+  assert.equal(restore(out, mapper.tokens), PEOPLE);
+});
+test("person: a reply that drops the letter still restores", () => {
+  const dets = people();
+  const mapper = new TokenMapper(PEOPLE, dets);
+  const out = applyReplacements(PEOPLE, dets, mapper.getToken);
+  const person = out.match(/PERSON_NAME_[A-Z0-9]{4}/)![0];
+  assert.equal(restore(`Write to ${person} today.`, mapper.tokens), "Write to Jānis Bērziņš today.");
+});
+test("person: without entity ids every value gets its own token", () => {
+  const dets = people(() => undefined);
+  assert.ok(dets.every((d) => d.entity === undefined));
+  const out = applyReplacements(PEOPLE, dets, new TokenMapper(PEOPLE, dets).getToken);
+  assert.equal(new Set(out.match(/PERSON_NAME_[A-Z0-9]{4}(?![a-z])/g)).size, 3);
+});
+test("person: an entity that is not a whole number is ignored", () => {
+  for (const bad of [true, "1", 1.5, null]) assert.ok(people(() => bad).every((d) => d.entity === undefined));
+});
+test("person: form letters run a to z, then aa", () =>
+  assert.deepEqual([0, 1, 25, 26, 27, 701, 702].map(formLetter), ["a", "b", "z", "aa", "ab", "zz", "aaa"]));
+test("person: restore reads the longest form first", () =>
+  assert.equal(restore("PERSON_NAME_K7Q2ab and PERSON_NAME_K7Q2a",
+    { PERSON_NAME_K7Q2: "Jan", PERSON_NAME_K7Q2a: "Jan", PERSON_NAME_K7Q2ab: "Jana" }), "Jana and Jan"));
 
 (async () => {
   for (const [name, fn] of asyncTests) {

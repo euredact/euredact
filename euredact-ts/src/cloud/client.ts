@@ -68,6 +68,8 @@ interface WireSpan {
   match?: string;
   confidence?: string;
   score?: unknown;
+  /** The person a PERSON_NAME span belongs to, per job (rules-engine#233). */
+  entity?: unknown;
 }
 
 interface WireResult {
@@ -291,6 +293,12 @@ export function cloudErrorFor(status: number, payload: Record<string, unknown>):
 
 /** @internal Shared with cloud/batches.ts. */
 /** A score in [0, 1], or null for anything else. @internal */
+/** The person a span belongs to (rules-engine#233), or null for anything that
+ *  is not a whole number: an older gateway sends no key at all. */
+export function toEntityId(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) ? value : null;
+}
+
 export function toScore(value: unknown): number | null {
   return typeof value === "number" && value >= 0 && value <= 1 ? value : null;
 }
@@ -344,6 +352,7 @@ export function toResult(payload: WireResult, text: string): RedactResult {
       ? { confidence: typeof span.confidence === "string" && span.confidence ? span.confidence : null,
           score: toScore(span.score) }
       : { confidence: span.confidence ?? "high" }),
+    ...(toEntityId(span.entity) !== null ? { entity: toEntityId(span.entity)! } : {}),
   }));
   detections.sort((a, b) => a.start - b.start || b.end - a.end);
   return {

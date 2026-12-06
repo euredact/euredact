@@ -320,25 +320,99 @@ function escapeRegExp(s: string): string {
  * exactly such a document, and a fresh token colliding with an old one would
  * make `restore()` put the wrong value back.
  */
+/**
+ * The letter of a person's `n`-th form: a ... z, then aa, ab, ... Lower case,
+ * so it can never be read as part of the id, whose alphabet is upper case and
+ * digits (rules-engine#233).
+ */
+export function formLetter(n: number): string {
+  let letters = "";
+  for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) {
+    letters = String.fromCharCode(97 + ((k - 1) % 26)) + letters;
+  }
+  return letters;
+}
+
 export class TokenMapper {
   private byValue = new Map<string, string>();
   private taken = new Set<string>();
   /** Token -> original value, for `RedactResult.tokens`. */
   readonly tokens: Record<string, string> = {};
 
-  /** With a `key`, tokens are derived, not drawn (rules-engine#210). */
+  /** A person's id, by type and entity (rules-engine#233). */
+  private personId = new Map<string, string>();
+  /** A person id's forms and their letters. */
+  private letters = new Map<string, Map<string, string>>();
+
+  /**
+   * With a `key`, tokens are derived, not drawn (rules-engine#210). A span the
+   * service marked as one person (`Detection.entity`) is labelled by the
+   * person: one id, then a lower-case letter per surface form in order of
+   * first appearance (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). The bare id
+   * maps to the first form, so a reply that drops the letter still restores.
+   * With a key, the id is derived from the person's first form; the letters
+   * are per call (rules-engine#233).
+   */
   constructor(text: string, detections: Detection[], private readonly key: Uint8Array | null = null) {
     const types = [...new Set(detections.map(d => String(d.entityType)))].sort();
-    if (types.length === 0) return;
-    const shaped = new RegExp(
-      `(?:${types.map(escapeRegExp).join("|")})_[${TOKEN_ALPHABET}]{${TOKEN_SUFFIX_LENGTH}}`,
-      "g",
-    );
-    for (const m of text.matchAll(shaped)) this.taken.add(m[0]);
+    if (types.length > 0) {
+      const shaped = new RegExp(
+        `(?:${types.map(escapeRegExp).join("|")})_[${TOKEN_ALPHABET}]{${TOKEN_SUFFIX_LENGTH}}`,
+        "g",
+      );
+      for (const m of text.matchAll(shaped)) this.taken.add(m[0]);
+    }
+    // Labels are asked for right to left, so the order of a person's forms is
+    // fixed here rather than by the calls.
+    for (const d of [...detections].sort((a, b) => a.start - b.start || b.end - a.end)) {
+      if (d.entity !== undefined) this.personForm(d, text.slice(d.start, d.end));
+    }
+  }
+
+  /** The token of `value` as a form of the person `det` belongs to. */
+  private personForm(det: Detection, value: string): string {
+    const label = String(det.entityType);
+    const person = `${label}\u0000${det.entity}`;
+    let base = this.personId.get(person);
+    if (base === undefined) {
+      if (this.key !== null) {
+        base = `${label}_${keyedTokenSuffix(this.key, label, value)}`;
+        const holder = this.tokens[base];
+        if (holder !== undefined && holder !== value) throw new Error(`two different ${label} values derived the same keyed token`);
+      } else {
+        base = this.draw(`${label}_`);
+      }
+      this.personId.set(person, base);
+      if (this.tokens[base] === undefined) this.tokens[base] = value;
+    }
+    let forms = this.letters.get(base);
+    if (forms === undefined) this.letters.set(base, forms = new Map());
+    let letter = forms.get(value);
+    if (letter === undefined) {
+      letter = formLetter(forms.size);
+      forms.set(value, letter);
+      this.tokens[base + letter] = value;
+    }
+    return base + letter;
+  }
+
+  /** A fresh random token with `prefix`, clear of every token taken. */
+  private draw(prefix: string): string {
+    for (let draws = 0; draws < TOKEN_MAX_DRAWS; draws++) {
+      let suffix = "";
+      for (let i = 0; i < TOKEN_SUFFIX_LENGTH; i++) suffix += TOKEN_ALPHABET[randomIndex(TOKEN_ALPHABET.length)];
+      const token = prefix + suffix;
+      if (!this.taken.has(token)) {
+        this.taken.add(token);
+        return token;
+      }
+    }
+    throw new Error(`could not mint a unique token with prefix ${JSON.stringify(prefix)} after ${TOKEN_MAX_DRAWS} draws`);
   }
 
   /** Return the token for `value`, minting one on first sight. */
   getToken = (det: Detection, value: string): string => {
+    if (det.entity !== undefined) return this.personForm(det, value);
     let token = this.byValue.get(value);
     if (token === undefined && this.key !== null) {
       const label = String(det.entityType);
@@ -349,21 +423,7 @@ export class TokenMapper {
       this.byValue.set(value, token);
       this.tokens[token] = value;
     } else if (token === undefined) {
-      const prefix = `${det.entityType}_`;
-      let draws = 0;
-      do {
-        if (draws++ >= TOKEN_MAX_DRAWS) {
-          throw new Error(
-            `could not mint a unique token with prefix ${JSON.stringify(prefix)} after ${TOKEN_MAX_DRAWS} draws`,
-          );
-        }
-        let suffix = "";
-        for (let i = 0; i < TOKEN_SUFFIX_LENGTH; i++) {
-          suffix += TOKEN_ALPHABET[randomIndex(TOKEN_ALPHABET.length)];
-        }
-        token = prefix + suffix;
-      } while (this.taken.has(token));
-      this.taken.add(token);
+      token = this.draw(`${det.entityType}_`);
       this.byValue.set(value, token);
       this.tokens[token] = value;
     }

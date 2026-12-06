@@ -39,8 +39,9 @@ def _document(paragraphs: int = 60) -> str:
 
 class _Service:
     def __init__(self, *, cap: int = 13_000, find: tuple[str, ...] = (NAME,),
-                 fail_on: int | None = None, find_only_first: bool = False):
-        self.cap, self.find, self.fail_on = cap, find, fail_on
+                 fail_on: int | None = None, find_only_first: bool = False,
+                 entity: bool = False):
+        self.cap, self.find, self.fail_on, self.entity = cap, find, fail_on, entity
         self.find_only_first = find_only_first
         self.sent: list[dict] = []
         self.keys: list[str] = []
@@ -61,7 +62,9 @@ class _Service:
                 while at >= 0:
                     entities.append({"start": at, "end": at + len(needle), "text": needle,
                                      "type": "PERSON_NAME", "source": "model",
-                                     "score": 0.97, "confidence": "high"})
+                                     "score": 0.97, "confidence": "high",
+                                     # Each job numbers its people from 1.
+                                     **({"entity": 1} if self.entity else {})})
                     at = text.find(needle, at + 1)
         tokens = len(text) // 4
         return httpx.Response(200, json={
@@ -246,3 +249,21 @@ def test_both_sdks_cut_at_the_same_places(case):
     parts = plan(case["text"], [tuple(p) for p in case["protected"]],
                  case["max_chars"], case["overlap"])
     assert [list(p) for p in parts] == case["expect"]
+
+
+def test_people_are_numbered_per_part_and_never_joined_across_parts(service):
+    """Each part numbers its people from 1 and nothing on the wire links two
+    parts, so the merged result keeps them apart, renumbered 1, 2, ... by
+    first span (rules-engine#233)."""
+    service["s"] = _Service(entity=True)
+    text = _document()
+    result = _redact(text)
+    names = [d for d in result.detections if d.entity_type == EntityType.PERSON_NAME]
+    assert all(d.entity is not None for d in names)
+    ids = [d.entity for d in names]
+    # Numbered in order of first span, from 1, one number per part with the name.
+    assert ids[0] == 1 and sorted(set(ids)) == list(range(1, len(set(ids)) + 1))
+    assert all(b >= a for a, b in zip(ids, ids[1:]))
+    # More than one person although every part called its person 1: the parts
+    # were not joined, and no more people than parts.
+    assert 1 < len(set(ids)) <= len(result.cloud.chunks)
