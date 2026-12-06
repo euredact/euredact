@@ -1,6 +1,6 @@
 /**
  * The euRedact core, imported from its source in this repository and bundled
- * into the node at build time (build/build.mjs): n8n Cloud accepts no runtime
+ * into the node at build time (scripts/build.mjs): n8n Cloud accepts no runtime
  * dependencies. Only the modules the node needs, never the package index,
  * which would pull in the fetch-based cloud clients (rules-engine#242).
  */

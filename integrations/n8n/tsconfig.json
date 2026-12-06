@@ -12,5 +12,5 @@
     "types": ["node"],
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["credentials/**/*.ts", "nodes/**/*.ts", "build/shims/**/*.ts"]
+  "include": ["credentials/**/*.ts", "nodes/**/*.ts", "scripts/shims/**/*.ts"]
 }
