@@ -213,6 +213,15 @@ testAsync("the client name is sent on every request", async () => {
   }
 });
 
+testAsync("the SDK and its version are sent on every request", async () => {
+  // The version in src/version.ts must be package.json's (scripts/bump_version.py sets both).
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test", client: "n8n-node/0.1" });
+  const { impl, calls } = scripted([{ status: 200, body: SUCCESS }]);
+  await new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl });
+  assert.equal(calls[0].headers.get("X-Euredact-SDK"), `euredact-js/${pkg.version}`);
+});
+
 test("a client name that is not a product token is refused", () => {
   for (const name of ["", "n8n node", "-n8n", "a".repeat(65), "n8n\r\nX-Evil: 1", "naïve/1"]) {
     assert.throws(() => configure({ apiKey: "erk_test", client: name }), /client must be a name and version/);

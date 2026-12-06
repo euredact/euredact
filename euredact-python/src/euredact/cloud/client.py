@@ -389,6 +389,10 @@ def _to_result(payload: dict, *, text: str) -> RedactResult:
     )
 
 
+#: The header that names the SDK and its version on every request.
+SDK_HEADER = "X-Euredact-SDK"
+
+
 class _BaseClient:
     def __init__(self, config: CloudConfig | None = None) -> None:
         cfg = config or get_config()
@@ -397,9 +401,13 @@ class _BaseClient:
         self.config = cfg
 
     def _headers(self, idempotency_key: str | None) -> dict[str, str]:
+        from euredact import __version__
+
         headers = {
             "Authorization": f"Bearer {self.config.api_key}",
             "Content-Type": "application/json",
+            # Which SDK and version made the call, always (rules-engine#235).
+            SDK_HEADER: f"euredact-python/{__version__}",
         }
         if idempotency_key is not None:
             # A retry after a timeout must not create a second job or a second

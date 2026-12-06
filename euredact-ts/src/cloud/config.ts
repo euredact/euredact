@@ -1,5 +1,7 @@
 /** [CLOUD EXTENSION] Cloud tier configuration. */
 
+import { VERSION } from "../version.js";
+
 export const DEFAULT_BASE_URL = "https://api.euredact.dev";
 
 /**
@@ -47,6 +49,10 @@ export interface ConfigureOptions {
 
 /** The header that names the integration calling the service. */
 export const CLIENT_HEADER = "X-Euredact-Client";
+/** The header that names the SDK and its version, sent with every request (rules-engine#235). */
+export const SDK_HEADER = "X-Euredact-SDK";
+/** Its value: `euredact-js/<version>`. */
+export const SDK_NAME = `euredact-js/${VERSION}`;
 /** A product name and version, as in a User-Agent token: `n8n-node/0.1`. */
 const CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,63}$/;
 

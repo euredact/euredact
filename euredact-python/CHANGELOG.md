@@ -19,7 +19,8 @@ narrative lives. Sections here use that vocabulary
   or `EUREDACT_CLIENT`, sends an `X-Euredact-Client` header on every cloud
   request, so the service can tell which integration the traffic comes from.
   A name and version of up to 64 letters, digits and `._+/-`; anything else
-  raises `ValueError`. Without it nothing changes.
+  raises `ValueError`. Every request also carries `X-Euredact-SDK:
+  euredact-python/1.2.0`, the SDK and its version, always.
 
 - **Keyed tokens** *(rules-engine#210)*. `tokenize=True` with a secret
   `token_key` (`tokenKey` in TypeScript), at least 16 bytes, derives each token

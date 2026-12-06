@@ -11,7 +11,7 @@
  * not know yet is still reachable.
  */
 
-import { type CloudConfig, getConfig, requireSecureBaseUrl } from "./config.js";
+import { type CloudConfig, SDK_HEADER, SDK_NAME, getConfig, requireSecureBaseUrl } from "./config.js";
 import { CloudError, NotConfiguredError } from "./errors.js";
 import {
   RETRY_STATUS,
@@ -209,6 +209,7 @@ class ApiClient {
           method,
           headers: {
             Authorization: `Bearer ${this.config.apiKey}`,
+            [SDK_HEADER]: SDK_NAME,
             "Idempotency-Key": uuid(),
             ...this.config.headers,
           },

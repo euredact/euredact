@@ -24,7 +24,7 @@ import { DetectionSource } from "../types.js";
 import { EuRedact, applyReplacements, maskForCloud, ontoOriginal, reviewOntoOriginal } from "../sdk.js";
 import { defaultBatchStore, gzip, sha256Hex } from "../platform.js";
 import { cloudErrorFor, codePointOffsets, isInteger, toCloudInfo, toResult, uuid } from "./client.js";
-import { getConfig, requireSecureBaseUrl, type CloudConfig } from "./config.js";
+import { SDK_HEADER, SDK_NAME, getConfig, requireSecureBaseUrl, type CloudConfig } from "./config.js";
 import { CloudError, NotConfiguredError } from "./errors.js";
 
 /** The gateway's limits (docs/BATCHES.md §2-§3), checked before upload. */
@@ -248,6 +248,7 @@ export class Batches {
         body: body as BodyInit | undefined,
         headers: {
           Authorization: `Bearer ${this.config.apiKey}`,
+          [SDK_HEADER]: SDK_NAME,
           // uuid(), not the bare global: an ES module on a runtime without
           // `globalThis.crypto` (Node < 19) threw ReferenceError here (rules-engine#196).
           "Idempotency-Key": headers["Idempotency-Key"] ?? uuid(),

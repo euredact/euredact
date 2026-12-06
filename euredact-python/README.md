@@ -1192,6 +1192,8 @@ euredact.configure(
 | `headers` | `None` | — | Extra headers sent with every request. |
 | `client` | `None` | `EUREDACT_CLIENT` | The integration making the calls, as `name/version`: `"n8n-node/0.1"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. Up to 64 letters, digits and `._+/-`, starting with a letter or digit; anything else raises `ValueError`. Set it in an integration or plugin built on euredact; an application calling euredact directly can leave it out. |
 
+Every request also carries `X-Euredact-SDK: euredact-python/1.2.0`, the SDK and its version, whether or not `client` is set. The service uses it to tell SDK versions apart; it carries nothing about you or your documents.
+
 `configure()` reads the environment variables itself, so it must still be
 called — but with no arguments if the environment is set. Errors are
 `NotConfiguredError`; `InsufficientCreditsError` (402, the Budget and extra

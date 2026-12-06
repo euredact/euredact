@@ -27,6 +27,8 @@
 
 import {
   type CloudConfig,
+  SDK_HEADER,
+  SDK_NAME,
   getConfig,
   requireSecureBaseUrl,
 } from "./config.js";
@@ -385,6 +387,7 @@ export class CloudClient {
     return {
       Authorization: `Bearer ${this.config.apiKey}`,
       "Content-Type": "application/json",
+      [SDK_HEADER]: SDK_NAME,
       // A retry after a timeout must not create a second job or a second usage
       // row. The key is per logical document, not per attempt.
       ...(idempotencyKey === null ? {} : { "Idempotency-Key": idempotencyKey }),

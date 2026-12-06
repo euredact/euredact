@@ -693,6 +693,13 @@ def test_the_client_name_is_sent_on_every_request(monkeypatch):
     assert "X-Euredact-Client" not in _sent_headers()
 
 
+def test_the_sdk_and_its_version_are_sent_on_every_request(monkeypatch):
+    monkeypatch.delenv("EUREDACT_CLIENT", raising=False)
+    want = f"euredact-python/{euredact.__version__}"
+    assert _sent_headers()["X-Euredact-SDK"] == want
+    assert _sent_headers(client="n8n-node/0.1")["X-Euredact-SDK"] == want
+
+
 def test_the_client_name_falls_back_to_the_environment(monkeypatch):
     monkeypatch.setenv("EUREDACT_CLIENT", "litellm-hook/2.3")
     assert _sent_headers()["X-Euredact-Client"] == "litellm-hook/2.3"
