@@ -9,6 +9,7 @@ on it.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -40,13 +41,22 @@ def _document(paragraphs: int = 60) -> str:
 class _Service:
     def __init__(self, *, cap: int = 13_000, find: tuple[str, ...] = (NAME,),
                  fail_on: int | None = None, find_only_first: bool = False,
-                 entity: bool = False):
+                 entity: bool = False, people: dict[str, int] | None = None,
+                 group_status: int = 200, group_unreachable: bool = False):
         self.cap, self.find, self.fail_on, self.entity = cap, find, fail_on, entity
         self.find_only_first = find_only_first
         self.sent: list[dict] = []
         self.keys: list[str] = []
+        # POST /v1/people/group (rules-engine#233): the numbers it answers, by
+        # name; a name it does not list is a person of its own.
+        self.people = people or {}
+        self.group_status, self.group_unreachable = group_status, group_unreachable
+        self.grouped: list[dict] = []
+        self.group_headers: list[dict] = []
 
     def handler(self, request):
+        if request.url.path == "/v1/people/group":
+            return self._group(request)
         body = json.loads(request.content)
         self.sent.append(body)
         self.keys.append(request.headers["Idempotency-Key"])
@@ -73,6 +83,19 @@ class _Service:
             "model_version": "euredact-4b@test",
             "usage": {"tokens": tokens, "billing_rate": 1.0, "credits": tokens, "factors": []},
         })
+
+    def _group(self, request):
+        body = json.loads(request.content)
+        self.grouped.append(body)
+        self.group_headers.append(dict(request.headers))
+        if self.group_unreachable:
+            raise httpx.ConnectError("unreachable", request=request)
+        if self.group_status != 200:
+            return httpx.Response(self.group_status, json={"error": "nope"})
+        numbers: dict[str, int] = {}
+        for name in body["names"]:
+            numbers.setdefault(name, self.people.get(name, 100 + len(numbers)))
+        return httpx.Response(200, json={"entity": [numbers[n] for n in body["names"]]})
 
     @property
     def tokens(self) -> int:
@@ -251,19 +274,122 @@ def test_both_sdks_cut_at_the_same_places(case):
     assert [list(p) for p in parts] == case["expect"]
 
 
-def test_people_are_numbered_per_part_and_never_joined_across_parts(service):
-    """Each part numbers its people from 1 and nothing on the wire links two
-    parts, so the merged result keeps them apart, renumbered 1, 2, ... by
-    first span (rules-engine#233)."""
-    service["s"] = _Service(entity=True)
-    text = _document()
-    result = _redact(text)
+@pytest.mark.parametrize("kw", [{}, {"tokenize": True, "group_names": False}])
+@pytest.mark.parametrize("chunking", ["auto", "off"])
+def test_no_person_numbers_unless_tokens_use_them(service, kw, chunking):
+    """The person numbers serve the tokens only: without tokenize, or with
+    group_names off, no span carries one, long document or short
+    (rules-engine#233)."""
+    service["s"] = _Service(entity=True, cap=10**9 if chunking == "off" else 13_000)
+    result = _redact(_document(), chunking=chunking, **kw)
     names = [d for d in result.detections if d.entity_type == EntityType.PERSON_NAME]
-    assert all(d.entity is not None for d in names)
-    ids = [d.entity for d in names]
-    # Numbered in order of first span, from 1, one number per part with the name.
-    assert ids[0] == 1 and sorted(set(ids)) == list(range(1, len(set(ids)) + 1))
-    assert all(b >= a for a, b in zip(ids, ids[1:]))
-    # More than one person although every part called its person 1: the parts
-    # were not joined, and no more people than parts.
-    assert 1 < len(set(ids)) <= len(result.cloud.chunks)
+    assert names and all(d.entity is None for d in names)
+    assert service["s"].grouped == []
+
+
+# ── People over a document sent in parts (rules-engine#233) ─────────────────
+
+FILLER = ("Het dossier werd besproken en de volgende stappen werden vastgelegd "
+          "in het verslag van de vergadering. ") * 6
+
+
+def _two_parts() -> str:
+    """Two paragraphs that land in two parts at max_chars=1000, no overlap."""
+    one = f"Jan Peeters belde. {FILLER}Peeters vroeg om een afspraak."
+    two = f"Marie Peeters schreef. {FILLER}Peeters tekende. Jan Peeters keek mee."
+    return one + "\n\n" + two
+
+
+def _tokenized(text, **kw):
+    kw.setdefault("chunking", Chunking(max_chars=1_000, overlap_chars=0))
+    return _redact(text, tokenize=True, **kw)
+
+
+def _people_service(**kw):
+    return _Service(find=("Marie Peeters", "Jan Peeters", "Peeters"), entity=True, **kw)
+
+
+def test_people_are_numbered_over_the_whole_document(service):
+    service["s"] = _people_service(people={"Jan Peeters": 1, "Peeters": 2, "Marie Peeters": 3})
+    text = _two_parts()
+    result = _tokenized(text)
+    svc = service["s"]
+    assert len(result.cloud.chunks) == 2
+    # The distinct names, in document order, and nothing else.
+    assert svc.grouped == [{"names": ["Jan Peeters", "Peeters", "Marie Peeters"]}]
+    assert "Idempotency-Key" not in {k.title() for k in svc.group_headers[0]}
+    by_name = {}
+    for d in result.detections:
+        if d.entity_type == EntityType.PERSON_NAME:
+            by_name.setdefault(d.text, set()).add(d.entity)
+    assert by_name == {"Jan Peeters": {1}, "Peeters": {2}, "Marie Peeters": {3}}
+    tokens = re.findall(r"PERSON_NAME_[A-Z0-9]{4}[a-z]+", result.redacted_text)
+    jan = [t for t in tokens if result.tokens[t] == "Jan Peeters"]
+    peeters = [t for t in tokens if result.tokens[t] == "Peeters"]
+    assert len(jan) == 2 and len(set(jan)) == 1
+    assert peeters and peeters[0][:-1] != jan[0][:-1]
+    assert euredact.restore(result.redacted_text, result.tokens) == text
+
+
+def test_a_name_in_the_overlap_is_sent_once(service):
+    service["s"] = _Service(entity=True)
+    _redact(_document(), tokenize=True)
+    assert service["s"].grouped == [{"names": [NAME]}]
+
+
+@pytest.mark.parametrize("failure", [{"group_status": 404}, {"group_status": 500},
+                                     {"group_unreachable": True}])
+def test_without_the_grouping_names_are_labelled_by_exact_text(service, failure):
+    service["s"] = _people_service(**failure)
+    text = _two_parts()
+    with pytest.warns(UserWarning, match="numbered across the parts"):
+        result = _tokenized(text)
+    names = [d for d in result.detections if d.entity_type == EntityType.PERSON_NAME]
+    assert names and all(d.entity is None for d in names)
+    # One token per exact text, without a letter: no per-part ids.
+    tokens = re.findall(r"PERSON_NAME_[A-Z0-9]{4}(?![A-Z0-9a-z])", result.redacted_text)
+    assert len(tokens) == len(names) and len(set(tokens)) == 3
+    assert euredact.restore(result.redacted_text, result.tokens) == text
+
+
+@pytest.mark.parametrize("kw", [{"group_names": False}, {"tokenize": False}])
+def test_no_grouping_without_tokenize_and_group_names(service, kw):
+    service["s"] = _people_service()
+    _redact(_two_parts(), chunking=Chunking(max_chars=1_000, overlap_chars=0),
+            **{"tokenize": True, **kw})
+    assert service["s"].grouped == []
+
+
+def test_a_document_sent_whole_is_not_grouped(service):
+    service["s"] = _people_service()
+    _redact(f"Mail {NAME} over de afspraak.", tokenize=True)
+    assert service["s"].grouped == []
+
+
+def test_keyed_ids_of_a_split_document_equal_those_of_the_whole(service):
+    key = "test-key-0123456789abcdef"
+    service["s"] = _people_service(people={"Jan Peeters": 1, "Peeters": 2, "Marie Peeters": 3})
+    text = _two_parts()
+    split = _tokenized(text, token_key=key)
+    # The same document sent whole, with the service numbering it the same way.
+    service["s"] = _Service(find=(), entity=True)
+    service["s"].handler = _whole_answer(text, {"Jan Peeters": 1, "Peeters": 2, "Marie Peeters": 3})
+    whole = _redact(text, tokenize=True, token_key=key, chunking="off")
+    assert split.redacted_text == whole.redacted_text
+
+
+def _whole_answer(text, people):
+    def handler(request):
+        spans = []
+        for name in ("Marie Peeters", "Jan Peeters", "Peeters"):
+            at = text.find(name)
+            while at >= 0:
+                if not any(s <= at < e for s, e, _ in spans):
+                    spans.append((at, at + len(name), name))
+                at = text.find(name, at + 1)
+        return httpx.Response(200, json={
+            "job_id": "job-whole", "status": "succeeded", "redacted_text": text,
+            "entities": [{"start": s, "end": e, "text": n, "type": "PERSON_NAME",
+                          "source": "model", "entity": people[n]} for s, e, n in spans],
+            "unlocated": []})
+    return handler

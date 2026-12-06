@@ -165,9 +165,9 @@ export interface Detection {
    * every span of one person in this result (1, 2, ... in order of each
    * person's first span), so "Jānis Bērziņš" and "Jāņa" share it. Absent on
    * every other span, and on every span from a service that does not send it.
-   * In a document sent in parts, people are numbered per part and never joined
-   * across parts. `tokenize: true` gives one person one token id
-   * (rules-engine#233).
+   * Reported only with `tokenize: true` and `groupNames` on, which label one
+   * person with one token id; a document sent in parts is numbered over the
+   * whole document (rules-engine#233).
    */
   entity?: number;
   /**

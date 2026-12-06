@@ -954,6 +954,52 @@ class TokenMapper:
         return self._tokens
 
 
+#: What ``POST /v1/people/group`` accepts (rules-engine#233).
+_GROUP_MAX_NAMES = 2_000
+_GROUP_MAX_NAME_CHARS = 200
+
+
+def _number_people_over_parts(text: str, detections: list[Detection]) -> list[Detection]:
+    """Number the people of a document sent in parts over the whole document.
+
+    Each part's answer numbers its own people, and nothing in it links two
+    parts, so those numbers are dropped. The distinct person names, in
+    document order, go to ``POST /v1/people/group``, which numbers them as the
+    service numbers a document sent whole; every person span takes its
+    name's number. When that fails (a gateway without the endpoint, an error
+    after retries, too many names) the person spans get no number, so they
+    are labelled by exact text as before 1.2.0, with a warning
+    (rules-engine#233).
+    """
+    from euredact.cloud.client import CloudClient, CloudError
+
+    people = [i for i, d in enumerate(detections) if d.entity_type == EntityType.PERSON_NAME]
+    if not people:
+        return detections
+    names = list(dict.fromkeys(text[detections[i].start:detections[i].end] for i in people))
+    number: dict[str, int] = {}
+    if len(names) > _GROUP_MAX_NAMES or any(len(n) > _GROUP_MAX_NAME_CHARS for n in names):
+        reason = (f"over {_GROUP_MAX_NAMES} names, or a name over "
+                  f"{_GROUP_MAX_NAME_CHARS} characters")
+    else:
+        try:
+            with CloudClient() as client:
+                number = dict(zip(names, client.group_people(names)))
+            reason = None
+        except CloudError as exc:
+            reason = str(exc)
+    if reason is not None:
+        warnings.warn(
+            f"euredact: the people of a document sent in parts could not be "
+            f"numbered across the parts ({reason}); its names are labelled by "
+            f"exact text", stacklevel=4)
+    out = list(detections)
+    for i in people:
+        d = out[i]
+        out[i] = replace(d, entity=number.get(text[d.start:d.end]))
+    return out
+
+
 def restore(text: str, tokens: Mapping[str, str]) -> str:
     """Put the original values back into *text*.
 
@@ -1507,6 +1553,13 @@ class EuRedact:
         if cut:
             exempted = sorted(cut + exempted, key=lambda e: (e.start, -e.end))
         detections.sort(key=lambda d: (d.start, -d.end))
+        if not (tokenize and group_names):
+            # The person numbers serve the tokens only; nothing else reads
+            # them, so they are not reported (rules-engine#233).
+            detections = [d if d.entity is None else replace(d, entity=None)
+                          for d in detections]
+        elif remote.cloud is not None and len(remote.cloud.chunks) > 1:
+            detections = _number_people_over_parts(text, detections)
         token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
                         if tokenize else None)
         return replace(

@@ -860,6 +860,57 @@ function checkMasking(options: Pick<RedactOptions, "maskStyle" | "maskChar" | "r
   }
 }
 
+/** What `POST /v1/people/group` accepts (rules-engine#233). */
+const GROUP_MAX_NAMES = 2_000;
+const GROUP_MAX_NAME_CHARS = 200;
+
+/**
+ * Number the people of a document sent in parts over the whole document.
+ * Each part's answer numbers its own people, and nothing in it links two
+ * parts, so those numbers are dropped. The distinct person names, in document
+ * order, go to `POST /v1/people/group`, which numbers them as the service
+ * numbers a document sent whole; every person span takes its name's number.
+ * When that fails (a gateway without the endpoint, an error after retries, too
+ * many names) the person spans get no number, so they are labelled by exact
+ * text as before 1.2.0, with a warning (rules-engine#233).
+ */
+async function numberPeopleOverParts(
+  text: string,
+  detections: Detection[],
+  client: { groupPeople(names: string[]): Promise<number[]> },
+  cloudError: new (...args: never[]) => Error,
+): Promise<Detection[]> {
+  const isPerson = (d: Detection): boolean => d.entityType === EntityType.PERSON_NAME;
+  if (!detections.some(isPerson)) return detections;
+  const names = [...new Set(detections.filter(isPerson).map(d => text.slice(d.start, d.end)))];
+  const number = new Map<string, number>();
+  let reason: string | null = null;
+  // The limit counts characters as the service does: code points.
+  if (names.length > GROUP_MAX_NAMES || names.some(n => [...n].length > GROUP_MAX_NAME_CHARS)) {
+    reason = `over ${GROUP_MAX_NAMES} names, or a name over ${GROUP_MAX_NAME_CHARS} characters`;
+  } else {
+    try {
+      const numbers = await client.groupPeople(names);
+      names.forEach((n, i) => number.set(n, numbers[i]));
+    } catch (e) {
+      if (!(e instanceof cloudError)) throw e;
+      reason = e.message;
+    }
+  }
+  if (reason !== null) {
+    console.warn(
+      `[euredact] the people of a document sent in parts could not be numbered across the parts ` +
+      `(${reason}); its names are labelled by exact text`,
+    );
+  }
+  return detections.map((d) => {
+    if (!isPerson(d)) return d;
+    const { entity: _dropped, ...rest } = d;
+    const n = number.get(text.slice(d.start, d.end));
+    return n === undefined ? rest : { ...rest, entity: n };
+  });
+}
+
 /** Two label schemes for the same spans cannot both apply. */
 function checkLabelOptions(options: RedactOptions): void {
   if (options.tokenize && options.referentialIntegrity) {
@@ -1323,18 +1374,30 @@ export class EuRedact {
     const exempted = cut.length === 0 ? byRule
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
+    const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
+    const people = !grouping
+      // The person numbers serve the tokens only; nothing else reads them, so
+      // they are not reported (rules-engine#233).
+      ? detections.map((d) => {
+        if (d.entity === undefined) return d;
+        const { entity: _dropped, ...rest } = d;
+        return rest;
+      })
+      : (remote.cloud?.chunks?.length ?? 0) > 1
+        ? await numberPeopleOverParts(text, detections, client, CloudError)
+        : detections;
     const tokenMapper = options.tokenize
       ? new TokenMapper(
         text,
-        detections,
+        people,
         options.tokenKey === undefined ? null : tokenKeyBytes(options.tokenKey),
         options.groupNames ?? true,
       )
       : null;
     return {
       ...local,
-      redactedText: applyReplacements(text, detections, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
-      detections,
+      redactedText: applyReplacements(text, people, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
+      detections: people,
       source: "cloud",
       tokens: tokenMapper ? tokenMapper.tokens : {},
       exempted,

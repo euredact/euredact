@@ -396,15 +396,16 @@ class _BaseClient:
             raise NotConfiguredError()
         self.config = cfg
 
-    def _headers(self, idempotency_key: str) -> dict[str, str]:
-        return {
+    def _headers(self, idempotency_key: str | None) -> dict[str, str]:
+        headers = {
             "Authorization": f"Bearer {self.config.api_key}",
             "Content-Type": "application/json",
+        }
+        if idempotency_key is not None:
             # A retry after a timeout must not create a second job or a second
             # usage row. The key is per logical document, not per attempt.
-            "Idempotency-Key": idempotency_key,
-            **self.config.headers,
-        }
+            headers["Idempotency-Key"] = idempotency_key
+        return {**headers, **self.config.headers}
 
     def _body(self, text: str, country: str, language: str, priority: str) -> dict:
         return {"text": text, "country": country, "language": language,
@@ -483,6 +484,36 @@ class CloudClient(_BaseClient):
         if payload.get("_accepted"):
             payload = self._poll(payload["location"], key)
         return _to_result(payload, text=text)
+
+    def group_people(self, names: list[str]) -> list[int]:
+        """Number *names* as people over a whole document (rules-engine#233).
+
+        ``POST /v1/people/group`` with the distinct person names of a document
+        sent in parts, in document order; the answer is one person number per
+        name, as the service numbers the people of a document sent whole. Not
+        billed and pure, so it is retried as reads are and needs no
+        Idempotency-Key. A gateway without the endpoint raises
+        :class:`NotFoundError`.
+        """
+        attempt = _Attempt(self.config.max_retries)
+        url = f"{self.config.base_url}/v1/people/group"
+        while True:
+            status, data, headers = None, {}, None
+            try:
+                resp = self._http().post(url, json={"names": names},
+                                         headers=self._headers(None))
+                status, headers = resp.status_code, resp.headers
+                data = _json_or_empty(resp)
+            except self._httpx.HTTPError as exc:
+                if not attempt.should_retry(None):
+                    raise CloudError(f"cloud request failed: {exc}") from exc
+            else:
+                if status == 200:
+                    return _people_numbers(data, len(names))
+                if not attempt.should_retry(status):
+                    self._raise_for(status, data)
+            attempt.attempt += 1
+            time.sleep(attempt.backoff(_retry_after_seconds(headers)))
 
     def _submit(self, text, country, language, priority, key) -> dict:
         attempt = _Attempt(self.config.max_retries)
@@ -640,6 +671,16 @@ class AsyncCloudClient(_BaseClient):
             retry_after = _retry_after_seconds(resp.headers)
             await asyncio.sleep(retry_after if retry_after is not None else delay)
             delay = min(delay * 1.5, 5.0)
+
+
+def _people_numbers(payload: dict, count: int) -> list[int]:
+    """The ``entity`` list of a people-grouping answer, one whole number per
+    name sent; anything else raises rather than mis-numbering people."""
+    numbers = payload.get("entity")
+    if (not isinstance(numbers, list) or len(numbers) != count
+            or any(_entity_id(n) is None for n in numbers)):
+        raise CloudError("malformed answer from /v1/people/group")
+    return list(numbers)
 
 
 def _json_or_empty(resp) -> dict:

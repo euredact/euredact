@@ -203,9 +203,9 @@ class Detection:
     every span of one person in this result (1, 2, ... in order of each
     person's first span), so "Jānis Bērziņš" and "Jāņa" share it. ``None`` for
     every other span, and for every span from a service that does not send it.
-    In a document sent in parts, people are numbered per part and never joined
-    across parts. ``tokenize=True`` gives one person one token id
-    (rules-engine#233)."""
+    Reported only with ``tokenize=True`` and ``group_names=True``, which label
+    one person with one token id; a document sent in parts is numbered over the
+    whole document (rules-engine#233)."""
 
 
 @dataclass(frozen=True)

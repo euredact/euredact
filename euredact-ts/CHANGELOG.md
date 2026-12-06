@@ -144,7 +144,7 @@ narrative lives. Sections here use that vocabulary
   token, so a reader or an LLM saw several people.
   - **`Detection.entity`:** the person's number, the same on each of their
     `PERSON_NAME` spans, 1, 2, … in order of first span; absent everywhere
-    else.
+    else. Reported only with `tokenize: true` and `groupNames` on.
   - **`tokenize: true`:** such spans get one id and a lower-case letter per
     surface form in order of first appearance: `PERSON_NAME_K7Q2a`,
     `PERSON_NAME_K7Q2b`. `restore()` puts each exact form back, so inflected
@@ -154,8 +154,12 @@ narrative lives. Sections here use that vocabulary
     and each form's five lower-case letters are derived from the form, so a
     token means the same form in every call and mappings of several calls
     can be merged.
-  - **A document sent in parts:** numbered per part; one person in two parts
-    gets two ids, since nothing in the answer links them.
+  - **A document sent in parts:** with tokens on, once every part is back the
+    SDK sends the document's distinct person names to the new gateway call
+    `POST /v1/people/group` (names only, not billed) and numbers the people
+    over the whole document, as when it is sent whole. If that fails, for
+    instance on a gateway without the endpoint, the document's names are
+    labelled by exact text, as before, with a warning.
   - **`groupNames: false`** turns it off: every exact text gets its own token, as
     before. On a blind gold set the service's joins had precision 0.995 and
     recall 0.858 (7 wrong joins against 1,477 same-person pairs); for work

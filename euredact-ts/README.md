@@ -747,6 +747,9 @@ code points and JavaScript slices UTF-16 units; the client converts.
 **This is minimisation, not an exemption.** Three things still leave:
 
 - what the model is there to find — names, employers, job titles, diagnoses;
+- for a document sent in parts with tokens on, the person names the model
+  found, once more as a list, so they can be numbered over the whole document
+  ([One person, one id](#one-person-one-id));
 - anything the rules engine missed, such as an identifier in a format it does
   not know;
 - the surrounding prose.
@@ -1813,8 +1816,22 @@ r.tokens;
 - **Only spans the service numbers.** The service numbers `PERSON_NAME` spans
   only. A service that sends no numbers, `mode: "rules"`, and every other type
   keep one token per value, without a letter.
-- **A long document sent in parts** is numbered per part, and one person in
-  two parts gets two ids: nothing in the service's answer links them.
+- **A long document sent in parts** is numbered over the whole document.
+  Each part's answer numbers only its own people, so with `tokenize: true` and
+  `groupNames` the SDK drops those numbers once every part is back and sends
+  the document's distinct person names, in order, to `POST
+  /v1/people/group`. The service numbers them as it numbers a document sent
+  whole, so "Jan Peeters" in the first and the last part is one person, and
+  with a key the ids are those of the document sent whole. The call carries
+  the names only, no text or offsets, and is not billed. If it fails (a
+  gateway without the endpoint, an error after the retries, more than 2,000
+  names or a name over 200 characters), that document's names are labelled by
+  exact text as before 1.2.0, `detection.entity` is unset on them, and a
+  warning says so (`console.warn`). Without `tokenize`, or with `groupNames` off,
+  no call is made.
+- **`detection.entity` comes with the tokens.** It is set only when
+  `tokenize` and `groupNames` are on, the case where it labels the tokens. Otherwise
+  it is unset on every span, for a short document and a long one alike.
 - **Token format.** A person's token ends in lower-case letters: `TYPE_XXXX`
   plus `a`–`z`, then `aa`, `ab`, …, or with a key, `TYPE_` plus 12 characters
   plus five letters. Code that parses tokens should accept it.
