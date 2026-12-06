@@ -15,6 +15,12 @@ narrative lives. Sections here use that vocabulary
 
 ### Added
 
+- **Naming the integration** *(rules-engine#235)*. `configure({ client: "n8n-node/0.1" })`,
+  or `EUREDACT_CLIENT`, sends an `X-Euredact-Client` header on every cloud
+  request, so the service can tell which integration the traffic comes from.
+  A name and version of up to 64 letters, digits and `._+/-`; anything else
+  throws. Without it nothing changes.
+
 - **Keyed tokens** *(rules-engine#210)*. `tokenize=True` with a secret
   `token_key` (`tokenKey` in TypeScript), at least 16 bytes, derives each token
   instead of drawing it. The same key, type and value give the same token in

@@ -194,6 +194,31 @@ test("configure reads the environment", () => {
   }
 });
 
+testAsync("the client name is sent on every request", async () => {
+  const saved = process.env.EUREDACT_CLIENT;
+  delete process.env.EUREDACT_CLIENT;
+  try {
+    for (const [client, want] of [["n8n-node/0.1", "n8n-node/0.1"], [undefined, null]] as const) {
+      configure({ apiKey: "erk_test", baseUrl: "https://api.test", ...(client ? { client } : {}) });
+      const { impl, calls } = scripted([{ status: 200, body: SUCCESS }]);
+      await new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl });
+      assert.equal(calls[0].headers.get("X-Euredact-Client"), want);
+    }
+    process.env.EUREDACT_CLIENT = "litellm-hook/2.3";
+    assert.equal(configure({ apiKey: "erk_test" }).headers["X-Euredact-Client"], "litellm-hook/2.3");
+    assert.equal(configure({ apiKey: "erk_test", client: "n8n-node/0.1" }).headers["X-Euredact-Client"], "n8n-node/0.1");
+  } finally {
+    if (saved === undefined) delete process.env.EUREDACT_CLIENT;
+    else process.env.EUREDACT_CLIENT = saved;
+  }
+});
+
+test("a client name that is not a product token is refused", () => {
+  for (const name of ["", "n8n node", "-n8n", "a".repeat(65), "n8n\r\nX-Evil: 1", "naïve/1"]) {
+    assert.throws(() => configure({ apiKey: "erk_test", client: name }), /client must be a name and version/);
+  }
+});
+
 test("a trailing slash on baseUrl is normalised", () => {
   assert.equal(configure({ apiKey: "k", baseUrl: "https://api.test/" }).baseUrl,
                "https://api.test");

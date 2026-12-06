@@ -35,7 +35,20 @@ export interface ConfigureOptions {
   pollTimeoutMs?: number;
   maxRetries?: number;
   headers?: Record<string, string>;
+  /**
+   * The integration making the calls, `name/version` such as `"n8n-node/0.1"`
+   * (falls back to `EUREDACT_CLIENT`). Sent as the `X-Euredact-Client` header on
+   * every request, so the service can tell which integration the traffic comes
+   * from. Up to 64 letters, digits and `._+/-`, starting with a letter or
+   * digit; anything else throws.
+   */
+  client?: string;
 }
+
+/** The header that names the integration calling the service. */
+export const CLIENT_HEADER = "X-Euredact-Client";
+/** A product name and version, as in a User-Agent token: `n8n-node/0.1`. */
+const CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,63}$/;
 
 /** Hosts a plain-HTTP base URL may name: a gateway or TLS proxy on this machine. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -86,13 +99,20 @@ export function configure(options: ConfigureOptions = {}): CloudConfig {
   const baseUrl = (options.baseUrl ?? env("EUREDACT_BASE_URL") ?? DEFAULT_BASE_URL)
     .replace(/\/+$/, "");
   requireSecureBaseUrl(baseUrl);
+  const client = options.client ?? (env("EUREDACT_CLIENT") || undefined);
+  if (client !== undefined && !CLIENT_NAME.test(client)) {
+    throw new Error(
+      "client must be a name and version such as 'n8n-node/0.1': up to 64 letters, digits " +
+      `and ._+/-, starting with a letter or digit; got ${JSON.stringify(client)}`,
+    );
+  }
   config = {
     apiKey,
     baseUrl,
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     pollTimeoutMs: options.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS,
     maxRetries: options.maxRetries ?? DEFAULT_MAX_RETRIES,
-    headers: { ...(options.headers ?? {}) },
+    headers: { ...(client ? { [CLIENT_HEADER]: client } : {}), ...(options.headers ?? {}) },
   };
   return config;
 }

@@ -1178,6 +1178,7 @@ euredact.configure(
     poll_timeout_s: float = 900.0,
     max_retries: int = 3,
     headers: dict[str, str] | None = None,
+    client: str | None = None,
 ) -> CloudConfig
 ```
 
@@ -1189,8 +1190,9 @@ euredact.configure(
 | `poll_timeout_s` | `900.0` | — | Ceiling for polling a document that outlives the synchronous window. |
 | `max_retries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it raises `QuotaExceededError` at once, and a `402` raises `InsufficientCreditsError` at once. |
 | `headers` | `None` | — | Extra headers sent with every request. |
+| `client` | `None` | `EUREDACT_CLIENT` | The integration making the calls, as `name/version`: `"n8n-node/0.1"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. Up to 64 letters, digits and `._+/-`, starting with a letter or digit; anything else raises `ValueError`. Set it in an integration or plugin built on euredact; an application calling euredact directly can leave it out. |
 
-`configure()` reads the two environment variables itself, so it must still be
+`configure()` reads the environment variables itself, so it must still be
 called — but with no arguments if the environment is set. Errors are
 `NotConfiguredError`; `InsufficientCreditsError` (402, the Budget and extra
 volume spent); `InferenceFailedError` (502, the job ran and failed, raised at

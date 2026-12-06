@@ -29,6 +29,7 @@ which both test suites run.
 
 ### Added
 
+- `configure(client=...)` / `configure({ client })`, or `EUREDACT_CLIENT`: names the integration calling the cloud service (`n8n-node/0.1`), sent as the `X-Euredact-Client` header. *(rules-engine#235)*
 - Keyed tokens: `tokenize=True` with a secret `token_key` (`tokenKey`) gives the same token for the same value in every call and in both SDKs (`TYPE_` plus 12 characters, HMAC-SHA256); without a key tokens stay random per call. *(rules-engine#210)*
 - `add_custom_pattern` / `addCustomPattern` take a `validator`: a built-in validator's name (`"luhn"`, `"iban"`, ...) or a function of the matched text. The engine filters the custom matches itself, before overlaps are resolved, so a rejected match leaves its span to the built-in patterns. A function that raises keeps the match and warns once. *(rules-engine#216)*
 - `Detection.rule` names the rule behind a rules detection: the pattern's description, `Custom pattern NAME`, or a structural detector, noting a retype or a rescue by its label. It reads the same in both SDKs: the TypeScript patterns now carry the Python descriptions, checked against `conformance/pattern_descriptions.json`. *(rules-engine#222)*

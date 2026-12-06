@@ -673,6 +673,38 @@ def test_a_hand_built_config_is_checked_too():
         cloud_config.CloudConfig(api_key="erk_test", base_url="http://api.example.com")
 
 
+# -- naming the integration that calls ---------------------------------------
+
+def _sent_headers(**cfg):
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers)
+        return _response(200, SUCCESS)
+
+    with _client(handler, **cfg) as client:
+        client.redact(DOC, country="BE")
+    return seen[0]
+
+
+def test_the_client_name_is_sent_on_every_request(monkeypatch):
+    monkeypatch.delenv("EUREDACT_CLIENT", raising=False)
+    assert _sent_headers(client="n8n-node/0.1")["X-Euredact-Client"] == "n8n-node/0.1"
+    assert "X-Euredact-Client" not in _sent_headers()
+
+
+def test_the_client_name_falls_back_to_the_environment(monkeypatch):
+    monkeypatch.setenv("EUREDACT_CLIENT", "litellm-hook/2.3")
+    assert _sent_headers()["X-Euredact-Client"] == "litellm-hook/2.3"
+    assert _sent_headers(client="n8n-node/0.1")["X-Euredact-Client"] == "n8n-node/0.1"
+
+
+@pytest.mark.parametrize("name", ["", "n8n node", "-n8n", "a" * 65, "n8n\r\nX-Evil: 1", "naïve/1"])
+def test_a_client_name_that_is_not_a_product_token_is_refused(name):
+    with pytest.raises(ValueError, match="client must be a name and version"):
+        cloud_config.configure(api_key="erk_test", client=name)
+
+
 # -- what a request cost (rules-engine#89) -----------------------------------
 
 USAGE = json.loads(

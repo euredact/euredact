@@ -1106,6 +1106,7 @@ function configure(options?: {
   pollTimeoutMs?: number;   // default 900_000
   maxRetries?: number;      // default 3
   headers?: Record<string, string>;
+  client?: string;          // the integration, e.g. "n8n-node/0.1"
 }): CloudConfig;
 
 function getConfig(): CloudConfig | null;   // the active configuration; never throws
@@ -1119,8 +1120,9 @@ function getConfig(): CloudConfig | null;   // the active configuration; never t
 | `pollTimeoutMs` | `900000` | — | Ceiling for polling a document that outlives the synchronous window. |
 | `maxRetries` | `3` | — | Retries for `5xx`, timeouts and the edge's rate-limit `429`. Each carries an `Idempotency-Key`, so a retry after a timeout cannot bill twice, and `Retry-After` is obeyed. A `429` for the daily quota is not retried: it throws `QuotaExceededError` at once, and a `402` throws `InsufficientCreditsError` at once. |
 | `headers` | `{}` | — | Extra headers sent with every request. |
+| `client` | — | `EUREDACT_CLIENT` | The integration making the calls, as `name/version`: `"n8n-node/0.1"`. Sent as the `X-Euredact-Client` header on every request, so usage can be told apart by integration. Up to 64 letters, digits and `._+/-`, starting with a letter or digit; anything else throws. Set it in an integration or plugin built on euredact; an application calling euredact directly can leave it out. |
 
-`configure()` reads the two environment variables itself, so it must still be
+`configure()` reads the environment variables itself, so it must still be
 called — with no arguments if the environment is set. The errors are listed in
 [Handling errors](#handling-errors).
 

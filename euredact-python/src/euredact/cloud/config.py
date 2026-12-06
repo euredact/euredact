@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -74,6 +75,11 @@ def require_secure_base_url(base_url: str) -> None:
 
 _config: CloudConfig | None = None
 
+#: The header that names the integration calling the service.
+CLIENT_HEADER = "X-Euredact-Client"
+#: A product name and version, as in a User-Agent token: ``n8n-node/0.1``.
+_CLIENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]{0,63}")
+
 
 def configure(
     api_key: str | None = None,
@@ -83,12 +89,25 @@ def configure(
     poll_timeout_s: float = DEFAULT_POLL_TIMEOUT_S,
     max_retries: int = DEFAULT_MAX_RETRIES,
     headers: dict[str, str] | None = None,
+    client: str | None = None,
 ) -> CloudConfig:
     """Configure the cloud tier.
 
     Falls back to ``EUREDACT_API_KEY`` and ``EUREDACT_BASE_URL`` so a key never
     has to be written into source to get started.
+
+    *client* names the integration making the calls, ``name/version`` such as
+    ``"n8n-node/0.1"`` (falls back to ``EUREDACT_CLIENT``). It is sent as the
+    ``X-Euredact-Client`` header on every request, so the service can tell
+    which integration the traffic comes from. Up to 64 letters, digits and
+    ``._+/-``, starting with a letter or digit; anything else raises.
     """
+    client = client if client is not None else os.getenv("EUREDACT_CLIENT") or None
+    if client is not None and not _CLIENT_NAME.fullmatch(client):
+        raise ValueError(
+            "client must be a name and version such as 'n8n-node/0.1': up to 64 "
+            "letters, digits and ._+/-, starting with a letter or digit; "
+            f"got {client!r}")
     key = api_key or os.getenv("EUREDACT_API_KEY", "")
     if not key:
         raise ValueError(
@@ -100,7 +119,7 @@ def configure(
         timeout_s=timeout_s,
         poll_timeout_s=poll_timeout_s,
         max_retries=max_retries,
-        headers=dict(headers or {}),
+        headers={**({CLIENT_HEADER: client} if client else {}), **(headers or {})},
     )
     return _config
 
