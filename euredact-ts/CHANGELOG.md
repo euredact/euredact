@@ -197,6 +197,13 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Greek landlines with a five-digit area code** *(rules-engine#239)*. A
+  provincial landline written as its area code and a space, `26510 74219` or
+  `Τηλ. κλινικής: 27213 63210`, matched no pattern and stayed in clear; in
+  some documents only its second half was masked, as a postal code. In 1,365
+  Greek documents, all 34 such numbers leaked. A new pattern,
+  "Greek landline — 5-digit area code, 2XXXX XXXXX", masks them as PHONE.
+
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
   The end of a VIN or card number that a document prints instead of the whole
   value stayed in clear: `VIN ending 4471`, `VIN (last six): 4K2287`,

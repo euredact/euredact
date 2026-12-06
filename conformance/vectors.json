@@ -8663,6 +8663,40 @@
       "notes": "rules-engine#188: Greek landlines keep matching after the area-code narrowing."
     },
     {
+      "id": "greek-landline-five-digit-area-code-after-label",
+      "text": "τηλ. 26510 74219",
+      "countries": [
+        "EL"
+      ],
+      "expectRedactedText": "τηλ. [PHONE]",
+      "notes": "rules-engine#239: a five-digit area code and a space; 1.1.0 left the number in clear."
+    },
+    {
+      "id": "greek-landline-five-digit-area-code-after-qualified-label",
+      "text": "Τηλ. κλινικής: 27213 63210",
+      "countries": [
+        "EL"
+      ],
+      "expectRedactedText": "Τηλ. κλινικής: [PHONE]",
+      "notes": "rules-engine#239: the label with a qualifier."
+    },
+    {
+      "id": "greek-landline-five-digit-area-code-in-csv",
+      "text": "Παπαδάκης;Οδός Αθηνών 5, 691 00 Κομοτηνή;25310 28417",
+      "countries": [
+        "EL"
+      ],
+      "expectRedactedText": "Παπαδάκης;Οδός Αθηνών 5, [POSTAL_CODE] Κομοτηνή;[PHONE]",
+      "notes": "rules-engine#239: in a CSV cell beside a postal code."
+    },
+    {
+      "id": "greek-landline-five-digit-area-code-blind",
+      "text": "Τηλ.: 24210 31586",
+      "countries": null,
+      "expectRedactedText": "Τηλ.: [PHONE]",
+      "notes": "rules-engine#239: without countries; 1.1.0 masked only the second half, as POSTAL_CODE, in documents."
+    },
+    {
       "id": "dk-citizen-service-email",
       "text": "Emne: Henvendelse vedrørende din sag\n\nKære Mette Hansen,\n\nTak for din henvendelse til Borgerservice. Vi har registreret følgende oplysninger:\n\nCPR-nr.: 120385-4417\nPersonnummer: 0711922283\nCPR: 120385 4417\nSygesikringsbevis: 030457-1906\nIBAN: DK08 5301 0012 3456 78\nNemKonto: reg.nr. 5301 kontonr. 0012345678\nMomsnummer: DK31256798\nCVR-nr. 29841136\nTelefon: +45 32 64 18 77, mobil 41 26 58 93, tlf. 28473915\nNummerplade: CX 41 822\nAdresse: Vestergade 12, 8000 Aarhus C\nPostadresse for udlandet: Nørrebrogade 4, DK-2100 København Ø\nPasnummer: 208117543\nKørekortnummer: 31749260\nE-mail: mette.hansen@example.dk, logget ind fra 192.168.14.27\nFødselsdato: 12. marts 1985\nMitID bruger-id: mette.h82\n\nDin ordre 45893217 er modtaget, og din sag har sagsnummer 2026-014482.\nGebyret på 2.450 kr. for 2026 opkræves den 01.02.2026. Henvis til billet INC0458812.\n\nMed venlig hilsen\nBorgerservice\n",
       "countries": [
