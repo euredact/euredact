@@ -904,6 +904,9 @@ const EL: CountryConfig = {
     p(EntityType.PHONE, String.raw`\b69\d{8}\b`),
     // 21-28: no Greek area code starts 20 or 29 (rules-engine#188).
     p(EntityType.PHONE, String.raw`\b2[1-8]\d{0,2}[\s\-]?\d{3,4}[\s\-]?\d{3,4}\b`),
+    // A five-digit area code, "26510 74219": the pattern above allows at most
+    // four digits before its first gap (rules-engine#239).
+    p(EntityType.PHONE, String.raw`\b2[1-8]\d{3}[\s\-]\d{5}\b`),
     p(EntityType.PHONE, String.raw`\+30\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}`),
     p(EntityType.POSTAL_CODE, String.raw`\b\d{3}\s?\d{2}\b`, null, "", ["Τ.Κ.", "ταχυδρομικός", "address", "Address:", "Postal:", "διεύθυνση", "οδός"], true),
   ],
