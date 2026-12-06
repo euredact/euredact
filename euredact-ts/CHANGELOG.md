@@ -197,6 +197,13 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Greek landlines with a five-digit area code** *(rules-engine#239)*. A
+  provincial landline written as its area code and a space, `26510 74219` or
+  `Τηλ. κλινικής: 27213 63210`, matched no pattern and stayed in clear; in
+  some documents only its second half was masked, as a postal code. In 1,365
+  Greek documents, all 34 such numbers leaked. A new pattern,
+  "Greek landline — 5-digit area code, 2XXXX XXXXX", masks them as PHONE.
+
 - **Greek and Cypriot documents: wrong types and over-masking**
   *(rules-engine#238)*. Each value below was masked, but under the wrong
   type, or masked although it is no personal data:
