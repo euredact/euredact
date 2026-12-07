@@ -167,6 +167,8 @@ def credentials(port):
          "data": {"apiKey": KEY, "tokenKey": "e2e-test-token-key-0123", "baseUrl": base}},
         {"id": "eurBad1", "name": "euRedact wrong key", "type": "euredactApi",
          "data": {"apiKey": "erk_wrong", "tokenKey": "", "baseUrl": base}},
+        {"id": "eurSlash1", "name": "euRedact own gateway, trailing slash", "type": "euredactApi",
+         "data": {"apiKey": KEY, "tokenKey": "", "baseUrl": base + "/"}},
     ]
 
 
@@ -404,10 +406,13 @@ def run_suite(image: str, keep: bool) -> list[str]:
             server_n8n.set_up_owner()
             good = server_n8n.test_credential("eurLocal1")
             wrong = server_n8n.test_credential("eurBad1")
+            slash = server_n8n.test_credential("eurSlash1")
         finally:
             server_n8n.stop()
         check("credential test: a valid key connects", good.get("status") == "OK", good)
         check("credential test: a wrong key is refused", wrong.get("status") == "Error", wrong)
+        check("credential test: an own gateway's URL with a trailing slash connects",
+              slash.get("status") == "OK" and all(r["path"] == "/v1/account" for r in seen), slash)
         tests = [r for r in seen if r["path"] == "/v1/account"]
         check("credential test: GET /v1/account with the stored key",
               bool(tests) and tests[0]["method"] == "GET" and tests[0]["auth"] == f"Bearer {KEY}",

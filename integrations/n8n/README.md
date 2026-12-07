@@ -111,7 +111,7 @@ credential:
 |---|---|
 | **API Key** | Your euRedact API key, for cloud mode. Create one in the euRedact console. |
 | **Token Key** | Optional. A secret of at least 16 characters for Same Token in Every Item. Whoever holds it can test a guessed value against the tokens. |
-| **Base URL** | `https://api.euredact.dev`. Change it only for a self-hosted gateway; it must be `https://`. |
+| **Base URL** | Leave it empty for euRedact Cloud (`https://api.euredact.dev`). Set it only for a gateway of your own, such as `https://gw.example.com/euredact`; it must be `https://`, or `http://` to localhost only. Every request goes there, the credential test included, and the node never follows a job to another host. |
 
 n8n stores the credential encrypted on your instance and adds the key to each
 request itself. Local rules need no credential.

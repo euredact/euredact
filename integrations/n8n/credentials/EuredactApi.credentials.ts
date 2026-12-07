@@ -37,8 +37,10 @@ export class EuredactApi implements ICredentialType {
 			displayName: 'Base URL',
 			name: 'baseUrl',
 			type: 'string',
-			default: 'https://api.euredact.dev',
-			description: 'The euRedact API endpoint. Change it only for a self-hosted gateway.',
+			default: '',
+			placeholder: 'https://api.euredact.dev',
+			description:
+				'Leave empty for euRedact Cloud. Set it only for a gateway of your own (https).',
 		},
 	];
 
@@ -53,7 +55,8 @@ export class EuredactApi implements ICredentialType {
 
 	test: ICredentialTestRequest = {
 		request: {
-			baseURL: '={{$credentials.baseUrl}}',
+			// Empty means euRedact Cloud, as in the node (transport.ts).
+			baseURL: '={{ ($credentials.baseUrl || "https://api.euredact.dev").replace(/\\/+$/, "") }}',
 			url: '/v1/account',
 			method: 'GET',
 		},

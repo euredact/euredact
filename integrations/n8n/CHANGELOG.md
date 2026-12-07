@@ -35,6 +35,10 @@ release is named with it, since detection changes arrive through it.
   - **A failed job** reads as "euRedact could not process this text", with
     the service's reason and the job ID. It was reported as three 502s in a
     row.
+  - **Base URL** in the credential is empty by default, meaning euRedact
+    Cloud. An enterprise gateway's own URL overrides it. The credential's test
+    used the field as it was, and failed when it was empty; it now falls back
+    too, and drops a trailing slash.
   - **In the editor:** the euRedact icon (the website's mark, with a dark
     variant), "Redact · Cloud"-style subtitles, Countries and Ignore Types as
     named pick-lists, notices on Detect (its output holds the values) and

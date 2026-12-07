@@ -165,3 +165,19 @@ test("the bundle requires only crypto and n8n-workflow, and uses no restricted g
     }
   }
 });
+
+test("Base URL: empty means euRedact Cloud, in the node and in the credential's test", () => {
+  const cred = new EuredactApi();
+  const field = cred.properties.find((p) => p.name === "baseUrl");
+  assert.equal(field.default, "");
+  assert.equal(field.placeholder, "https://api.euredact.dev");
+  // The test request's address, evaluated as n8n evaluates the expression.
+  const expr = cred.test.request.baseURL.replace(/^=\{\{\s*/, "").replace(/\s*\}\}$/, "");
+  const baseUrl = (value) => new Function("$credentials", `return ${expr};`)({ baseUrl: value });
+  assert.equal(baseUrl(""), "https://api.euredact.dev");
+  assert.equal(baseUrl(undefined), "https://api.euredact.dev");
+  assert.equal(baseUrl("https://gw.example.com/euredact/"), "https://gw.example.com/euredact");
+  assert.equal(baseUrl("https://gw.example.com"), "https://gw.example.com");
+  assert.equal(cred.test.request.url, "/v1/account");
+});
+
