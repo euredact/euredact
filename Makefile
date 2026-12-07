@@ -23,7 +23,7 @@ TSDIR    = euredact-ts
 PYTHONPATH_ := $(CURDIR)/$(PYDIR)/src
 
 .DEFAULT_GOAL := help
-.PHONY: help check verify test-py test-ts lint conformance sweep sweep-full parity eval regression-corpus bench clean n8n
+.PHONY: help check verify test-py test-ts lint conformance sweep sweep-full parity eval regression-corpus bench clean n8n n8n-e2e
 
 help:
 	@echo "euRedact checks"
@@ -42,6 +42,7 @@ help:
 	@echo "  make regression-corpus  write the regression records into EUREDACT_CORPUS"
 	@echo "  make bench         latency, both runtimes"
 	@echo "  make n8n           the n8n node: typecheck, build, tests, n8n's scanner (needs npm)"
+	@echo "  make n8n-e2e       the n8n node in a real n8n, against a local fake gateway (needs Docker)"
 	@echo
 	@echo "  EUREDACT_CORPUS=<dir>  where the generated datasets live"
 
@@ -57,6 +58,10 @@ check: lint test-py test-ts
 n8n:
 	@echo "==> n8n node (integrations/n8n)"
 	@cd integrations/n8n && npm ci --silent && npm run typecheck && npm test && npm run scan
+
+n8n-e2e:
+	@echo "==> n8n node in n8n (Docker)"
+	@cd integrations/n8n && npm ci --silent && python3 e2e/run.py
 
 lint:
 	@echo "==> ruff"

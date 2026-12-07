@@ -115,7 +115,20 @@ npm install
 npm run typecheck
 npm test        # builds dist/ and runs the node against a scripted service
 npm run scan    # n8n's community-package scanner on this directory
+npm run e2e     # the node in a real n8n (Docker), against a local fake gateway
 ```
+
+`npm run e2e` installs the packed node into a throwaway n8n home the way n8n
+installs a community package, and runs four workflows with `n8n execute` in
+n8n's Docker image (`--image` to pick another version):
+- Redact with tokens, an LLM step and Restore;
+- Detect, then partial masking;
+- cloud with the same token in every item;
+- a wrong API key under continue on error.
+
+It asserts the output, and what the fake gateway received: masked text only,
+the key from the credential, and the `X-Euredact-Client` header. Nothing
+leaves the machine.
 
 ## Licence
 
