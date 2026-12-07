@@ -19,6 +19,28 @@ release is named with it, since detection changes arrive through it.
     credential. They carry `X-Euredact-Client: n8n/<version>`, are retried on
     rate limits and server errors, and are polled when the service answers
     later.
+  - **Check** routes each item to a **Found** or **Not Found** output, as
+    n8n's If and Guardrails nodes do. The item is unchanged, plus a summary
+    of the types found, never the values, and the text redacted from the same
+    detection under the Replacement settings: one request to the service, so
+    no Redact step is needed after it. **Look For** limits what counts,
+    for Check and Detect, to the special categories of GDPR Art. 9 and 10
+    (health, biometric, sensitive attributes including criminal data; Cloud
+    mode only) or to selected types. An item that cannot be checked goes to
+    Found.
+  - **Binary data** on an item (an attached file) passes through every
+    operation; it was dropped.
+  - **A malformed answer** from the service (a 200 without `entities`, such as
+    a proxy's HTML page) stops the item with "The euRedact service sent an
+    answer this node cannot read". It used to count as "nothing found",
+    leaving names in clear (rules-engine#246 tracks the same in the SDKs).
+  - **A failed job** reads as "euRedact could not process this text", with
+    the service's reason and the job ID. It was reported as three 502s in a
+    row.
+  - **Base URL** in the credential is empty by default, meaning euRedact
+    Cloud. An enterprise gateway's own URL overrides it. The credential's test
+    used the field as it was, and failed when it was empty; it now falls back
+    too, and drops a trailing slash.
   - **In the editor:** the euRedact icon (the website's mark, with a dark
     variant), "Redact · Cloud"-style subtitles, Countries and Ignore Types as
     named pick-lists, notices on Detect (its output holds the values) and

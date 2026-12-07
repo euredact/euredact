@@ -90,6 +90,18 @@ function asPayload(body: unknown): Record<string, unknown> {
 }
 
 /**
+ * An answer to a redaction: it must carry its `entities`. A 200 without them
+ * (a proxy's HTML page, a truncated body) would otherwise read as "the model
+ * found nothing" and leave names in clear (rules-engine#246).
+ */
+function wellFormed(payload: Record<string, unknown>): WireResult {
+	if (!Array.isArray(payload.entities)) {
+		throw new CloudError('malformed answer from the euRedact service: no entities');
+	}
+	return payload as WireResult;
+}
+
+/**
  * The euRedact service, reached through n8n's request helper with the
  * user's euRedact credential: the API key never leaves n8n's credential store
  * except in the Authorization header n8n adds. Handed to `new EuRedact({
@@ -117,9 +129,9 @@ export class N8nTransport implements CloudTransport {
 				header(response, 'location') ??
 				(typeof payload.location === 'string' ? payload.location : undefined) ??
 				`/v1/jobs/${String(payload.job_id ?? '')}`;
-			return toResult(await this.poll(location, key), text);
+			return toResult(wellFormed((await this.poll(location, key)) as Record<string, unknown>), text);
 		}
-		return toResult(asPayload(response.body) as WireResult, text);
+		return toResult(wellFormed(asPayload(response.body)), text);
 	}
 
 	async groupPeople(names: string[]): Promise<number[]> {

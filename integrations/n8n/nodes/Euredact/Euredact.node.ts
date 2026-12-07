@@ -9,7 +9,14 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { CloudError, EuRedact } from './core';
-import { COUNTRY_OPTIONS, countryCodes, explainCloudError, typeName } from './labels';
+import {
+	CLOUD_ONLY_TYPES,
+	COUNTRY_OPTIONS,
+	SPECIAL_CATEGORY_TYPES,
+	countryCodes,
+	explainCloudError,
+	typeName,
+} from './labels';
 import {
 	type Mode,
 	type Replacement,
@@ -33,11 +40,52 @@ interface Options {
 	groupNames?: boolean;
 }
 
+/** Every entity type, by readable name, with its code beneath. */
+const TYPE_OPTIONS = ENTITY_TYPES.map((t) => ({ name: typeName(t), value: t, description: t })).sort((a, b) =>
+	a.name.localeCompare(b.name),
+);
+
 const DEFAULT_FIELD: Record<string, string> = {
+	check: 'personalData',
 	detect: 'detections',
 	redact: 'redacted',
 	restore: 'restored',
 };
+
+/**
+ * The types Check and Detect count, or null for all. Special categories and a
+ * selection of cloud-only types cannot be found by the local rules, and
+ * would send every item to 'Not Found', so local mode refuses them.
+ */
+function typesToConsider(ctx: IExecuteFunctions, itemIndex: number, mode: Mode): Set<string> | null {
+	const lookFor = ctx.getNodeParameter('lookFor', itemIndex, 'all') as string;
+	if (lookFor === 'all') return null;
+	const types =
+		lookFor === 'special'
+			? SPECIAL_CATEGORY_TYPES
+			: (ctx.getNodeParameter('types', itemIndex, []) as string[]);
+	if (types.length === 0) {
+		throw new NodeOperationError(ctx.getNode(), "'Types' is empty", {
+			itemIndex,
+			description: "Pick at least one type, or set 'Look For' to 'All Personal Data'.",
+		});
+	}
+	if (mode === 'rules' && types.every((t) => CLOUD_ONLY_TYPES.has(t))) {
+		throw new NodeOperationError(ctx.getNode(), 'Local rules cannot find the selected types', {
+			itemIndex,
+			description:
+				lookFor === 'special'
+					? "Special categories are found only by the cloud tier. Set 'Mode' to 'Cloud'."
+					: `${types.map(typeName).join(', ')} are found only by the cloud tier. Set 'Mode' to 'Cloud', or pick types with a shape, such as IBAN or national ID numbers.`,
+		});
+	}
+	return new Set(types);
+}
+
+/** The output item, keeping the input item's binary data (a file, an attachment). */
+function withBinary(out: INodeExecutionData, input: INodeExecutionData): INodeExecutionData {
+	return input.binary ? { ...out, binary: input.binary } : out;
+}
 
 export class Euredact implements INodeType {
 	description: INodeTypeDescription = {
@@ -48,15 +96,17 @@ export class Euredact implements INodeType {
 		version: 1,
 		// "Redact · Cloud" under the node on the canvas, not the raw value.
 		subtitle:
-			'={{ ({ detect: "Detect", redact: "Redact", restore: "Restore" })[$parameter["operation"]] + ($parameter["operation"] === "restore" ? "" : $parameter["mode"] === "cloud" ? " · Cloud" : " · Local rules") }}',
+			'={{ ({ check: "Check", detect: "Detect", redact: "Redact", restore: "Restore" })[$parameter["operation"]] + ($parameter["operation"] === "restore" ? "" : $parameter["mode"] === "cloud" ? " · Cloud" : " · Local rules") }}',
 		description:
-			'Detect, redact and restore personal data (PII) in text. Rules run on this n8n instance; the cloud tier also finds names and other free-text PII.',
+			'Check, detect, redact and restore personal data (PII) in text. Rules run on this n8n instance; the cloud tier also finds names and other free-text PII.',
 		defaults: {
 			name: 'euRedact',
 		},
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
-		outputs: [NodeConnectionTypes.Main],
+		// Check routes items to two outputs, as n8n's If and Guardrails nodes do:
+		// matches first. Every other operation has the one.
+		outputs: `={{ $parameter["operation"] === "check" ? [{ type: "${NodeConnectionTypes.Main}", displayName: "Found" }, { type: "${NodeConnectionTypes.Main}", displayName: "Not Found" }] : [{ type: "${NodeConnectionTypes.Main}" }] }}`,
 		// One credential, optional: cloud mode needs its API key and the same
 		// token in every item its token key. It cannot be shown only where it is
 		// used: n8n's display rules cannot say "or", n8n's scanner accepts a
@@ -78,6 +128,13 @@ export class Euredact implements INodeType {
 				type: 'options',
 				noDataExpression: true,
 				options: [
+					{
+						name: 'Check',
+						value: 'check',
+						description:
+							"Route each item to the 'Found' or 'Not Found' output, with its text redacted beside the original",
+						action: 'Check text for personal data',
+					},
 					{
 						name: 'Detect',
 						value: 'detect',
@@ -153,7 +210,9 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'rules',
-				displayOptions: { show: { operation: ['detect', 'redact'] } },
+				description:
+					'Where detection runs: on this n8n instance only, or also with the euRedact cloud tier, which finds names and other free text',
+				displayOptions: { show: { operation: ['check', 'detect', 'redact'] } },
 			},
 			{
 				displayName: 'Countries',
@@ -163,7 +222,51 @@ export class Euredact implements INodeType {
 				default: [],
 				description:
 					'The countries the text belongs to. Optional for local rules, where it improves ranking; cloud mode needs exactly one.',
-				displayOptions: { show: { operation: ['detect', 'redact'] } },
+				displayOptions: { show: { operation: ['check', 'detect', 'redact'] } },
+			},
+			{
+				displayName: 'Look For',
+				name: 'lookFor',
+				type: 'options',
+				options: [
+					{
+						name: 'All Personal Data',
+						value: 'all',
+						description: 'Every type euRedact finds',
+					},
+					{
+						name: 'Special Categories (GDPR Art. 9 and 10)',
+						value: 'special',
+						description:
+							'Health, biometric data, and sensitive attributes: origin, beliefs, politics, sexual orientation, union membership, criminal data',
+					},
+					{
+						name: 'Selected Types',
+						value: 'selected',
+						description: 'Only the types you pick',
+					},
+				],
+				default: 'all',
+				description: 'Which personal data counts. Redact always replaces every type, except those under Ignore Types.',
+				displayOptions: { show: { operation: ['check', 'detect'] } },
+			},
+			{
+				displayName:
+					'Only Cloud mode finds these. Criminal data (Art. 10) is part of the sensitive attributes, not a type of its own.',
+				name: 'specialNotice',
+				type: 'notice',
+				default: '',
+				displayOptions: { show: { operation: ['check', 'detect'], lookFor: ['special'] } },
+			},
+			{
+				displayName: 'Types',
+				name: 'types',
+				type: 'multiOptions',
+				options: TYPE_OPTIONS,
+				default: [],
+				required: true,
+				description: 'The types that count; any other type found is left out of the result',
+				displayOptions: { show: { operation: ['check', 'detect'], lookFor: ['selected'] } },
 			},
 			{
 				displayName: 'Replacement',
@@ -193,7 +296,8 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'label',
-				displayOptions: { show: { operation: ['redact'] } },
+				description: 'What Redact writes in place of each value. Check writes it too, from the same detection.',
+				displayOptions: { show: { operation: ['check', 'redact'] } },
 			},
 			{
 				displayName: 'Same Token in Every Item',
@@ -202,7 +306,7 @@ export class Euredact implements INodeType {
 				default: false,
 				description:
 					'Whether one value gets the same token in every item and every execution, from the token key in the euRedact credential. Lets mappings from several items or chat turns be merged.',
-				displayOptions: { show: { operation: ['redact'], replacement: ['token'] } },
+				displayOptions: { show: { operation: ['check', 'redact'], replacement: ['token'] } },
 			},
 			{
 				displayName: 'Options',
@@ -218,7 +322,7 @@ export class Euredact implements INodeType {
 						default: '',
 						placeholder: 'e.g. Acme Ltd, info@acme.example',
 						description: 'Comma-separated values never to redact, matched whole and case-insensitively',
-						displayOptions: { show: { '/operation': ['detect', 'redact'] } },
+						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
 					},
 					{
 						displayName: 'Detect Dates of Birth',
@@ -227,7 +331,7 @@ export class Euredact implements INodeType {
 						default: false,
 						description:
 							'Whether dates are detected as dates of birth. Off by default: most dates in business text are not.',
-						displayOptions: { show: { '/operation': ['detect', 'redact'] } },
+						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
 					},
 					{
 						displayName: 'Group Name Forms',
@@ -236,19 +340,17 @@ export class Euredact implements INodeType {
 						default: true,
 						description:
 							"Whether, in cloud mode, the forms of one person's name share one token with a letter each (PERSON_NAME_K7Q2a, PERSON_NAME_K7Q2b). Off: one token per exact text.",
-						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['token'] } },
+						displayOptions: { show: { '/operation': ['check', 'redact'], '/replacement': ['token'] } },
 					},
 					{
 						displayName: 'Ignore Types',
 						name: 'excludeTypes',
 						type: 'multiOptions',
-						options: ENTITY_TYPES.map((t) => ({ name: typeName(t), value: t, description: t })).sort(
-							(a, b) => a.name.localeCompare(b.name),
-						),
+						options: TYPE_OPTIONS,
 						default: [],
 						description:
 							'Entity types never reported or replaced. A type added in a later release is redacted until you add it here.',
-						displayOptions: { show: { '/operation': ['detect', 'redact'] } },
+						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
 					},
 					{
 						displayName: 'Mapping Field',
@@ -256,7 +358,7 @@ export class Euredact implements INodeType {
 						type: 'string',
 						default: 'tokens',
 						description: 'The field the token mapping is written to, for a later Restore step',
-						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['token'] } },
+						displayOptions: { show: { '/operation': ['check', 'redact'], '/replacement': ['token'] } },
 					},
 					{
 						displayName: 'Mask Character',
@@ -264,16 +366,16 @@ export class Euredact implements INodeType {
 						type: 'string',
 						default: '*',
 						description: 'The character Mask and Partial write',
-						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['mask', 'partial'] } },
+						displayOptions: { show: { '/operation': ['check', 'redact'], '/replacement': ['mask', 'partial'] } },
 					},
 					{
 						displayName: 'Output Field',
 						name: 'outputField',
 						type: 'string',
 						default: '',
-						placeholder: 'detections, redacted or restored',
+						placeholder: 'personalData, detections, redacted or restored',
 						description:
-							'The field the result is written to, beside the input fields. Empty: detections, redacted or restored, by operation.',
+							'The field the result is written to, beside the input fields. Empty: personalData, detections, redacted or restored, by operation.',
 					},
 				],
 			},
@@ -283,6 +385,10 @@ export class Euredact implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		const out: INodeExecutionData[] = [];
+		// Check only: the items without personal data ('Not Found'). `out` then
+		// holds those with ('Found').
+		const clean: INodeExecutionData[] = [];
+		const checking = this.getNodeParameter('operation', 0) === 'check';
 		// One SDK instance per mode and execution: its cache never outlives it,
 		// and an expression can give items different modes.
 		const engines: Partial<Record<Mode, EuRedact>> = {};
@@ -324,7 +430,7 @@ export class Euredact implements INodeType {
 					}
 					const tokens = parseTokens(raw);
 					json[field] = restoreText(text, tokens);
-					out.push({ json, pairedItem: { item: i } });
+					out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 					continue;
 				}
 
@@ -353,11 +459,10 @@ export class Euredact implements INodeType {
 					detectDates: options.detectDates ?? false,
 				};
 
-				if (operation === 'detect') {
-					const result = await detect(sdk, text, scan);
-					json[field] = result.detections.map(detectionJson);
-				} else {
-					const replacement = this.getNodeParameter('replacement', i) as Replacement;
+				// Redact, and Check, which writes the redacted text from the same
+				// detection: one request to the service, not two.
+				const redactText = async () => {
+					const replacement = this.getNodeParameter('replacement', i, 'label') as Replacement;
 					const stable =
 						replacement === 'token' && (this.getNodeParameter('stableTokens', i, false) as boolean);
 					let tokenKey: string | null = null;
@@ -378,10 +483,37 @@ export class Euredact implements INodeType {
 						tokenKey,
 						groupNames: options.groupNames ?? true,
 					});
-					json[field] = result.redactedText;
-					if (replacement === 'token') json[options.mappingField || 'tokens'] = result.tokens;
+					return { result, tokens: replacement === 'token' ? result.tokens : null };
+				};
+
+				if (operation === 'check') {
+					const wanted = typesToConsider(this, i, mode);
+					const { result, tokens } = await redactText();
+					const found = result.detections.filter((d) => wanted === null || wanted.has(String(d.entityType)));
+					// What was found, never the values: the summary may go on to a
+					// model. 'Look For' decides the branch; the redaction replaces
+					// every type, as Redact does.
+					json[field] = {
+						found: found.length > 0,
+						count: found.length,
+						types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
+					};
+					json.redacted = result.redactedText;
+					if (tokens) json[options.mappingField || 'tokens'] = tokens;
+					(found.length > 0 ? out : clean).push(withBinary({ json, pairedItem: { item: i } }, items[i]));
+					continue;
 				}
-				out.push({ json, pairedItem: { item: i } });
+				if (operation === 'detect') {
+					const wanted = typesToConsider(this, i, mode);
+					json[field] = (await detect(sdk, text, scan)).detections
+						.filter((d) => wanted === null || wanted.has(String(d.entityType)))
+						.map(detectionJson);
+				} else {
+					const { result, tokens } = await redactText();
+					json[field] = result.redactedText;
+					if (tokens) json[options.mappingField || 'tokens'] = tokens;
+				}
+				out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 			} catch (error) {
 				const explained = error instanceof CloudError ? explainCloudError(error) : null;
 				if (this.continueOnFail()) {
@@ -408,6 +540,8 @@ export class Euredact implements INodeType {
 				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
 			}
 		}
-		return [out];
+		// A Check that could not run sends its item to 'Found' (with the
+		// message), never to 'Not Found': unchecked is not clean.
+		return checking ? [out, clean] : [out];
 	}
 }

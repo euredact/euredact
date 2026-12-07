@@ -2,6 +2,7 @@ import type { INodePropertyOptions } from 'n8n-workflow';
 
 import {
 	CloudError,
+	InferenceFailedError,
 	InsufficientCreditsError,
 	QuotaExceededError,
 	RateLimitedError,
@@ -95,6 +96,12 @@ export function typeName(type: string): string {
 
 /** What a refusal from the service means for the user, and what to do about it. */
 export function explainCloudError(error: CloudError): { message: string; description: string } {
+	if (error instanceof InferenceFailedError) {
+		return {
+			message: 'euRedact could not process this text',
+			description: `${error.message}. Run the workflow again; if it keeps happening, report the job ID to euRedact support.`,
+		};
+	}
 	if (error instanceof RateLimitedError) {
 		return {
 			message: 'The euRedact service is rate limiting this workflow',
@@ -132,5 +139,33 @@ export function explainCloudError(error: CloudError): { message: string; descrip
 			description: `It answered ${error.status} three times in a row. Try again in a few minutes. (${error.message})`,
 		};
 	}
+	if (error.message.startsWith('malformed answer')) {
+		return {
+			message: 'The euRedact service sent an answer this node cannot read',
+			description:
+				"Nothing was redacted from it. A proxy between n8n and euRedact may have answered instead; check the 'Base URL' in the euRedact credential and this instance's network.",
+		};
+	}
 	return { message: error.message, description: 'The euRedact service did not accept the request.' };
 }
+
+/**
+ * GDPR Art. 9 special categories, and Art. 10 criminal data with them: the
+ * detection canon files convictions, charges and suspect status under
+ * SENSITIVE_ATTRIBUTE, since a placeholder of their own would disclose them,
+ * so Art. 10 cannot be told apart from Art. 9 by type.
+ */
+export const SPECIAL_CATEGORY_TYPES = ['BIOMETRIC_REF', 'MEDICAL_CONDITION', 'SENSITIVE_ATTRIBUTE'];
+
+/** Types only the cloud tier finds: the rules have no shape to match them on. */
+export const CLOUD_ONLY_TYPES = new Set([
+	'ADDRESS',
+	'BIOMETRIC_REF',
+	'FINANCIAL_AMOUNT',
+	'JOB_TITLE',
+	'LOCATION',
+	'MEDICAL_CONDITION',
+	'ORGANISATION_NAME',
+	'PERSON_NAME',
+	'SENSITIVE_ATTRIBUTE',
+]);
