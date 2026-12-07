@@ -26,6 +26,7 @@ In n8n: **Settings → Community Nodes → Install**, and enter
 
 | Operation | What it does | Output |
 |---|---|---|
+| **Check** | Routes each item to the **Found** or **Not Found** output, unchanged. | `personalData`: `{ found, count, types }`, the types found and never the values |
 | **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule }` |
 | **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping |
 | **Restore** | Puts the original values back in place of the tokens a Redact step wrote. | `restored`: the text |
@@ -38,8 +39,10 @@ Each output item keeps the input item's fields and adds the result. The
 | Parameter | Operations | Description |
 |---|---|---|
 | **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. |
-| **Mode** | Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
-| **Countries** | Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
+| **Mode** | Check, Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
+| **Countries** | Check, Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
+| **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
+| **Types** | Check, Detect | With Selected Types: the types that count. |
 | **Replacement** | Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
 | **Same Token in Every Item** | Redact, tokens | Derives each token from the credential's token key. One value then gets the same token in every item and every execution, so mappings from several items or chat turns can be merged. |
 | **Tokens** | Restore | The mapping a Redact step output. Default `{{ $json.tokens }}`; with steps in between, `{{ $('Redact').item.json.tokens }}`, by the Redact node's name. |
@@ -55,6 +58,34 @@ Options:
 | **Mapping Field** | Where Redact writes the token mapping. Default `tokens`. |
 | **Mask Character** | The character Mask and Partial write. Default `*`. |
 | **Output Field** | Where the result goes. Default `detections`, `redacted` or `restored`. |
+
+## Check: route items by what they contain
+
+Check sends each item to one of two outputs, **Found** or **Not Found**, and
+leaves the text as it is. It adds `personalData`, which gives the count and
+the types found but never the values, so an item on either branch may go on
+to a model. For example:
+
+- Route tickets with personal data through Redact, and pass the rest
+  straight on.
+- With **Look For** set to **Special Categories (GDPR Art. 9 and 10)**, flag
+  documents holding health, biometric or other sensitive data for a stricter
+  path, such as human review, a separate store or a shorter retention.
+
+Things to know:
+
+- **Special categories need Cloud mode.** Health data, biometric references
+  and sensitive attributes have no shape for rules to match, so only the cloud
+  tier finds them. In Local Rules mode the node refuses them rather than
+  sending every item to Not Found. The same goes for Selected Types made up
+  only of such types (person names, addresses, organisations and the like).
+- **Article 10 cannot be told apart from Article 9.** Criminal data
+  (convictions, charges, suspect status) is part of the sensitive attributes,
+  not a type of its own. A label of its own would disclose the conviction it
+  hides.
+- **An item that cannot be checked goes to Found.** With Continue On Fail, an
+  item the check could not run on (for example, the service refused the key)
+  goes to Found with its `error`, never to Not Found: unchecked is not clean.
 
 ## Redact, call an LLM, restore
 

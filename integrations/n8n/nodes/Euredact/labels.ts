@@ -134,3 +134,24 @@ export function explainCloudError(error: CloudError): { message: string; descrip
 	}
 	return { message: error.message, description: 'The euRedact service did not accept the request.' };
 }
+
+/**
+ * GDPR Art. 9 special categories, and Art. 10 criminal data with them: the
+ * detection canon files convictions, charges and suspect status under
+ * SENSITIVE_ATTRIBUTE, since a placeholder of their own would disclose them,
+ * so Art. 10 cannot be told apart from Art. 9 by type.
+ */
+export const SPECIAL_CATEGORY_TYPES = ['BIOMETRIC_REF', 'MEDICAL_CONDITION', 'SENSITIVE_ATTRIBUTE'];
+
+/** Types only the cloud tier finds: the rules have no shape to match them on. */
+export const CLOUD_ONLY_TYPES = new Set([
+	'ADDRESS',
+	'BIOMETRIC_REF',
+	'FINANCIAL_AMOUNT',
+	'JOB_TITLE',
+	'LOCATION',
+	'MEDICAL_CONDITION',
+	'ORGANISATION_NAME',
+	'PERSON_NAME',
+	'SENSITIVE_ATTRIBUTE',
+]);

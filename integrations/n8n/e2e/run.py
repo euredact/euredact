@@ -10,6 +10,8 @@ each with `n8n execute` in n8n's Docker image, and asserts the output:
   2. rules   Detect, then Redact with partial masking and a mask character
   3. cloud   Redact with the same token in every item, Restore
   4. cloud   a wrong API key, with the node set to continue on error
+  5. rules   Check: items routed to Found / Not Found
+  6. cloud   Check for special categories (GDPR Art. 9 and 10)
 
 and then starts n8n as a server and has it test both credentials, as the
 editor's Test button does (GET /v1/account with the key).
@@ -52,6 +54,10 @@ TICKETS = [
 MAILS = [
     "Bas Verhoeven (IBAN NL91 ABNA 0417 1643 00) schreef: Verhoeven komt dinsdag.",
     "Anna de Wit belde voor Bas Verhoeven, mail bas@example.nl.",
+]
+NOTES = [
+    "Bas Verhoeven heeft diabetes en komt later.",
+    "Anna de Wit komt om tien uur.",
 ]
 LLM = 'return { json: { output: "Antwoord: " + $json.redacted } };'
 
@@ -110,6 +116,15 @@ def workflows():
                                       "countries": "NL", "replacement": "token", "stableTokens": True,
                                       "options": {}}, 400, credentials=cred),
             llm(), restore(800)]),
+        workflow("e2eRules3", [
+            items_code("ticket", TICKETS),
+            node("k1", "Check", EU, {"operation": "check", "text": "={{ $json.ticket }}", "mode": "rules",
+                                     "countries": ["NL"], "lookFor": "all", "options": {}}, 400)]),
+        workflow("e2eCloud3", [
+            items_code("note", NOTES),
+            node("k1", "Check", EU, {"operation": "check", "text": "={{ $json.note }}", "mode": "cloud",
+                                     "countries": ["NL"], "lookFor": "special", "options": {}},
+                 400, credentials=cred)]),
         workflow("e2eCloud2", [
             items_code("mail", MAILS),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
@@ -204,11 +219,11 @@ class Server:
         subprocess.run(["docker", "rm", "-f", self.name], capture_output=True)
 
 
-def outputs(run: dict, node_name: str) -> list[dict]:
+def outputs(run: dict, node_name: str, output: int = 0) -> list[dict]:
     result = run["data"]["resultData"]
     assert not result.get("error"), result["error"].get("message")
     [node_run] = result["runData"][node_name]
-    return [item["json"] for item in node_run["data"]["main"][0]]
+    return [item["json"] for item in node_run["data"]["main"][output] or []]
 
 
 def install(work: Path) -> str:
@@ -272,6 +287,24 @@ def main() -> int:
               == [["BANK_ACCOUNT", "EMAIL"], ["PHONE", "NATIONAL_ID"], []], det)
         check("rules: partial masking with #", mask[1]["redacted"] == "Bel terug op ## ####5678, BSN #####2333.",
               mask[1]["redacted"])
+
+        # 5. Rules: Check routes the items.
+        run = n8n.execute("e2eRules3")
+        found, clean = outputs(run, "Check", 0), outputs(run, "Check", 1)
+        check("check: items with personal data go to the first output",
+              [f["id"] for f in found] == [1, 2] and [c["id"] for c in clean] == [3],
+              ([f["id"] for f in found], [c["id"] for c in clean]))
+        check("check: a summary of types, no values",
+              found[0]["personalData"] == {"found": True, "count": 2, "types": ["BANK_ACCOUNT", "EMAIL"]},
+              found[0].get("personalData"))
+
+        # 6. Cloud: Check for special categories only.
+        run = n8n.execute("e2eCloud3")
+        found, clean = outputs(run, "Check", 0), outputs(run, "Check", 1)
+        check("check: special categories count health data, not names",
+              [f["id"] for f in found] == [1] and [c["id"] for c in clean] == [2]
+              and found[0]["personalData"]["types"] == ["MEDICAL_CONDITION"],
+              (found, clean))
 
         # 3. Cloud: what is sent, and stable tokens.
         seen.clear()

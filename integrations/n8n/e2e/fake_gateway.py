@@ -8,6 +8,8 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 NAMES = ["Bas Verhoeven", "Verhoeven", "Anna de Wit"]
+#: Other things the model finds, by type.
+FINDS = {"diabetes": "MEDICAL_CONDITION"}
 KEY = "erk_local_test_key"
 
 
@@ -65,6 +67,12 @@ class Handler(BaseHTTPRequestHandler):
                     spans.append({"start": cp, "end": cp + len(name), "text": name,
                                   "type": "PERSON_NAME", "source": "model", "entity": person})
                 at = text.find(name, at + 1)
+        for value, type_ in FINDS.items():
+            at = text.find(value)
+            if at >= 0:
+                cp = len(text[:at])
+                spans.append({"start": cp, "end": cp + len(value), "text": value,
+                              "type": type_, "source": "model"})
         self._send(200, {"job_id": "job-local", "status": "succeeded", "redacted_text": text,
                          "entities": spans, "unlocated": [], "model_version": "fake@local"})
 
