@@ -45,7 +45,9 @@ export class Euredact implements INodeType {
 		icon: { light: 'file:euredact.svg', dark: 'file:euredact.dark.svg' },
 		group: ['transform'],
 		version: 1,
-		subtitle: '={{ $parameter["operation"] }}',
+		// "Redact · Cloud" under the node on the canvas, not the raw value.
+		subtitle:
+			'={{ ({ detect: "Detect", redact: "Redact", restore: "Restore" })[$parameter["operation"]] + ($parameter["operation"] === "restore" ? "" : $parameter["mode"] === "cloud" ? " · Cloud" : " · Local rules") }}',
 		description:
 			'Detect, redact and restore personal data (PII) in text. Rules run on this n8n instance; the cloud tier also finds names and other free-text PII.',
 		defaults: {
@@ -116,14 +118,12 @@ export class Euredact implements INodeType {
 					{
 						name: 'Local Rules',
 						value: 'rules',
-						description:
-							'Runs on this n8n instance; nothing leaves it. Finds identifiers with a shape: IBANs, national IDs, phone numbers, emails and more.',
+						description: 'Runs on this n8n instance; nothing leaves it. Finds IBANs, IDs, phones, emails.',
 					},
 					{
 						name: 'Cloud',
 						value: 'cloud',
-						description:
-							'Runs the local rules first, then sends only the text they leave to the euRedact service, which also finds names, addresses and other free-text PII. Needs a euRedact credential.',
+						description: 'Rules first, here; only what they leave goes to euRedact, which also finds names',
 					},
 				],
 				default: 'rules',
