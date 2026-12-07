@@ -372,6 +372,7 @@ EuRedact(
     mask_style: str | None = None,
     mask_char: str | None = None,
     replacement: Callable[[Detection], str] | None = None,
+    cloud_client: CloudClient | None = None,
 )
 ```
 
@@ -383,6 +384,7 @@ EuRedact(
 | `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `exclude_types` | `None` | Entity types never reported or masked, for every call on this instance. Merged with the per-call value. See [Excluding entity types](#excluding-entity-types). |
 | `mask_style`, `mask_char`, `replacement` | `None` | The default replacement for every call on this instance; a per-call value overrides each. |
+| `cloud_client` | `None` | The client `mode="cloud"` sends through, for every call on this instance. `CloudClient(CloudConfig(api_key=..., base_url=...))` gives the instance its own key and endpoint, so one process can serve several accounts without `configure()`. Anything with `redact(text, country=..., idempotency_key=...)` and `group_people(names)` works. The instance does not close it. Default: a client from `configure()`, per call. |
 
 State held on the instance — the result cache, referential-integrity labels and
 custom patterns — is per instance, which is what makes one instance per tenant

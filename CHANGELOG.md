@@ -29,6 +29,7 @@ which both test suites run.
 
 ### Added
 
+- `EuRedact(cloud_client=...)` / `new EuRedact({ cloudClient })`: cloud mode sends through the instance's own client instead of the one `configure()` set, so one process can serve several accounts. *(rules-engine#242)*
 - `configure(client=...)` / `configure({ client })`, or `EUREDACT_CLIENT`: names the integration calling the cloud service and its version (`n8n/0.1.0`; names for euredact's own integrations are reserved in the READMEs), sent as the `X-Euredact-Client` header. Every cloud request also names the SDK and its version in `X-Euredact-SDK` (`euredact-python/1.2.0`, `euredact-js/1.2.0`). *(rules-engine#235)*
 - Keyed tokens: `tokenize=True` with a secret `token_key` (`tokenKey`) gives the same token for the same value in every call and in both SDKs (`TYPE_` plus 12 characters, HMAC-SHA256); without a key tokens stay random per call. *(rules-engine#210)*
 - `add_custom_pattern` / `addCustomPattern` take a `validator`: a built-in validator's name (`"luhn"`, `"iban"`, ...) or a function of the matched text. The engine filters the custom matches itself, before overlaps are resolved, so a rejected match leaves its span to the built-in patterns. A function that raises keeps the match and warns once. *(rules-engine#216)*

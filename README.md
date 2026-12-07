@@ -446,6 +446,8 @@ output. The same properties over twenty documents in CI showed nothing.
 | `make eval` | recall and precision; `make eval RESULTS=docs/corpus-results` also writes the per-type results (`docs/corpus-results.json` / `.md`), under the API's type names, that euredact.dev publishes |
 | `make bench` | latency, both runtimes |
 | `make regression-corpus` | writes `euromask_regressions.json` into the corpus: layouts the generated corpus lacked |
+| `make n8n` | the n8n node: typecheck, build with the core bundled, its tests, and n8n's community-package scanner (installs from npm) |
+| `make n8n-e2e` | the n8n node in a real n8n (Docker image), running four workflows against a local fake gateway |
 
 The generated corpus can miss a layout entirely, and then no corpus check can
 see a regression in it: five fixes in a row (rules-engine#82, #90, #91, #93,
@@ -465,7 +467,17 @@ CHANGELOG.md        Both SDKs, strictly categorised (Keep a Changelog)
 conformance/        Shared test vectors, run by both SDKs
 euredact-python/    Python SDK (pip install euredact)
 euredact-ts/        TypeScript/Node.js SDK (npm install euredact)
+integrations/n8n/   n8n community node (n8n-nodes-euredact), with the core bundled
 ```
+
+## Integrations
+
+| Integration | Package | Where |
+|---|---|---|
+| n8n | `n8n-nodes-euredact` | [`integrations/n8n`](integrations/n8n/README.md): Detect, Redact and Restore, with the rules running on the n8n instance |
+
+Each integration sends `X-Euredact-Client` with its reserved name (see the
+SDK READMEs' "Integration names") and ships from this repository.
 
 ## Versioning
 

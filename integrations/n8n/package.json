@@ -1,0 +1,54 @@
+{
+  "name": "n8n-nodes-euredact",
+  "version": "0.1.0",
+  "description": "Detect, redact and restore personal data (PII) in n8n workflows with euRedact. Rules run on your n8n instance; the optional cloud tier finds names and other free-text PII.",
+  "license": "MIT",
+  "homepage": "https://euredact.dev",
+  "keywords": [
+    "n8n-community-node-package",
+    "pii",
+    "redaction",
+    "anonymization",
+    "gdpr"
+  ],
+  "author": {
+    "name": "euRedact",
+    "email": "hello@euredact.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/euredact/euredact.git",
+    "directory": "integrations/n8n"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node scripts/build.mjs && node --test test/*.test.mjs",
+    "scan": "npx -y @n8n/scan-community-package@1.5.0 .",
+    "e2e": "python3 e2e/run.py"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/EuredactApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Euredact/Euredact.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "22.19.3",
+    "esbuild": "0.28.2",
+    "n8n-workflow": "3.4.2",
+    "typescript": "5.9.2"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

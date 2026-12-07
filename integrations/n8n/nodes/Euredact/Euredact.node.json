@@ -1,0 +1,18 @@
+{
+	"node": "n8n-nodes-euredact.euredact",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Data & Storage", "Utility"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://github.com/euredact/euredact/tree/main/integrations/n8n#credentials"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://github.com/euredact/euredact/tree/main/integrations/n8n#readme"
+			}
+		]
+	}
+}
