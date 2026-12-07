@@ -82,6 +82,11 @@ function typesToConsider(ctx: IExecuteFunctions, itemIndex: number, mode: Mode):
 	return new Set(types);
 }
 
+/** The output item, keeping the input item's binary data (a file, an attachment). */
+function withBinary(out: INodeExecutionData, input: INodeExecutionData): INodeExecutionData {
+	return input.binary ? { ...out, binary: input.binary } : out;
+}
+
 export class Euredact implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'euRedact',
@@ -205,6 +210,8 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'rules',
+				description:
+					'Where detection runs: on this n8n instance only, or also with the euRedact cloud tier, which finds names and other free text',
 				displayOptions: { show: { operation: ['check', 'detect', 'redact'] } },
 			},
 			{
@@ -289,6 +296,7 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'label',
+				description: 'What Redact writes in place of each value',
 				displayOptions: { show: { operation: ['redact'] } },
 			},
 			{
@@ -422,7 +430,7 @@ export class Euredact implements INodeType {
 					}
 					const tokens = parseTokens(raw);
 					json[field] = restoreText(text, tokens);
-					out.push({ json, pairedItem: { item: i } });
+					out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 					continue;
 				}
 
@@ -466,7 +474,7 @@ export class Euredact implements INodeType {
 							count: found.length,
 							types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
 						};
-						(found.length > 0 ? out : clean).push({ json, pairedItem: { item: i } });
+						(found.length > 0 ? out : clean).push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 						continue;
 					}
 				} else {
@@ -494,7 +502,7 @@ export class Euredact implements INodeType {
 					json[field] = result.redactedText;
 					if (replacement === 'token') json[options.mappingField || 'tokens'] = result.tokens;
 				}
-				out.push({ json, pairedItem: { item: i } });
+				out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 			} catch (error) {
 				const explained = error instanceof CloudError ? explainCloudError(error) : null;
 				if (this.continueOnFail()) {

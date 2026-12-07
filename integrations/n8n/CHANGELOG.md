@@ -26,6 +26,15 @@ release is named with it, since detection changes arrive through it.
     (health, biometric, sensitive attributes including criminal data; Cloud
     mode only) or to selected types. An item that cannot be checked goes to
     Found.
+  - **Binary data** on an item (an attached file) passes through every
+    operation; it was dropped.
+  - **A malformed answer** from the service (a 200 without `entities`, such as
+    a proxy's HTML page) stops the item with "The euRedact service sent an
+    answer this node cannot read". It used to count as "nothing found",
+    leaving names in clear (rules-engine#246 tracks the same in the SDKs).
+  - **A failed job** reads as "euRedact could not process this text", with
+    the service's reason and the job ID. It was reported as three 502s in a
+    row.
   - **In the editor:** the euRedact icon (the website's mark, with a dark
     variant), "Redact · Cloud"-style subtitles, Countries and Ignore Types as
     named pick-lists, notices on Detect (its output holds the values) and

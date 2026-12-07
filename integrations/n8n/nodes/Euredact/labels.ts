@@ -2,6 +2,7 @@ import type { INodePropertyOptions } from 'n8n-workflow';
 
 import {
 	CloudError,
+	InferenceFailedError,
 	InsufficientCreditsError,
 	QuotaExceededError,
 	RateLimitedError,
@@ -95,6 +96,12 @@ export function typeName(type: string): string {
 
 /** What a refusal from the service means for the user, and what to do about it. */
 export function explainCloudError(error: CloudError): { message: string; description: string } {
+	if (error instanceof InferenceFailedError) {
+		return {
+			message: 'euRedact could not process this text',
+			description: `${error.message}. Run the workflow again; if it keeps happening, report the job ID to euRedact support.`,
+		};
+	}
 	if (error instanceof RateLimitedError) {
 		return {
 			message: 'The euRedact service is rate limiting this workflow',
@@ -130,6 +137,13 @@ export function explainCloudError(error: CloudError): { message: string; descrip
 		return {
 			message: 'The euRedact service is not available right now',
 			description: `It answered ${error.status} three times in a row. Try again in a few minutes. (${error.message})`,
+		};
+	}
+	if (error.message.startsWith('malformed answer')) {
+		return {
+			message: 'The euRedact service sent an answer this node cannot read',
+			description:
+				"Nothing was redacted from it. A proxy between n8n and euRedact may have answered instead; check the 'Base URL' in the euRedact credential and this instance's network.",
 		};
 	}
 	return { message: error.message, description: 'The euRedact service did not accept the request.' };

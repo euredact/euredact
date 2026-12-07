@@ -9,6 +9,7 @@ export { EuRedact, restore, type CloudTransport } from "../../../../euredact-ts/
 export { EntityType, type Detection, type RedactResult } from "../../../../euredact-ts/src/types";
 export {
   CloudError,
+  InferenceFailedError,
   InsufficientCreditsError,
   QuotaExceededError,
   RateLimitedError,
