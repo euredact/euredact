@@ -26,7 +26,7 @@ In n8n: **Settings → Community Nodes → Install**, and enter
 
 | Operation | What it does | Output |
 |---|---|---|
-| **Check** | Routes each item to the **Found** or **Not Found** output, unchanged. | `personalData`: `{ found, count, types }`, the types found and never the values |
+| **Check** | Routes each item to the **Found** or **Not Found** output, and redacts its text from the same detection. | `personalData`: `{ found, count, types }`, the types found and never the values; `redacted`, the text as Redact writes it; with reversible tokens also `tokens` |
 | **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule }` |
 | **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping |
 | **Restore** | Puts the original values back in place of the tokens a Redact step wrote. | `restored`: the text |
@@ -43,7 +43,7 @@ Each output item keeps the input item's fields and adds the result. The
 | **Countries** | Check, Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
 | **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
 | **Types** | Check, Detect | With Selected Types: the types that count. |
-| **Replacement** | Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
+| **Replacement** | Check, Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
 | **Same Token in Every Item** | Redact, tokens | Derives each token from the credential's token key. One value then gets the same token in every item and every execution, so mappings from several items or chat turns can be merged. |
 | **Tokens** | Restore | The mapping a Redact step output. Default `{{ $json.tokens }}`; with steps in between, `{{ $('Redact').item.json.tokens }}`, by the Redact node's name. |
 
@@ -61,13 +61,21 @@ Options:
 
 ## Check: route items by what they contain
 
-Check sends each item to one of two outputs, **Found** or **Not Found**, and
-leaves the text as it is. It adds `personalData`, which gives the count and
-the types found but never the values, so an item on either branch may go on
-to a model. For example:
+Check sends each item to one of two outputs, **Found** or **Not Found**. It
+adds two fields:
 
-- Route tickets with personal data through Redact, and pass the rest
-  straight on.
+- `personalData`: the count and the types found, never the values.
+- `redacted`: the text with its personal data replaced, under the same
+  Replacement settings as Redact.
+
+Both come from one detection, one request to the service in cloud mode, so a
+Redact step after Check is not needed. Either branch may go on to a model:
+neither field holds a value, except the `tokens` mapping when Replacement is
+Reversible Token. **Look For** decides the branch; the redaction replaces
+every type, except those under Ignore Types, as Redact does. For example:
+
+- Send tickets with personal data to an agent queue, using their `redacted`
+  text, and the rest straight on.
 - With **Look For** set to **Special Categories (GDPR Art. 9 and 10)**, flag
   documents holding health, biometric or other sensitive data for a stricter
   path, such as human review, a separate store or a shorter retention.

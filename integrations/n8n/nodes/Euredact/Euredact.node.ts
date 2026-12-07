@@ -132,7 +132,7 @@ export class Euredact implements INodeType {
 						name: 'Check',
 						value: 'check',
 						description:
-							"Route each item to the 'Found' or 'Not Found' output, without changing it",
+							"Route each item to the 'Found' or 'Not Found' output, with its text redacted beside the original",
 						action: 'Check text for personal data',
 					},
 					{
@@ -296,8 +296,8 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'label',
-				description: 'What Redact writes in place of each value',
-				displayOptions: { show: { operation: ['redact'] } },
+				description: 'What Redact writes in place of each value. Check writes it too, from the same detection.',
+				displayOptions: { show: { operation: ['check', 'redact'] } },
 			},
 			{
 				displayName: 'Same Token in Every Item',
@@ -306,7 +306,7 @@ export class Euredact implements INodeType {
 				default: false,
 				description:
 					'Whether one value gets the same token in every item and every execution, from the token key in the euRedact credential. Lets mappings from several items or chat turns be merged.',
-				displayOptions: { show: { operation: ['redact'], replacement: ['token'] } },
+				displayOptions: { show: { operation: ['check', 'redact'], replacement: ['token'] } },
 			},
 			{
 				displayName: 'Options',
@@ -340,7 +340,7 @@ export class Euredact implements INodeType {
 						default: true,
 						description:
 							"Whether, in cloud mode, the forms of one person's name share one token with a letter each (PERSON_NAME_K7Q2a, PERSON_NAME_K7Q2b). Off: one token per exact text.",
-						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['token'] } },
+						displayOptions: { show: { '/operation': ['check', 'redact'], '/replacement': ['token'] } },
 					},
 					{
 						displayName: 'Ignore Types',
@@ -358,7 +358,7 @@ export class Euredact implements INodeType {
 						type: 'string',
 						default: 'tokens',
 						description: 'The field the token mapping is written to, for a later Restore step',
-						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['token'] } },
+						displayOptions: { show: { '/operation': ['check', 'redact'], '/replacement': ['token'] } },
 					},
 					{
 						displayName: 'Mask Character',
@@ -366,7 +366,7 @@ export class Euredact implements INodeType {
 						type: 'string',
 						default: '*',
 						description: 'The character Mask and Partial write',
-						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['mask', 'partial'] } },
+						displayOptions: { show: { '/operation': ['check', 'redact'], '/replacement': ['mask', 'partial'] } },
 					},
 					{
 						displayName: 'Output Field',
@@ -459,26 +459,10 @@ export class Euredact implements INodeType {
 					detectDates: options.detectDates ?? false,
 				};
 
-				if (operation === 'check' || operation === 'detect') {
-					const wanted = typesToConsider(this, i, mode);
-					const found = (await detect(sdk, text, scan)).detections.filter(
-						(d) => wanted === null || wanted.has(String(d.entityType)),
-					);
-					if (operation === 'detect') {
-						json[field] = found.map(detectionJson);
-					} else {
-						// What was found, never the values: an item on either branch
-						// may go on to a model.
-						json[field] = {
-							found: found.length > 0,
-							count: found.length,
-							types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
-						};
-						(found.length > 0 ? out : clean).push(withBinary({ json, pairedItem: { item: i } }, items[i]));
-						continue;
-					}
-				} else {
-					const replacement = this.getNodeParameter('replacement', i) as Replacement;
+				// Redact, and Check, which writes the redacted text from the same
+				// detection: one request to the service, not two.
+				const redactText = async () => {
+					const replacement = this.getNodeParameter('replacement', i, 'label') as Replacement;
 					const stable =
 						replacement === 'token' && (this.getNodeParameter('stableTokens', i, false) as boolean);
 					let tokenKey: string | null = null;
@@ -499,8 +483,35 @@ export class Euredact implements INodeType {
 						tokenKey,
 						groupNames: options.groupNames ?? true,
 					});
+					return { result, tokens: replacement === 'token' ? result.tokens : null };
+				};
+
+				if (operation === 'check') {
+					const wanted = typesToConsider(this, i, mode);
+					const { result, tokens } = await redactText();
+					const found = result.detections.filter((d) => wanted === null || wanted.has(String(d.entityType)));
+					// What was found, never the values: the summary may go on to a
+					// model. 'Look For' decides the branch; the redaction replaces
+					// every type, as Redact does.
+					json[field] = {
+						found: found.length > 0,
+						count: found.length,
+						types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
+					};
+					json.redacted = result.redactedText;
+					if (tokens) json[options.mappingField || 'tokens'] = tokens;
+					(found.length > 0 ? out : clean).push(withBinary({ json, pairedItem: { item: i } }, items[i]));
+					continue;
+				}
+				if (operation === 'detect') {
+					const wanted = typesToConsider(this, i, mode);
+					json[field] = (await detect(sdk, text, scan)).detections
+						.filter((d) => wanted === null || wanted.has(String(d.entityType)))
+						.map(detectionJson);
+				} else {
+					const { result, tokens } = await redactText();
 					json[field] = result.redactedText;
-					if (replacement === 'token') json[options.mappingField || 'tokens'] = result.tokens;
+					if (tokens) json[options.mappingField || 'tokens'] = tokens;
 				}
 				out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 			} catch (error) {

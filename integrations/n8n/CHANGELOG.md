@@ -21,7 +21,9 @@ release is named with it, since detection changes arrive through it.
     later.
   - **Check** routes each item to a **Found** or **Not Found** output, as
     n8n's If and Guardrails nodes do. The item is unchanged, plus a summary
-    of the types found, never the values. **Look For** limits what counts,
+    of the types found, never the values, and the text redacted from the same
+    detection under the Replacement settings: one request to the service, so
+    no Redact step is needed after it. **Look For** limits what counts,
     for Check and Detect, to the special categories of GDPR Art. 9 and 10
     (health, biometric, sensitive attributes including criminal data; Cloud
     mode only) or to selected types. An item that cannot be checked goes to

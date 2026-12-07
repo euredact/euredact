@@ -66,10 +66,11 @@ test(`parameters resolve for all ${COMBOS.length} combinations, showing what eac
     const reports = combo.operation === "check" || combo.operation === "detect";
     assert.equal(shown("mode"), combo.operation !== "restore", `mode in ${combo.operation}`);
     assert.equal(shown("tokens"), combo.operation === "restore");
-    assert.equal(shown("replacement"), combo.operation === "redact");
+    const writes = combo.operation === "check" || combo.operation === "redact";
+    assert.equal(shown("replacement"), writes);
     assert.equal(shown("lookFor"), reports);
     assert.equal(shown("types"), reports && combo.lookFor === "selected");
-    assert.equal(shown("stableTokens"), combo.operation === "redact" && combo.replacement === "token");
+    assert.equal(shown("stableTokens"), writes && combo.replacement === "token");
   }
 });
 

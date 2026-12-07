@@ -285,3 +285,34 @@ test("selected types count only those types", async () => {
   assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["EMAIL"] });
 });
 
+// ── Check writes the redacted text from the same request ────────────────────
+
+test("check writes the redacted text on both branches, from one request per item", async () => {
+  const texts = ["Bas Verhoeven heeft diabetes, mail bas@example.nl", "Anna belt, mail anna@example.nl"];
+  const svc = service();
+  const c = context(texts.map((t, i) => ({ id: i + 1 })), (i) => ({ operation: "check", text: texts[i], mode: "cloud", countries: ["NL"], lookFor: "special", replacement: "label", options: {} }), { svc });
+  const [found, clean] = await new Euredact().execute.call(c.ctx);
+  assert.equal(svc.calls.filter((x) => x.url.endsWith("/v1/redact")).length, 2, "one request per item, not two");
+  // Look For decides the branch; the redaction masks every type.
+  assert.deepEqual(found.map((o) => o.json.id), [1]);
+  assert.equal(found[0].json.redacted, "[PERSON_NAME] heeft [MEDICAL_CONDITION], mail [EMAIL]");
+  assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["MEDICAL_CONDITION"] });
+  assert.deepEqual(clean.map((o) => o.json.id), [2]);
+  assert.equal(clean[0].json.redacted, "Anna belt, mail [EMAIL]");
+});
+
+test("check with reversible tokens gives a mapping that Restore uses", async () => {
+  const text = "IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl";
+  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", countries: ["NL"], lookFor: "all", replacement: "token", options: {} }));
+  const item = found[0].json;
+  assert.match(item.redacted, /^IBAN BANK_ACCOUNT_[A-Z0-9]{4}, mail EMAIL_[A-Z0-9]{4}$/);
+  const [[back]] = await run(context([{}], { operation: "restore", text: item.redacted, tokens: item.tokens, options: {} }));
+  assert.equal(back.json.restored, text);
+});
+
+test("check takes the masking styles and the mask character", async () => {
+  const text = "IBAN NL91 ABNA 0417 1643 00";
+  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", countries: ["NL"], lookFor: "all", replacement: "partial", options: { maskChar: "#" } }));
+  assert.equal(found[0].json.redacted, "IBAN #### #### #### ##43 00");
+});
+

@@ -327,13 +327,19 @@ def run_suite(image: str, keep: bool) -> list[str]:
               found[0]["personalData"] == {"found": True, "count": 2, "types": ["BANK_ACCOUNT", "EMAIL"]},
               found[0].get("personalData"))
 
-        # 6. Cloud: Check for special categories only.
+        # 6. Cloud: Check for special categories only, with the redacted text.
+        seen.clear()
         run = n8n.execute("e2eCloud3")
         found, clean = outputs(run, "Check", 0), outputs(run, "Check", 1)
         check("check: special categories count health data, not names",
               [f["id"] for f in found] == [1] and [c["id"] for c in clean] == [2]
               and found[0]["personalData"]["types"] == ["MEDICAL_CONDITION"],
               (found, clean))
+        check("check: the redacted text comes with it, from one request per item",
+              len([r for r in seen if r["path"] == "/v1/redact"]) == len(NOTES)
+              and found[0]["redacted"] == "[PERSON_NAME] heeft [MEDICAL_CONDITION] en komt later."
+              and clean[0]["redacted"] == "[PERSON_NAME] komt om tien uur.",
+              ([r["path"] for r in seen], found[0].get("redacted"), clean[0].get("redacted")))
 
         # 7. Rules: a hundred items.
         run = n8n.execute("e2eRules4")
