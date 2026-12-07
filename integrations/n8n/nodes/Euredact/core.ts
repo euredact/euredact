@@ -7,7 +7,13 @@
 
 export { EuRedact, restore, type CloudTransport } from "../../../../euredact-ts/src/sdk";
 export { EntityType, type Detection, type RedactResult } from "../../../../euredact-ts/src/types";
-export { CloudError } from "../../../../euredact-ts/src/cloud/errors";
+export {
+  CloudError,
+  InsufficientCreditsError,
+  QuotaExceededError,
+  RateLimitedError,
+  TooLargeError,
+} from "../../../../euredact-ts/src/cloud/errors";
 export {
   cloudErrorFor,
   failedJobError,

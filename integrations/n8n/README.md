@@ -39,10 +39,10 @@ Each output item keeps the input item's fields and adds the result. The
 |---|---|---|
 | **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. |
 | **Mode** | Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
-| **Countries** | Detect, Redact | ISO codes the text belongs to, e.g. `NL, BE`. Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
+| **Countries** | Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
 | **Replacement** | Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
 | **Same Token in Every Item** | Redact, tokens | Derives each token from the credential's token key. One value then gets the same token in every item and every execution, so mappings from several items or chat turns can be merged. |
-| **Tokens** | Restore | The mapping a Redact step output. Default `{{ $json.tokens }}`. |
+| **Tokens** | Restore | The mapping a Redact step output. Default `{{ $json.tokens }}`; with steps in between, `{{ $('Redact').item.json.tokens }}`, by the Redact node's name. |
 
 Options:
 
@@ -51,7 +51,7 @@ Options:
 | **Allowlist** | Comma-separated values never to redact, such as your own company name. |
 | **Detect Dates of Birth** | Off by default: most dates in business text are not birth dates. |
 | **Group Name Forms** | Cloud and tokens only. The forms of one person's name share one token with a letter each (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). Turn it off for one token per exact text. |
-| **Ignore Types** | Entity types never reported or replaced. A type a later release adds is redacted until you add it here; that is deliberate. |
+| **Ignore Types** | Entity types never reported or replaced, listed by name (Bank Account, Date of Birth, …). A type a later release adds is redacted until you add it here; that is deliberate. |
 | **Mapping Field** | Where Redact writes the token mapping. Default `tokens`. |
 | **Mask Character** | The character Mask and Partial write. Default `*`. |
 | **Output Field** | Where the result goes. Default `detections`, `redacted` or `restored`. |
@@ -85,6 +85,14 @@ credential:
 n8n stores the credential encrypted on your instance and adds the key to each
 request itself. Local rules need no credential.
 
+## Safety notes in the node
+
+- **Detect** shows a notice: its output lists each value found, in clear, so
+  it must not be passed on to a model or an agent.
+- **Restore** shows a notice: an AI agent given Restore as a tool could
+  un-mask the data. Give agents Redact only.
+- Restore has no credential field; it never calls the service.
+
 ## Items, limits and errors
 
 - **Items.** Every input item is processed in order, and each output item is
@@ -92,7 +100,12 @@ request itself. Local rules need no credential.
   `error` field and the rest carry on.
 - **Rate limits.** Cloud requests are retried on rate limits and server
   errors, up to three times, and honour `Retry-After`. A daily quota that runs
-  out fails the item at once. A document that takes longer than the
+  out stops the item at once.
+- **Messages.** A refusal says what happened and what to do, as n8n's own
+  nodes do: "The euRedact API key was not accepted [item 0]", with "Check the
+  'API Key' in the euRedact credential…" below it. The same goes for a used-up
+  quota, no credit, a text too long for one request, an empty 'Tokens' field,
+  and cloud mode without exactly one country. A document that takes longer than the
   service's synchronous window is polled until it is done.
 - **What leaves your instance.** In cloud mode, the request carries the text
   the local rules left, with every value they found already replaced by its

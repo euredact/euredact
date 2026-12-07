@@ -9,6 +9,7 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { CloudError, EuRedact } from './core';
+import { COUNTRY_OPTIONS, countryCodes, explainCloudError, typeName } from './labels';
 import {
 	type Mode,
 	type Replacement,
@@ -56,10 +57,18 @@ export class Euredact implements INodeType {
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
+		// One credential, optional: cloud mode needs its API key and the same
+		// token in every item its token key. It cannot be shown only where it is
+		// used: n8n's display rules cannot say "or", n8n's scanner accepts a
+		// credential listed twice only when both entries depend on one field, and
+		// the editor then takes that field for an authentication switch and drops
+		// it, with others, from the panel (checked in n8n 2.50.7). Restore never
+		// uses it.
 		credentials: [
 			{
 				name: CREDENTIAL,
 				required: false,
+				displayOptions: { hide: { operation: ['restore'] } },
 			},
 		],
 		properties: [
@@ -101,13 +110,30 @@ export class Euredact implements INodeType {
 				description: 'The text to process. Map it from the input item with an expression.',
 			},
 			{
+				displayName:
+					'The output lists each value found, in clear. Do not pass it on to a model or an agent.',
+				name: 'detectNotice',
+				type: 'notice',
+				default: '',
+				displayOptions: { show: { operation: ['detect'] } },
+			},
+			{
 				displayName: 'Tokens',
 				name: 'tokens',
 				type: 'json',
 				default: '={{ $json.tokens }}',
 				required: true,
+				placeholder: "e.g. {{ $('Redact').item.json.tokens }}",
 				description:
-					'The token mapping a Redact step output with Replacement set to Reversible Token',
+					"The token mapping from the Redact step ('Replacement' set to 'Reversible Token'). With steps in between, map it from the Redact node by its name.",
+				displayOptions: { show: { operation: ['restore'] } },
+			},
+			{
+				displayName:
+					'Restore puts the original values back. Do not give this operation to an AI agent as a tool: the agent could un-mask the data.',
+				name: 'restoreNotice',
+				type: 'notice',
+				default: '',
 				displayOptions: { show: { operation: ['restore'] } },
 			},
 			{
@@ -132,11 +158,11 @@ export class Euredact implements INodeType {
 			{
 				displayName: 'Countries',
 				name: 'countries',
-				type: 'string',
-				default: '',
-				placeholder: 'e.g. NL, BE',
+				type: 'multiOptions',
+				options: COUNTRY_OPTIONS,
+				default: [],
 				description:
-					'Comma-separated ISO country codes the text belongs to. Optional for local rules (it improves ranking); cloud mode needs exactly one.',
+					'The countries the text belongs to. Optional for local rules, where it improves ranking; cloud mode needs exactly one.',
 				displayOptions: { show: { operation: ['detect', 'redact'] } },
 			},
 			{
@@ -209,14 +235,16 @@ export class Euredact implements INodeType {
 						type: 'boolean',
 						default: true,
 						description:
-							'Whether, in cloud mode, the forms of one person\'s name share one token with a letter each (PERSON_NAME_K7Q2a, PERSON_NAME_K7Q2b). Off: one token per exact text.',
+							"Whether, in cloud mode, the forms of one person's name share one token with a letter each (PERSON_NAME_K7Q2a, PERSON_NAME_K7Q2b). Off: one token per exact text.",
 						displayOptions: { show: { '/operation': ['redact'], '/replacement': ['token'] } },
 					},
 					{
 						displayName: 'Ignore Types',
 						name: 'excludeTypes',
 						type: 'multiOptions',
-						options: ENTITY_TYPES.map((t) => ({ name: t, value: t })),
+						options: ENTITY_TYPES.map((t) => ({ name: typeName(t), value: t, description: t })).sort(
+							(a, b) => a.name.localeCompare(b.name),
+						),
 						default: [],
 						description:
 							'Entity types never reported or replaced. A type added in a later release is redacted until you add it here.',
@@ -255,18 +283,20 @@ export class Euredact implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		const out: INodeExecutionData[] = [];
-		// One SDK instance per execution: its cache and labels never outlive it.
-		let sdk: EuRedact | null = null;
+		// One SDK instance per mode and execution: its cache never outlives it,
+		// and an expression can give items different modes.
+		const engines: Partial<Record<Mode, EuRedact>> = {};
 		let credentials: IDataObject | null = null;
 
 		const loadCredentials = async (itemIndex: number, why: string): Promise<IDataObject> => {
 			if (credentials) return credentials;
 			try {
 				credentials = (await this.getCredentials(CREDENTIAL, itemIndex)) as IDataObject;
-			} catch (error) {
+			} catch {
 				throw new NodeOperationError(this.getNode(), `${why} needs a euRedact credential`, {
 					itemIndex,
-					description: (error as Error).message,
+					description:
+						"Select or create a 'euRedact API' credential on this node. Local Rules mode without 'Same Token in Every Item' needs none.",
 				});
 			}
 			return credentials;
@@ -284,25 +314,36 @@ export class Euredact implements INodeType {
 				const json: IDataObject = { ...items[i].json };
 
 				if (operation === 'restore') {
-					const tokens = parseTokens(this.getNodeParameter('tokens', i));
+					const raw = this.getNodeParameter('tokens', i, null);
+					if (raw === null || raw === undefined || raw === '') {
+						throw new NodeOperationError(this.getNode(), "'Tokens' is empty", {
+							itemIndex: i,
+							description:
+								"With steps between Redact and Restore, the mapping is no longer on the item. Map it from the Redact node, e.g. {{ $('Redact').item.json.tokens }}.",
+						});
+					}
+					const tokens = parseTokens(raw);
 					json[field] = restoreText(text, tokens);
 					out.push({ json, pairedItem: { item: i } });
 					continue;
 				}
 
 				const mode = this.getNodeParameter('mode', i) as Mode;
-				const countries = parseList(this.getNodeParameter('countries', i, '') as string, true);
+				const countries = countryCodes(this.getNodeParameter('countries', i, []));
 				if (mode === 'cloud' && countries.length !== 1) {
-					throw new NodeOperationError(this.getNode(), 'Cloud mode needs exactly one country, e.g. NL', {
+					throw new NodeOperationError(this.getNode(), "Cloud mode needs exactly one of 'Countries'", {
 						itemIndex: i,
+						description:
+							'Select the one country the text belongs to. The cloud model reads one country at a time; local rules accept several, or none.',
 					});
 				}
-				if (sdk === null) {
+				let sdk = engines[mode];
+				if (sdk === undefined) {
 					const transport =
 						mode === 'cloud'
 							? new N8nTransport(this, String((await loadCredentials(i, 'Cloud mode')).baseUrl ?? ''))
 							: null;
-					sdk = new EuRedact({ cloudClient: transport });
+					sdk = engines[mode] = new EuRedact({ cloudClient: transport });
 				}
 				const scan = {
 					mode,
@@ -323,11 +364,11 @@ export class Euredact implements INodeType {
 					if (stable) {
 						tokenKey = String((await loadCredentials(i, 'Same Token in Every Item')).tokenKey ?? '');
 						if (tokenKey.length === 0) {
-							throw new NodeOperationError(
-								this.getNode(),
-								'Same Token in Every Item needs a token key in the euRedact credential',
-								{ itemIndex: i },
-							);
+							throw new NodeOperationError(this.getNode(), "'Same Token in Every Item' needs a token key", {
+								itemIndex: i,
+								description:
+									"Add a 'Token Key' of at least 16 characters to the euRedact credential, or turn 'Same Token in Every Item' off.",
+							});
 						}
 					}
 					const result = await redact(sdk, text, {
@@ -342,17 +383,25 @@ export class Euredact implements INodeType {
 				}
 				out.push({ json, pairedItem: { item: i } });
 			} catch (error) {
+				const explained = error instanceof CloudError ? explainCloudError(error) : null;
 				if (this.continueOnFail()) {
-					out.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+					out.push({
+						json: { error: explained?.message ?? (error as Error).message },
+						pairedItem: { item: i },
+					});
 					continue;
 				}
 				if (error instanceof NodeOperationError || error instanceof NodeApiError) {
-					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
+					throw new NodeOperationError(this.getNode(), error.message, {
+						itemIndex: i,
+						description: error.description ?? undefined,
+					});
 				}
-				if (error instanceof CloudError) {
+				if (error instanceof CloudError && explained) {
 					throw new NodeApiError(this.getNode(), { message: error.message } as JsonObject, {
 						itemIndex: i,
-						message: error.message,
+						message: explained.message,
+						description: explained.description,
 						httpCode: error.status === undefined ? undefined : String(error.status),
 					});
 				}

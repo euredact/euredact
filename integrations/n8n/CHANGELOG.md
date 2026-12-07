@@ -19,5 +19,10 @@ release is named with it, since detection changes arrive through it.
     credential. They carry `X-Euredact-Client: n8n/<version>`, are retried on
     rate limits and server errors, and are polled when the service answers
     later.
+  - **In the editor:** the euRedact icon (the website's mark, with a dark
+    variant), "Redact · Cloud"-style subtitles, Countries and Ignore Types as
+    named pick-lists, notices on Detect (its output holds the values) and
+    Restore (not for agents), and messages that say what happened and how to
+    fix it, following n8n's UX guidelines.
   - Bundles the euRedact core from this repository at the same commit (1.1.0
     plus the unreleased 1.2.0 changes); no runtime dependencies.

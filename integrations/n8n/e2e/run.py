@@ -296,7 +296,7 @@ def main() -> int:
         run = n8n.execute("e2eCloud2")
         out = outputs(run, "Redact")
         check("cloud: a wrong key fails each item with its error",
-              [o.get("error") for o in out] == ["authentication failed: invalid API key"] * 2, out)
+              [o.get("error") for o in out] == ["The euRedact API key was not accepted"] * 2, out)
         check("cloud: a 401 is not retried", len(seen) == 2, len(seen))
 
         # The credential's Test button, through n8n's server.

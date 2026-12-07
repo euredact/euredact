@@ -143,7 +143,8 @@ export class N8nTransport implements CloudTransport {
 				// The connection failed: no answer to read, so retry or give up.
 				if (attempt >= MAX_RETRIES) {
 					throw new NodeApiError(this.ctx.getNode(), { message: (error as Error).message } as JsonObject, {
-						message: `cloud request failed: ${(error as Error).message}`,
+						message: 'Could not reach the euRedact service',
+						description: `Tried ${MAX_RETRIES + 1} times: ${(error as Error).message}. Check the 'Base URL' in the euRedact credential and this instance's network.`,
 					});
 				}
 			}

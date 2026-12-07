@@ -143,16 +143,18 @@ test("a rate limit is retried, honouring Retry-After", async () => {
 test("an error from the service is a NodeApiError, or the item's error with continue on fail", async () => {
   const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
   const svc = () => service({ first: { statusCode: 401, headers: {}, body: { error: "invalid API key" } } });
-  await assert.rejects(run(context([{}], params, { svc: svc() })), (e) => e.constructor.name === "NodeApiError" && /invalid API key/.test(e.message));
+  await assert.rejects(run(context([{}], params, { svc: svc() })), (e) =>
+    e.constructor.name === "NodeApiError" && e.message === "The euRedact API key was not accepted"
+    && /'API Key' in the euRedact credential/.test(e.description));
   const [[out]] = await run(context([{}], params, { svc: svc(), continueOnFail: true }));
-  assert.match(out.json.error, /invalid API key/);
+  assert.equal(out.json.error, "The euRedact API key was not accepted");
 });
 
 test("every item is processed, in order, and a bad one fails alone with continue on fail", async () => {
   const texts = ["mail a@example.nl", "Bas Verhoeven belt", "mail c@example.nl"];
   const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: "cloud", countries: i === 1 ? "" : "NL", replacement: "label", options: {} }), { continueOnFail: true });
   const [out] = await run(c);
-  assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Cloud mode needs exactly one country, e.g. NL", "mail [EMAIL]"]);
+  assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Cloud mode needs exactly one of 'Countries'", "mail [EMAIL]"]);
   assert.deepEqual(out.map((o) => o.pairedItem.item), [0, 1, 2]);
 });
 
@@ -166,6 +168,55 @@ test("cloud mode refuses a plain-http base URL and a job on another host", async
 test("cloud mode without a credential says so", async () => {
   const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
   await assert.rejects(run(context([{}], params, { credentials: null })), /needs a euRedact credential/);
+});
+
+test("restore without a mapping says where to map it from", async () => {
+  const c = context([{ output: "Hi PERSON_NAME_K7Q2a" }], { operation: "restore", text: "Hi PERSON_NAME_K7Q2a", tokens: undefined, options: {} });
+  await assert.rejects(run(c), (e) => e.message === "'Tokens' is empty" && /\$\('Redact'\)\.item\.json\.tokens/.test(e.description));
+});
+
+test("countries come from the list, or an expression, and GB and GR mean UK and EL", async () => {
+  const desc = new Euredact().description;
+  const countries = desc.properties.find((p) => p.name === "countries");
+  assert.equal(countries.type, "multiOptions");
+  assert.equal(countries.options.length, 31);
+  assert.ok(countries.options.some((o) => o.name === "Greece (EL)" && o.value === "EL"));
+  for (const value of [["UK"], "GB", ["gb"]]) {
+    const c = context([{}], { operation: "redact", text: "Ring 020 7946 0958", mode: "cloud", countries: value, replacement: "label", options: {} });
+    await run(c);
+    assert.equal(c.svc.calls[0].body.country, "UK");
+  }
+});
+
+test("items may differ in mode", async () => {
+  const texts = ["mail a@example.nl", "Bas Verhoeven belt"];
+  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: i === 0 ? "rules" : "cloud", countries: ["NL"], replacement: "label", options: {} }));
+  const [out] = await run(c);
+  assert.deepEqual(out.map((o) => o.json.redacted), ["mail [EMAIL]", "[PERSON_NAME] belt"]);
+  assert.equal(c.svc.calls.length, 1, "only the cloud item is sent");
+});
+
+test("entity types are listed by readable names", () => {
+  const options = new Euredact().description.properties.find((p) => p.name === "options").options;
+  const types = options.find((o) => o.name === "excludeTypes").options;
+  const byValue = Object.fromEntries(types.map((t) => [t.value, t.name]));
+  assert.equal(byValue.BANK_ACCOUNT, "Bank Account");
+  assert.equal(byValue.IPV6_ADDRESS, "IPv6 Address");
+  assert.equal(byValue.DOB, "Date of Birth");
+  assert.deepEqual(types.map((t) => t.name), [...types.map((t) => t.name)].sort((a, b) => a.localeCompare(b)));
+});
+
+test("the service's refusals read as what happened and what to do", async () => {
+  const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
+  const cases = [
+    [{ statusCode: 402, headers: {}, body: { error: "no credit" } }, "The euRedact account has no credit left"],
+    [{ statusCode: 429, headers: {}, body: { error: "daily quota", detail: { used: 100, limit: 100 } } }, "The euRedact account's daily quota is used up"],
+    [{ statusCode: 413, headers: {}, body: { error: "input too large" } }, "The 'Text' is too long for one euRedact request"],
+  ];
+  for (const [first, message] of cases) {
+    const [[out]] = await run(context([{}], params, { svc: service({ first }), continueOnFail: true }));
+    assert.equal(out.json.error, message);
+  }
 });
 
 test("the credential sends the key as a bearer token and tests it against /v1/account", () => {
