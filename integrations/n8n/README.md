@@ -126,7 +126,8 @@ n8n's Docker image (`--image` to pick another version):
 - cloud with the same token in every item;
 - a wrong API key under continue on error.
 
-It asserts the output, and what the fake gateway received: masked text only,
+It then starts n8n as a server and has it test both credentials, as the
+editor's Test button does. It asserts the output, and what the fake gateway received: masked text only,
 the key from the credential, and the `X-Euredact-Client` header. Nothing
 leaves the machine.
 

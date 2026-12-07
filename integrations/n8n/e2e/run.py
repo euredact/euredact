@@ -11,6 +11,9 @@ each with `n8n execute` in n8n's Docker image, and asserts the output:
   3. cloud   Redact with the same token in every item, Restore
   4. cloud   a wrong API key, with the node set to continue on error
 
+and then starts n8n as a server and has it test both credentials, as the
+editor's Test button does (GET /v1/account with the key).
+
     python3 e2e/run.py [--image docker.n8n.io/n8nio/n8n:2.50.7] [--keep]
 
 Needs Docker and npm. Nothing leaves this machine: the gateway is local.
@@ -19,14 +22,19 @@ Needs Docker and npm. Nothing leaves this machine: the gateway is local.
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -120,16 +128,27 @@ def credentials(port):
     ]
 
 
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 class Runner:
     def __init__(self, image: str, work: Path):
         self.image, self.work = image, work
 
+    def docker_args(self) -> list[str]:
+        # Host networking, so n8n reaches the gateway on 127.0.0.1. The task
+        # broker gets a port of its own: n8n's default 5679 clashes with any
+        # other n8n on this machine.
+        return ["--network", "host", "--user", f"{os.getuid()}:{os.getgid()}",
+                "-e", "N8N_USER_FOLDER=/n8n", "-e", "N8N_DIAGNOSTICS_ENABLED=false",
+                "-e", "N8N_RUNNERS_ENABLED=true", "-e", f"N8N_RUNNERS_BROKER_PORT={free_port()}",
+                "-v", f"{self.work / 'home'}:/n8n", "-v", f"{self.work / 'in'}:/in:ro"]
+
     def n8n(self, *args: str) -> str:
-        cmd = ["docker", "run", "--rm", "--network", "host", "--user", f"{os.getuid()}:{os.getgid()}",
-               "-e", "N8N_USER_FOLDER=/n8n", "-e", "N8N_DIAGNOSTICS_ENABLED=false",
-               "-e", "N8N_RUNNERS_ENABLED=true",
-               "-v", f"{self.work / 'home'}:/n8n", "-v", f"{self.work / 'in'}:/in:ro",
-               "--entrypoint", "n8n", self.image, *args]
+        cmd = ["docker", "run", "--rm", *self.docker_args(), "--entrypoint", "n8n", self.image, *args]
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if done.returncode != 0:
             raise RuntimeError(f"n8n {' '.join(args)} failed:\n{done.stdout}\n{done.stderr}")
@@ -138,6 +157,51 @@ class Runner:
     def execute(self, workflow_id: str) -> dict:
         out = self.n8n("execute", f"--id={workflow_id}", "--rawOutput")
         return json.loads(out[out.index("\n{") + 1:])
+
+
+class Server:
+    """n8n's server, for what only it does: testing a credential, as the
+    editor's Test button asks it to."""
+
+    def __init__(self, runner: Runner):
+        self.port = free_port()
+        self.name = f"euredact-n8n-e2e-{self.port}"
+        self.base = f"http://127.0.0.1:{self.port}"
+        subprocess.run(["docker", "run", "-d", "--name", self.name, *runner.docker_args(),
+                        "-e", f"N8N_PORT={self.port}", "-e", "N8N_SECURE_COOKIE=false", runner.image],
+                       check=True, capture_output=True)
+        self.http = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        request = urllib.request.Request(
+            self.base + path, method=method, headers={"Content-Type": "application/json"},
+            data=None if body is None else json.dumps(body).encode())
+        with self.http.open(request, timeout=30) as response:
+            return json.loads(response.read())["data"]
+
+    def set_up_owner(self) -> None:
+        # The health check answers before the REST routes exist: retry the
+        # setup itself until it is served.
+        deadline = time.monotonic() + 180
+        while True:
+            try:
+                self.call("POST", "/rest/owner/setup", {"email": "e2e@example.com", "firstName": "E2E",
+                                                        "lastName": "Test", "password": "E2e-test-Passw0rd"})
+                return
+            except (urllib.error.URLError, ConnectionError, json.JSONDecodeError):
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(2)
+
+    def test_credential(self, credential_id: str) -> dict:
+        # As the editor does: the stored credential, its secrets blanked by
+        # n8n, sent back to be tested.
+        stored = self.call("GET", f"/rest/credentials/{credential_id}?includeData=true")
+        fields = {k: stored[k] for k in ("id", "name", "type", "data")}
+        return self.call("POST", "/rest/credentials/test", {"credentials": fields})
+
+    def stop(self) -> None:
+        subprocess.run(["docker", "rm", "-f", self.name], capture_output=True)
 
 
 def outputs(run: dict, node_name: str) -> list[dict]:
@@ -234,6 +298,22 @@ def main() -> int:
         check("cloud: a wrong key fails each item with its error",
               [o.get("error") for o in out] == ["authentication failed: invalid API key"] * 2, out)
         check("cloud: a 401 is not retried", len(seen) == 2, len(seen))
+
+        # The credential's Test button, through n8n's server.
+        seen.clear()
+        server_n8n = Server(n8n)
+        try:
+            server_n8n.set_up_owner()
+            good = server_n8n.test_credential("eurLocal1")
+            wrong = server_n8n.test_credential("eurBad1")
+        finally:
+            server_n8n.stop()
+        check("credential test: a valid key connects", good.get("status") == "OK", good)
+        check("credential test: a wrong key is refused", wrong.get("status") == "Error", wrong)
+        tests = [r for r in seen if r["path"] == "/v1/account"]
+        check("credential test: GET /v1/account with the stored key",
+              bool(tests) and tests[0]["method"] == "GET" and tests[0]["auth"] == f"Bearer {KEY}",
+              [(r["method"], r["path"], (r["auth"] or "")[:12]) for r in seen])
     finally:
         server.shutdown()
         if args.keep:
