@@ -1,18 +1,12 @@
 // The built node (dist/), run the way n8n runs it: an execute() context with
 // input items, parameters, a credential and n8n's request helper. The helper
 // is a scripted euRedact service, so nothing here touches the network.
+// (Its own first-response service predates test/helpers.mjs, and is kept.)
 
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const require = createRequire(import.meta.url);
-const { Euredact } = require("../dist/nodes/Euredact/Euredact.node.js");
-const { EuredactApi } = require("../dist/credentials/EuredactApi.credentials.js");
-const pkg = require("../package.json");
-
-const DOC = "Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl";
-const KEY = "test-token-key-0123456789";
+import { DOC, Euredact, EuredactApi, KEY, pkg } from "./helpers.mjs";
 
 /** A scripted service: finds "Bas Verhoeven" in whatever text it is sent. */
 function service({ status = 200, first = null } = {}) {

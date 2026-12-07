@@ -55,6 +55,17 @@ MAILS = [
     "Bas Verhoeven (IBAN NL91 ABNA 0417 1643 00) schreef: Verhoeven komt dinsdag.",
     "Anna de Wit belde voor Bas Verhoeven, mail bas@example.nl.",
 ]
+#: A long document, sent in parts: the person recurs in several.
+LONG = "\n\n".join(
+    f"Paragraaf {i}. " + ("Bas Verhoeven belde over dossier 7. " if i % 12 == 0 else "")
+    + "Het dossier werd besproken en de volgende stappen werden vastgelegd. " * 4
+    for i in range(70))
+#: Texts that make the fake gateway answer late, or refuse once; with emoji.
+ODD = [
+    "[[slow]] Bas Verhoeven 👋 belt over 𝔡𝔦𝔞 en diabetes, mail bas@example.nl ✉️",
+    "[[busy]] Anna de Wit 📞 mail anna@example.nl",
+    "Gewone tekst zonder gegevens.",
+]
 NOTES = [
     "Bas Verhoeven heeft diabetes en komt later.",
     "Anna de Wit komt om tien uur.",
@@ -124,6 +135,22 @@ def workflows():
             items_code("note", NOTES),
             node("k1", "Check", EU, {"operation": "check", "text": "={{ $json.note }}", "mode": "cloud",
                                      "countries": ["NL"], "lookFor": "special", "options": {}},
+                 400, credentials=cred)]),
+        workflow("e2eRules4", [
+            items_code("ticket", [f"Ticket {i}: mail klant{i}@example.nl" if i % 3 else f"Ticket {i}: geen gegevens"
+                                  for i in range(100)]),
+            node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.ticket }}", "mode": "rules",
+                                      "countries": ["NL"], "replacement": "label", "options": {}}, 400)]),
+        workflow("e2eCloud4", [
+            items_code("doc", [LONG]),
+            node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.doc }}", "mode": "cloud",
+                                      "countries": ["NL"], "replacement": "token", "options": {}},
+                 400, credentials=cred),
+            llm(), restore(800)]),
+        workflow("e2eCloud5", [
+            items_code("mail", ODD),
+            node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
+                                      "countries": ["NL"], "replacement": "label", "options": {}},
                  400, credentials=cred)]),
         workflow("e2eCloud2", [
             items_code("mail", MAILS),
@@ -243,12 +270,12 @@ def install(work: Path) -> str:
     return version
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--image", default="docker.n8n.io/n8nio/n8n:2.50.7")
-    ap.add_argument("--keep", action="store_true", help="keep the n8n home and print where")
-    args = ap.parse_args()
-
+def run_suite(image: str, keep: bool) -> list[str]:
+    """Every workflow and check against one n8n image; returns the failures."""
+    tag = image.rsplit(":", 1)[-1]
+    for state in (fake_gateway.Handler.requests, fake_gateway.Handler.jobs,
+                  fake_gateway.Handler.polled, fake_gateway.Handler.busy_seen):
+        state.clear()
     work = Path(tempfile.mkdtemp(prefix="euredact-n8n-e2e-"))
     server = fake_gateway.serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -256,7 +283,7 @@ def main() -> int:
     failures: list[str] = []
 
     def check(name, condition, detail=""):
-        print(("PASS " if condition else "FAIL ") + name + ("" if condition else f": {detail}"))
+        print(("PASS " if condition else "FAIL ") + f"[n8n {tag}] " + name + ("" if condition else f": {detail}"))
         if not condition:
             failures.append(name)
 
@@ -266,7 +293,7 @@ def main() -> int:
         for wf in workflows():
             (work / "in/flows" / f"{wf['id']}.json").write_text(json.dumps(wf, ensure_ascii=False))
         (work / "in/credentials.json").write_text(json.dumps(credentials(server.server_address[1])))
-        n8n = Runner(args.image, work)
+        n8n = Runner(image, work)
         n8n.n8n("import:credentials", "--input=/in/credentials.json")
         n8n.n8n("import:workflow", "--separate", "--input=/in/flows")
 
@@ -305,6 +332,44 @@ def main() -> int:
               [f["id"] for f in found] == [1] and [c["id"] for c in clean] == [2]
               and found[0]["personalData"]["types"] == ["MEDICAL_CONDITION"],
               (found, clean))
+
+        # 7. Rules: a hundred items.
+        run = n8n.execute("e2eRules4")
+        out = outputs(run, "Redact")
+        check("items: 100 come out, in order, each masked as needed",
+              len(out) == 100 and [o["id"] for o in out] == list(range(1, 101))
+              and all(("[EMAIL]" in o["redacted"]) == (i % 3 != 0) for i, o in enumerate(out)),
+              len(out))
+
+        # 8. Cloud: a long document in parts, one person across them, restored.
+        seen.clear()
+        run = n8n.execute("e2eCloud4")
+        red, back = outputs(run, "Redact"), outputs(run, "Restore")
+        parts = [r for r in seen if r["path"] == "/v1/redact"]
+        groups = [r for r in seen if r["path"] == "/v1/people/group"]
+        check("long document: sent in parts, each under the cap",
+              len(parts) > 1 and all(len(r["body"]["text"]) <= 12_000 for r in parts), len(parts))
+        check("long document: people numbered over the whole document",
+              len(groups) == 1 and groups[0]["body"] == {"names": ["Bas Verhoeven"]}, groups)
+        person = sorted({t for t in red[0]["tokens"] if t.startswith("PERSON_NAME_") and t[-1].islower()})
+        check("long document: one person, one token across the parts",
+              len(person) == 1 and red[0]["redacted"].count(person[0]) == LONG.count("Bas Verhoeven"), person)
+        check("long document: restored exactly", back[0]["restored"] == f"Antwoord: {LONG}")
+
+        # 9. Cloud: a late answer is polled, a rate limit retried, emoji kept in place.
+        seen.clear()
+        run = n8n.execute("e2eCloud5")
+        out = outputs(run, "Redact")
+        check("transport: a 202 job is polled until done",
+              any(r["method"] == "GET" and r["path"].startswith("/v1/jobs/") for r in seen)
+              and out[0]["redacted"] == "[[slow]] [PERSON_NAME] 👋 belt over 𝔡𝔦𝔞 en [MEDICAL_CONDITION], mail [EMAIL] ✉️",
+              out[0].get("redacted"))
+        busy = [r for r in seen if r["path"] == "/v1/redact" and "[[busy]]" in r["body"]["text"]]
+        check("transport: a 429 is retried with the same idempotency key",
+              len(busy) == 2 and busy[0]["idem"] == busy[1]["idem"]
+              and out[1]["redacted"] == "[[busy]] [PERSON_NAME] 📞 mail [EMAIL]", (len(busy), out[1].get("redacted")))
+        check("transport: an item without personal data is sent and comes back unchanged",
+              out[2]["redacted"] == ODD[2])
 
         # 3. Cloud: what is sent, and stable tokens.
         seen.clear()
@@ -349,11 +414,24 @@ def main() -> int:
               [(r["method"], r["path"], (r["auth"] or "")[:12]) for r in seen])
     finally:
         server.shutdown()
-        if args.keep:
+        if keep:
             print(f"n8n home kept at {work}")
         else:
             shutil.rmtree(work, ignore_errors=True)
 
+    return failures
+
+
+IMAGES = ["docker.n8n.io/n8nio/n8n:2.50.7", "docker.n8n.io/n8nio/n8n:1.123.104"]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--image", action="append",
+                    help=f"an n8n image to run against; repeat for several (default: {', '.join(IMAGES)})")
+    ap.add_argument("--keep", action="store_true", help="keep the n8n home and print where")
+    args = ap.parse_args()
+    failures = [f for image in (args.image or IMAGES) for f in run_suite(image, args.keep)]
     print(f"\n{'FAILED' if failures else 'passed'}: {len(failures)} failure(s)")
     return 1 if failures else 0
 

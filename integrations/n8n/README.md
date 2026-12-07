@@ -157,18 +157,39 @@ The node lives in the euRedact rules-engine repository, under
 ```bash
 npm install
 npm run typecheck
-npm test        # builds dist/ and runs the node against a scripted service
+npm test        # builds dist/ and runs every unit suite on it (below)
 npm run scan    # n8n's community-package scanner on this directory
 npm run e2e     # the node in a real n8n (Docker), against a local fake gateway
 ```
 
+`npm test` runs, on the built bundle:
+
+- **`conformance.test.mjs`:** every shared conformance vector the node can
+  express (771 of 783), through Detect and Redact. This shows the bundled
+  core, with its build-time substitutes, gives the SDKs' results.
+- **`transport.test.mjs`:** retries, polling, refusals, malformed answers,
+  base URLs, what each request carries, long documents sent in parts, and
+  offsets past emoji.
+- **`items.test.mjs`:** many items, empty and odd input, binary data, every
+  option, Restore's input, and continue on fail.
+- **`description.test.mjs`:** n8n-workflow's own helpers resolve outputs,
+  parameters, issues and the credential for all 192 parameter combinations.
+  It also checks the bundle's imports and globals.
+- **`node.test.mjs`:** the operations end to end in a scripted n8n context.
+
 `npm run e2e` installs the packed node into a throwaway n8n home the way n8n
-installs a community package, and runs four workflows with `n8n execute` in
-n8n's Docker image (`--image` to pick another version):
+installs a community package. It then runs workflows with `n8n execute` in
+n8n's Docker images, 2.50.7 and 1.123.104 by default (`--image`, repeatable,
+to pick others):
 - Redact with tokens, an LLM step and Restore;
 - Detect, then partial masking;
 - cloud with the same token in every item;
-- a wrong API key under continue on error.
+- a wrong API key under continue on error;
+- Check, local and for special categories;
+- a hundred items;
+- a long document sent in parts and regrouped;
+- a job that answers late and is polled, a rate limit that is retried, and
+  emoji.
 
 It then starts n8n as a server and has it test both credentials, as the
 editor's Test button does. It asserts the output, and what the fake gateway received: masked text only,
