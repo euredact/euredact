@@ -337,7 +337,10 @@ export class Euredact implements INodeType {
 						default: false,
 						description:
 							'Whether dates are detected as dates of birth. Off by default: most dates in business text are not.',
-						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
+						// Cloud mode's local pass always runs with dates on, the rules
+						// output its model was trained against, so the option does
+						// nothing there.
+						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'], '/mode': ['rules'] } },
 					},
 					{
 						displayName: 'Group Name Forms',

@@ -182,3 +182,15 @@ test("Base URL: empty means euRedact Cloud, in the node and in the credential's 
   assert.equal(cred.test.request.url, "/v1/account");
 });
 
+
+test("Detect Dates of Birth is offered with local rules only: cloud mode always masks dates", () => {
+  const options = desc.properties.find((p) => p.name === "options");
+  const dates = options.options.find((p) => p.name === "detectDates");
+  for (const operation of ["check", "detect", "redact"]) {
+    for (const mode of ["rules", "cloud"]) {
+      const root = resolved({ operation, mode, text: "x" });
+      const shown = NodeHelpers.displayParameter({}, dates, node(root), desc, root);
+      assert.equal(shown, mode === "rules", `${operation} ${mode}`);
+    }
+  }
+});

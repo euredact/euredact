@@ -52,7 +52,7 @@ Options:
 | Option | Description |
 |---|---|
 | **Allowlist** | Comma-separated values never to redact, such as your own company name. |
-| **Detect Dates of Birth** | Off by default: most dates in business text are not birth dates. |
+| **Detect Dates of Birth** | Local rules only. Off by default: most dates in business text are not birth dates. Cloud mode always masks the dates the rules can place before sending, as its model was trained on. |
 | **Group Name Forms** | Cloud and tokens only. The forms of one person's name share one token with a letter each (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). Turn it off for one token per exact text. |
 | **Ignore Types** | Entity types never reported or replaced, listed by name (Bank Account, Date of Birth, …). A type a later release adds is redacted until you add it here; that is deliberate. |
 | **Mapping Field** | Where Redact writes the token mapping. Default `tokens`. |
@@ -206,6 +206,16 @@ to pick others):
 - a long document sent in parts and regrouped;
 - a job that answers late and is polled, a rate limit that is retried, and
   emoji.
+- the matrix (`e2e/matrix.py`): Check, Detect, Redact and Restore in both
+  modes and many configurations, with every replacement, mask character,
+  Look For, ignored types, allowlist, dates, field names, the same token in
+  every item and name grouping on and off. Each output is compared with the
+  exact text computed from a reference Detect in the same workflow. Restore
+  runs after Redact and after Check, behind steps that echo the tokens,
+  reorder and repeat them, glue a letter to them, drop a person token's form
+  letter, merge several items into one answer, and pass the mapping as a
+  JSON string; plus another item's mapping, an empty one, and the settings
+  the node must refuse. 87 checks per n8n version.
 
 It then starts n8n as a server and has it test both credentials, as the
 editor's Test button does. It asserts the output, and what the fake gateway received: masked text only,
