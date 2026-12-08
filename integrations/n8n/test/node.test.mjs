@@ -225,3 +225,16 @@ test("the credential sends the key as a bearer token and tests it against /v1/ac
   assert.equal(cred.authenticate.properties.headers.Authorization, "=Bearer {{$credentials.apiKey}}");
   assert.equal(cred.test.request.url, "/v1/account");
 });
+
+test("a long document's people go to the grouping with each part's numbers", async () => {
+  // Two parts of under 12,000 characters each, the name in both
+  // (rules-engine#247): one row per (part, name), with the part's number.
+  const filler = "Het dossier werd besproken en de stappen werden vastgelegd. ".repeat(180);
+  const text = `Bas Verhoeven belde. ${filler}\n\n${filler}Bas Verhoeven tekende.`;
+  const c = context([{}], { operation: "redact", text, mode: "cloud", countries: "NL", replacement: "token", options: {} });
+  const [[out]] = await run(c);
+  const group = c.svc.calls.filter((call) => call.url.endsWith("/v1/people/group"));
+  assert.equal(c.svc.calls.filter((call) => call.url.endsWith("/v1/redact")).length, 2);
+  assert.deepEqual(group.map((call) => call.body), [{ names: ["Bas Verhoeven", "Bas Verhoeven"], parts: [0, 1], groups: [1, 1] }]);
+  assert.ok(!out.json.redacted.includes("Bas Verhoeven"));
+});

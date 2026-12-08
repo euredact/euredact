@@ -493,23 +493,35 @@ class CloudClient(_BaseClient):
             payload = self._poll(payload["location"], key)
         return _to_result(payload, text=text)
 
-    def group_people(self, names: list[str]) -> list[int]:
+    def group_people(self, names: list[str], *, parts: list[int] | None = None,
+                     groups: list[int | None] | None = None) -> list[int]:
         """Number *names* as people over a whole document (rules-engine#233).
 
-        ``POST /v1/people/group`` with the distinct person names of a document
-        sent in parts, in document order; the answer is one person number per
-        name, as the service numbers the people of a document sent whole. Not
-        billed and pure, so it is retried as reads are and needs no
-        Idempotency-Key. A gateway without the endpoint raises
-        :class:`NotFoundError`.
+        ``POST /v1/people/group`` with the person names of a document sent in
+        parts; the answer is one person number per name, as the service
+        numbers the people of a document sent whole. With *parts* and *groups*
+        each name is a row as one part numbered it -- ``parts[i]`` the part,
+        ``groups[i]`` that part's number for it, None for a name it left on its
+        own -- and the service keeps each part's grouping and joins the parts
+        (rules-engine#247); a name may then repeat, once per part. Without
+        them, the distinct names are numbered alone. Not billed and pure, so it
+        is retried as reads are and needs no Idempotency-Key. A gateway without
+        the endpoint raises :class:`NotFoundError`; one that refuses *parts*
+        raises :class:`CloudError` with status 422.
         """
+        if (parts is None) != (groups is None):
+            raise ValueError("parts and groups come together")
+        body: dict = {"names": names}
+        if parts is not None:
+            if not len(parts) == len(groups) == len(names):
+                raise ValueError("parts and groups need one entry per name")
+            body.update(parts=parts, groups=groups)
         attempt = _Attempt(self.config.max_retries)
         url = f"{self.config.base_url}/v1/people/group"
         while True:
             status, data, headers = None, {}, None
             try:
-                resp = self._http().post(url, json={"names": names},
-                                         headers=self._headers(None))
+                resp = self._http().post(url, json=body, headers=self._headers(None))
                 status, headers = resp.status_code, resp.headers
                 data = _json_or_empty(resp)
             except self._httpx.HTTPError as exc:

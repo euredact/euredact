@@ -122,8 +122,13 @@ export class N8nTransport implements CloudTransport {
 		return toResult(asPayload(response.body) as WireResult, text);
 	}
 
-	async groupPeople(names: string[]): Promise<number[]> {
-		const response = await this.send({ method: 'POST', url: '/v1/people/group', body: { names } }, null);
+	/** With `parts` and `groups`, one row per (part, name), each part's numbering kept (rules-engine#247). */
+	async groupPeople(
+		names: string[],
+		options?: { parts: number[]; groups: Array<number | null> },
+	): Promise<number[]> {
+		const body = options ? { names, parts: options.parts, groups: options.groups } : { names };
+		const response = await this.send({ method: 'POST', url: '/v1/people/group', body }, null);
 		return peopleNumbers(asPayload(response.body), names.length);
 	}
 

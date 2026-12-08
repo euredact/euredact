@@ -317,7 +317,7 @@ new EuRedact({
 | `allowPatterns` | `null` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `excludeTypes` | `null` | Entity types never reported or masked, for every call on this instance. See [Excluding entity types](#excluding-entity-types). |
 | `maskStyle`, `maskChar`, `replacement` | `null` | The default replacement for every call on this instance; a per-call value overrides each. |
-| `cloudClient` | `null` | The client `mode: "cloud"` sends through, for every call on this instance. `new CloudClient(config)` gives the instance its own key and endpoint, so one process can serve several accounts without `configure()`. Any `CloudTransport` works (`redact(text, { country, idempotencyKey })` resolving to a `RedactResult`, and `groupPeople(names)`). Default: a `CloudClient` from `configure()`, per call. |
+| `cloudClient` | `null` | The client `mode: "cloud"` sends through, for every call on this instance. `new CloudClient(config)` gives the instance its own key and endpoint, so one process can serve several accounts without `configure()`. Any `CloudTransport` works (`redact(text, { country, idempotencyKey })` resolving to a `RedactResult`, and `groupPeople(names, { parts, groups }?)`). Default: a `CloudClient` from `configure()`, per call. |
 
 The result cache, referential-integrity labels and custom patterns are all per
 instance, which is what makes one instance per tenant the right default.
@@ -750,8 +750,8 @@ code points and JavaScript slices UTF-16 units; the client converts.
 
 - what the model is there to find — names, employers, job titles, diagnoses;
 - for a document sent in parts with tokens on, the person names the model
-  found, once more as a list, so they can be numbered over the whole document
-  ([One person, one id](#one-person-one-id));
+  found, once more as a list with each part's person numbers, so they can be
+  numbered over the whole document ([One person, one id](#one-person-one-id));
 - anything the rules engine missed, such as an identifier in a format it does
   not know;
 - the surrounding prose.
@@ -1851,17 +1851,21 @@ r.tokens;
   keep one token per value, without a letter.
 - **A long document sent in parts** is numbered over the whole document.
   Each part's answer numbers only its own people, so with `tokenize: true` and
-  `groupNames` the SDK drops those numbers once every part is back and sends
-  the document's distinct person names, in order, to `POST
-  /v1/people/group`. The service numbers them as it numbers a document sent
-  whole, so "Jan Peeters" in the first and the last part is one person, and
-  with a key the ids are those of the document sent whole. The call carries
-  the names only, no text or offsets, and is not billed. If it fails (a
-  gateway without the endpoint, an error after the retries, more than 2,000
-  names or a name over 200 characters), that document's names are labelled by
-  exact text as before 1.2.0, `detection.entity` is unset on them, and a
-  warning says so (`console.warn`). Without `tokenize`, or with `groupNames` off,
-  no call is made.
+  `groupNames` the SDK keeps every part's numbers and, once every part is back, sends
+  one row per part and person name, with that part's number for it, to `POST
+  /v1/people/group`. The service keeps each part's grouping and joins the
+  parts, so "Jan Peeters" in the first and the last part is one person, and
+  each span takes the number of its own row: a "Peeters" who is Jan in one
+  part and Marie in another keeps both (rules-engine#247). With a key the
+  ids are those of the document sent whole. The call carries
+  the names, part numbers and person numbers only, no text or offsets, and is
+  not billed. A gateway that refuses the part numbers (HTTP 422), or more
+  rows than the endpoint takes (2,000), gets the document's distinct names
+  alone, numbered as for a document sent whole. If that fails too (a gateway
+  without the endpoint, an error after the retries, more than 2,000 names or
+  a name over 200 characters), that document's names are labelled by exact
+  text as before 1.2.0, `detection.entity` is unset on them, and a warning
+  says so (`console.warn`). Without `tokenize`, or with `groupNames` off, no call is made.
 - **`detection.entity` comes with the tokens.** It is set only when
   `tokenize` and `groupNames` are on, the case where it labels the tokens. Otherwise
   it is unset on every span, for a short document and a long one alike.

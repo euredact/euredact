@@ -167,12 +167,17 @@ narrative lives. Sections here use that vocabulary
     and each form's five lower-case letters are derived from the form, so a
     token means the same form in every call and mappings of several calls
     can be merged.
-  - **A document sent in parts:** with tokens on, once every part is back the
-    SDK sends the document's distinct person names to the new gateway call
-    `POST /v1/people/group` (names only, not billed) and numbers the people
-    over the whole document, as when it is sent whole. If that fails, for
-    instance on a gateway without the endpoint, the document's names are
-    labelled by exact text, as before, with a warning.
+  - **A document sent in parts:** with tokens on, the SDK keeps each part's
+    person numbers and, once every part is back, sends one row per part and
+    name, with the part's number for it, to the new gateway call
+    `POST /v1/people/group` (names and numbers only, not billed). The service
+    keeps each part's grouping, which from gen 21 is the model's own, and
+    joins the parts; each span takes its own row's number, so one text that
+    is two people in two parts keeps both (rules-engine#247). A gateway that
+    refuses the part numbers (422) gets the distinct names alone, numbered
+    as for a document sent whole. If that fails too, for instance on a
+    gateway without the endpoint, the document's names are labelled by exact
+    text, as before, with a warning.
   - **`group_names=False`** turns it off: every exact text gets its own token, as
     before. On a blind gold set the service's joins had precision 0.995 and
     recall 0.858 (7 wrong joins against 1,477 same-person pairs); for work

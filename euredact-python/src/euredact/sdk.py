@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import hmac
 import json
@@ -960,46 +961,46 @@ _GROUP_MAX_NAMES = 2_000
 _GROUP_MAX_NAME_CHARS = 200
 
 
-def _number_people_over_parts(text: str, detections: list[Detection],
-                              client: object | None = None) -> list[Detection]:
+def _number_people_over_parts(body: dict, client: object | None = None) -> list[int] | None:
     """Number the people of a document sent in parts over the whole document.
 
-    Each part's answer numbers its own people, and nothing in it links two
-    parts, so those numbers are dropped. The distinct person names, in
-    document order, go to ``POST /v1/people/group``, which numbers them as the
-    service numbers a document sent whole; every person span takes its
-    name's number. When that fails (a gateway without the endpoint, an error
-    after retries, too many names) the person spans get no number, so they
-    are labelled by exact text as before 1.2.0, with a warning
-    (rules-engine#233).
+    Each part numbers its own people. *body* has a row per (part, name) with
+    the part's number for it (:func:`euredact.cloud.chunking.people_request`);
+    ``POST /v1/people/group`` keeps each part's grouping and joins the parts,
+    and answers one number per row (rules-engine#247). A gateway that refuses
+    the parts (422), or more rows than the endpoint takes, gets the distinct
+    names alone, numbered as the service numbers a document sent whole
+    (rules-engine#233). When that fails too (a gateway without the endpoint, an
+    error after retries, too many names) the answer is None: the person spans
+    get no number, so they are labelled by exact text, with a warning.
     """
     from euredact.cloud.client import CloudClient, CloudError
 
-    people = [i for i, d in enumerate(detections) if d.entity_type == EntityType.PERSON_NAME]
-    if not people:
-        return detections
-    names = list(dict.fromkeys(text[detections[i].start:detections[i].end] for i in people))
-    number: dict[str, int] = {}
+    rows = body["names"]
+    names = list(dict.fromkeys(rows))
     if len(names) > _GROUP_MAX_NAMES or any(len(n) > _GROUP_MAX_NAME_CHARS for n in names):
         reason = (f"over {_GROUP_MAX_NAMES} names, or a name over "
                   f"{_GROUP_MAX_NAME_CHARS} characters")
     else:
         try:
             with (nullcontext(client) if client is not None else CloudClient()) as cloud:
+                if len(rows) <= _GROUP_MAX_NAMES:
+                    try:
+                        return list(cloud.group_people(
+                            rows, parts=body["parts"], groups=body["groups"]))
+                    except CloudError as exc:
+                        if exc.status != 422:
+                            raise
                 number = dict(zip(names, cloud.group_people(names)))
-            reason = None
+                return [number[n] for n in rows]
         except CloudError as exc:
             reason = str(exc)
-    if reason is not None:
-        warnings.warn(
-            f"euredact: the people of a document sent in parts could not be "
-            f"numbered across the parts ({reason}); its names are labelled by "
-            f"exact text", stacklevel=4)
-    out = list(detections)
-    for i in people:
-        d = out[i]
-        out[i] = replace(d, entity=number.get(text[d.start:d.end]))
-    return out
+    # Here from EuRedact.redact via chunking.run and its merge.
+    warnings.warn(
+        f"euredact: the people of a document sent in parts could not be "
+        f"numbered across the parts ({reason}); its names are labelled by "
+        f"exact text", stacklevel=6)
+    return None
 
 
 def restore(text: str, tokens: Mapping[str, str]) -> str:
@@ -1063,7 +1064,8 @@ class EuRedact:
                 on this instance: ``CloudClient(config)`` gives the instance a
                 key and endpoint of its own, so one process can serve several
                 accounts. Anything with ``redact(text, country=...,
-                idempotency_key=...)`` and ``group_people(names)`` will do. The
+                idempotency_key=...)`` and ``group_people(names, parts=None,
+                groups=None)`` will do. The
                 instance does not close it. Default: a ``CloudClient`` per call,
                 from :func:`euredact.configure` (rules-engine#242).
         """
@@ -1555,7 +1557,12 @@ class EuRedact:
                     masked, [(label[0], label[1]) for label in labels], split,
                     key=idempotency_key,
                     to_original=lambda s, e: _span_onto_original(s, e, masked, text, labels),
-                    too_large=TooLargeError)
+                    too_large=TooLargeError,
+                    # Each part numbers its own people; they are numbered
+                    # over the document only for the tokens (rules-engine#247).
+                    group=(functools.partial(_number_people_over_parts,
+                                             client=self._cloud_client)
+                           if tokenize and group_names else None))
 
         # A new list throughout: `local` may be the cached rules result.
         remote_detections, cut = _cut_allowlisted(
@@ -1570,8 +1577,6 @@ class EuRedact:
             # them, so they are not reported (rules-engine#233).
             detections = [d if d.entity is None else replace(d, entity=None)
                           for d in detections]
-        elif remote.cloud is not None and len(remote.cloud.chunks) > 1:
-            detections = _number_people_over_parts(text, detections, self._cloud_client)
         token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
                         if tokenize else None)
         return replace(

@@ -117,6 +117,25 @@ export function uuid(): string {
   return `idem-${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
 }
 
+/** Options for `CloudClient.groupPeople` (rules-engine#247). */
+export interface GroupPeopleOptions {
+  /** Each name's part; with `groups`, one entry per name. */
+  parts?: number[];
+  /** Each name's number in its part, null for a name it left on its own. */
+  groups?: Array<number | null>;
+  fetchImpl?: typeof fetch;
+}
+
+function groupBody(names: string[], options: GroupPeopleOptions): Record<string, unknown> {
+  const { parts, groups } = options;
+  if ((parts === undefined) !== (groups === undefined)) throw new Error("parts and groups come together");
+  if (parts === undefined || groups === undefined) return { names };
+  if (parts.length !== names.length || groups.length !== names.length) {
+    throw new Error("parts and groups need one entry per name");
+  }
+  return { names, parts, groups };
+}
+
 export class CloudClient {
   readonly config: CloudConfig;
 
@@ -142,15 +161,21 @@ export class CloudClient {
 
   /**
    * Number `names` as people over a whole document (rules-engine#233):
-   * `POST /v1/people/group` with the distinct person names of a document sent
-   * in parts, in document order; the answer is one person number per name, as
-   * the service numbers the people of a document sent whole. Not billed and
-   * pure, so it is retried as reads are and needs no Idempotency-Key. A
-   * gateway without the endpoint throws `NotFoundError`.
+   * `POST /v1/people/group` with the person names of a document sent in
+   * parts; the answer is one person number per name, as the service numbers
+   * the people of a document sent whole. With `parts` and `groups` each name
+   * is a row as one part numbered it -- `parts[i]` the part, `groups[i]` that
+   * part's number for it, null for a name it left on its own -- and the
+   * service keeps each part's grouping and joins the parts
+   * (rules-engine#247); a name may then repeat, once per part. Without them,
+   * the distinct names are numbered alone. Not billed and pure, so it is
+   * retried as reads are and needs no Idempotency-Key. A gateway without the
+   * endpoint throws `NotFoundError`; one that refuses `parts` throws
+   * `CloudError` with status 422.
    */
-  async groupPeople(names: string[], fetchImpl?: typeof fetch): Promise<number[]> {
-    const doFetch = requireFetch(fetchImpl);
-    const body = JSON.stringify({ names });
+  async groupPeople(names: string[], options: GroupPeopleOptions = {}): Promise<number[]> {
+    const doFetch = requireFetch(options.fetchImpl);
+    const body = JSON.stringify(groupBody(names, options));
     for (let attempt = 0; ; attempt++) {
       let response: Response | undefined;
       let payload: WireResult = {};

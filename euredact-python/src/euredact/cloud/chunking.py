@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
@@ -30,6 +30,7 @@ from euredact.types import (
     ChunkInfo,
     CloudInfo,
     Detection,
+    EntityType,
     RedactResult,
     Review,
     Unlocated,
@@ -226,6 +227,33 @@ def _shift(d: Detection, by: int) -> Detection:
     return replace(d, start=d.start + by, end=d.end + by)
 
 
+def people_request(parts: Sequence[Sequence[tuple[str, int | None]]]) -> dict:
+    """``POST /v1/people/group``'s body for a document sent in parts
+    (rules-engine#247).
+
+    *parts* holds each part's person spans, in its order, as (name, the number
+    the part gave it, or None). One row per (part, name), in part order, with
+    the part's number for it; the first, should a part give one text two. The
+    service keeps each part's grouping and joins the parts
+    (``conformance/people_group.json``).
+    """
+    rows: dict[tuple[int, str], int | None] = {}
+    for part, spans in enumerate(parts):
+        for name, group in spans:
+            rows.setdefault((part, name), group)
+    return {"names": [name for _, name in rows],
+            "parts": [part for part, _ in rows],
+            "groups": list(rows.values())}
+
+
+def people_by_row(body: Mapping[str, list],
+                  entity: Sequence[int]) -> dict[tuple[int, str], int]:
+    """The service's answer to :func:`people_request` by (part, name): each
+    person span takes the number on its own row."""
+    return {(part, name): number
+            for name, part, number in zip(body["names"], body["parts"], entity)}
+
+
 def run(
     send: Callable[[str, str], RedactResult],
     text: str,
@@ -235,11 +263,16 @@ def run(
     key: str | None,
     to_original: Callable[[int, int], tuple[int, int]],
     too_large: type[Exception],
+    group: Callable[[dict], Sequence[int] | None] | None = None,
 ) -> RedactResult:
     """Send *text* in parts and merge the answers into one result over *text*.
 
     *send(part, idempotency_key)* is one cloud request. Offsets in the result,
     and in ``cloud.chunks`` before :func:`to_original` maps them, are in *text*.
+    *group(body)* numbers the people over the parts: it takes
+    :func:`people_request`'s body and answers one number per row, or None when
+    it could not. Without it, or when it answers None, person spans carry no
+    number.
     """
     parts = plan(text, protected, options.max_chars, options.overlap_chars,
                  options.splitter)
@@ -311,7 +344,7 @@ def run(
         _annotate(failure, completed, total)
         raise failure
 
-    return _merge(text, answers, parts, options, to_original)
+    return _merge(text, answers, parts, options, to_original, group)
 
 
 def _annotate(exc: BaseException, completed: int, total: int) -> None:
@@ -329,32 +362,50 @@ def _tokens(results: Sequence[RedactResult]) -> int | None:
     return sum(found) if found else None
 
 
-def _merge(text, answers, parts, options, to_original) -> RedactResult:
+def _merge(text, answers, parts, options, to_original, group=None) -> RedactResult:
+    # Every request is a part here: one the service halved answers twice,
+    # each half numbering its own people.
     flat = [(span, r) for got in answers for span, r in got]
-    detections: list[Detection] = []
+    found: list[tuple[Detection, int]] = []
+    people: list[list[tuple[str, int | None]]] = [[] for _ in flat]
     seen: set[tuple[int, int, str]] = set()
-    for (start, _end), result in flat:
+    for part, ((start, _end), result) in enumerate(flat):
         for d in result.detections:
             moved = _shift(d, start)
-            if moved.entity is not None:
-                # Each part numbers its people from 1 and nothing in its answer
-                # links two parts' numbers, so they are dropped; the caller
-                # numbers the people over the whole document (rules-engine#233).
-                moved = replace(moved, entity=None)
+            if moved.entity_type == EntityType.PERSON_NAME:
+                # Each part numbers its people from 1. Every part's view is
+                # kept, the overlap's included: it is what links two parts'
+                # numbers (rules-engine#247).
+                people[part].append((text[moved.start:moved.end], moved.entity))
             key = (moved.start, moved.end, str(moved.entity_type))
             if key in seen:
                 continue
             seen.add(key)
-            detections.append(moved)
+            found.append((moved, part))
     # A span another part found whole, of the same type, is the same value seen
     # from the overlap: keep the whole one.
-    detections = [
-        d for d in detections
+    found = [
+        (d, part) for d, part in found
         if not any(o is not d and o.entity_type == d.entity_type
                    and o.start <= d.start and d.end <= o.end
                    and (o.end - o.start) > (d.end - d.start)
-                   for o in detections)
+                   for o, _ in found)
     ]
+    numbers: dict[tuple[int, str], int] = {}
+    if group is not None and any(people):
+        body = people_request(people)
+        answer = group(body)
+        if answer is not None:
+            numbers = people_by_row(body, answer)
+    # A part's own numbers mean nothing in the document: a person span takes
+    # its row's number over the parts, or none (rules-engine#233).
+    detections: list[Detection] = []
+    for d, part in found:
+        if d.entity_type == EntityType.PERSON_NAME:
+            d = replace(d, entity=numbers.get((part, text[d.start:d.end])))
+        elif d.entity is not None:
+            d = replace(d, entity=None)
+        detections.append(d)
     if options.propagate and len(parts) > 1:
         detections.extend(_propagated(text, detections))
     detections.sort(key=lambda d: (d.start, -d.end))

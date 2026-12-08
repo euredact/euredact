@@ -7,7 +7,7 @@ import { DocumentContext } from "./rules/context.js";
 import { weightsToRanking } from "./rules/evidence.js";
 import { registryGeneration } from "./rules/bicRegistry.js";
 import { DetectionSource, EntityType, canonicalType, type CustomPattern, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
-import type { ChunkingOptions } from "./cloud/chunking.js";
+import type { ChunkingOptions, PeopleRequest } from "./cloud/chunking.js";
 
 const DATE_TYPES = new Set<EntityType | string>([EntityType.DOB, EntityType.DATE_OF_DEATH]);
 
@@ -871,49 +871,49 @@ const GROUP_MAX_NAME_CHARS = 200;
 
 /**
  * Number the people of a document sent in parts over the whole document.
- * Each part's answer numbers its own people, and nothing in it links two
- * parts, so those numbers are dropped. The distinct person names, in document
- * order, go to `POST /v1/people/group`, which numbers them as the service
- * numbers a document sent whole; every person span takes its name's number.
- * When that fails (a gateway without the endpoint, an error after retries, too
- * many names) the person spans get no number, so they are labelled by exact
- * text as before 1.2.0, with a warning (rules-engine#233).
+ * Each part numbers its own people. `body` has a row per (part, name) with the
+ * part's number for it (`peopleRequest` in cloud/chunking);
+ * `POST /v1/people/group` keeps each part's grouping and joins the parts, and
+ * answers one number per row (rules-engine#247). A gateway that refuses the
+ * parts (422), or more rows than the endpoint takes, gets the distinct names
+ * alone, numbered as the service numbers a document sent whole
+ * (rules-engine#233). When that fails too (a gateway without the endpoint, an
+ * error after retries, too many names) the answer is null: the person spans
+ * get no number, so they are labelled by exact text, with a warning.
  */
 async function numberPeopleOverParts(
-  text: string,
-  detections: Detection[],
-  client: { groupPeople(names: string[]): Promise<number[]> },
+  body: PeopleRequest,
+  client: Pick<CloudTransport, "groupPeople">,
   cloudError: new (...args: never[]) => Error,
-): Promise<Detection[]> {
-  const isPerson = (d: Detection): boolean => d.entityType === EntityType.PERSON_NAME;
-  if (!detections.some(isPerson)) return detections;
-  const names = [...new Set(detections.filter(isPerson).map(d => text.slice(d.start, d.end)))];
-  const number = new Map<string, number>();
-  let reason: string | null = null;
+): Promise<number[] | null> {
+  const rows = body.names;
+  const names = [...new Set(rows)];
+  let reason: string;
   // The limit counts characters as the service does: code points.
   if (names.length > GROUP_MAX_NAMES || names.some(n => [...n].length > GROUP_MAX_NAME_CHARS)) {
     reason = `over ${GROUP_MAX_NAMES} names, or a name over ${GROUP_MAX_NAME_CHARS} characters`;
   } else {
     try {
+      if (rows.length <= GROUP_MAX_NAMES) {
+        try {
+          return await client.groupPeople(rows, { parts: body.parts, groups: body.groups });
+        } catch (e) {
+          if (!(e instanceof cloudError) || (e as { status?: number }).status !== 422) throw e;
+        }
+      }
       const numbers = await client.groupPeople(names);
-      names.forEach((n, i) => number.set(n, numbers[i]));
+      const number = new Map(names.map((n, i) => [n, numbers[i]]));
+      return rows.map(n => number.get(n)!);
     } catch (e) {
       if (!(e instanceof cloudError)) throw e;
       reason = e.message;
     }
   }
-  if (reason !== null) {
-    console.warn(
-      `[euredact] the people of a document sent in parts could not be numbered across the parts ` +
-      `(${reason}); its names are labelled by exact text`,
-    );
-  }
-  return detections.map((d) => {
-    if (!isPerson(d)) return d;
-    const { entity: _dropped, ...rest } = d;
-    const n = number.get(text.slice(d.start, d.end));
-    return n === undefined ? rest : { ...rest, entity: n };
-  });
+  console.warn(
+    `[euredact] the people of a document sent in parts could not be numbered across the parts ` +
+    `(${reason}); its names are labelled by exact text`,
+  );
+  return null;
 }
 
 /** Two label schemes for the same spans cannot both apply. */
@@ -988,7 +988,8 @@ class ReferentialMapper {
  */
 export interface CloudTransport {
   redact(text: string, options: { country: string; idempotencyKey?: string }): Promise<RedactResult>;
-  groupPeople(names: string[]): Promise<number[]>;
+  /** With `parts` and `groups`, one row per (part, name): see `CloudClient.groupPeople`. */
+  groupPeople(names: string[], options?: { parts: number[]; groups: Array<number | null> }): Promise<number[]>;
 }
 
 export interface CustomPatternOptions {
@@ -1379,6 +1380,7 @@ export class EuRedact {
     // The client converts the service's code-point offsets to UTF-16 units of
     // the text it sent, so everything from here on is in one unit.
     const country = countries[0];
+    const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
     const remote = split === null
       ? await client.redact(masked, { country, idempotencyKey: options.idempotencyKey })
       // Over the input cap, the document is sent in parts and the answers
@@ -1388,6 +1390,9 @@ export class EuRedact {
         masked, labels.map(l => [l[0], l[1]] as [number, number]), split, options.idempotencyKey,
         (s, e) => spanOntoOriginal(s, e, masked, text, labels, CloudError),
         TooLargeError,
+        // Each part numbers its own people; they are numbered over the
+        // document only for the tokens (rules-engine#247).
+        grouping ? body => numberPeopleOverParts(body, client, CloudError) : undefined,
       );
 
     // A new array throughout: `local` may be the cached rules result.
@@ -1398,7 +1403,6 @@ export class EuRedact {
     const exempted = cut.length === 0 ? byRule
       : [...cut, ...byRule].sort((a, b) => a.start - b.start || b.end - a.end);
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
-    const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
     const people = !grouping
       // The person numbers serve the tokens only; nothing else reads them, so
       // they are not reported (rules-engine#233).
@@ -1407,9 +1411,7 @@ export class EuRedact {
         const { entity: _dropped, ...rest } = d;
         return rest;
       })
-      : (remote.cloud?.chunks?.length ?? 0) > 1
-        ? await numberPeopleOverParts(text, detections, client, CloudError)
-        : detections;
+      : detections;
     const tokenMapper = options.tokenize
       ? new TokenMapper(
         text,
