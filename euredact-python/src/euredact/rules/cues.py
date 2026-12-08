@@ -178,17 +178,28 @@ CUES: tuple[tuple[EntityType, re.Pattern[str]], ...] = (
     (EntityType.TAX_ID, re.compile(
         _B + r"(?:(?:αρ\.?\s*)?φορολογικ(?:ής|ού|ός)"
         r"\s*(?:ταυτότητας|μητρώου|αριθμ(?:ός|ού))(?:\s*\(tic\))?"
-        r"|tax\s*identification\s*code)" + _SEP, re.IGNORECASE)),
+        # The bare abbreviation, "TIC: 12345678A", lost the span to the
+        # identity reading under countries=["CY"] (rules-engine#236). Never
+        # run on: "ticket".
+        r"|tax\s*identification\s*code|tic(?![A-Za-z]|[^\x00-\x7F]))"
+        + _SEP, re.IGNORECASE)),
     # Cyprus: "ID number" in both official languages, plus the Greek
     # abbreviation ΑΔΤ (Αστυνομική Ταυτότητα). Neither has a phone reading.
     (EntityType.NATIONAL_ID, re.compile(
-        _B + r"(?:αρ\.?\s*ταυτότητας|ταυτότητας|αδτ|kimlik\s*numaras[ıi])"
+        _B + r"(?:αρ\.?\s*ταυτότητας|ταυτότητας|αδτ|kimlik\s*numaras[ıi]"
+        # The Greek AMKA: behind its label a number whose Luhn digit fails is
+        # still one, and was typed PHONE or TAX_ID (rules-engine#236).
+        r"|αμκα|α\.μ\.κ\.α\.?)"
         + _SEP, re.IGNORECASE)),
 
     # ── Social security ────────────────────────────────────────────────
     (EntityType.SSN, re.compile(
         _B + r"(?:ssn|social\s*security|sozialversicherungsnummer|svnr"
-        r"|sofi)" + _SEP, re.IGNORECASE)),
+        r"|sofi"
+        # Greek and Cypriot social insurance (rules-engine#236).
+        r"|α\.?\s?μ\.?\s*(?:e-?)?(?:εφκα|ε\.φ\.κ\.α\.?|ικα|ι\.κ\.α\.?)|am\s*(?:ika|efka)"
+        r"|(?:αρ\.?\s*)?κοινωνικών\s*ασφαλίσεων|social\s*insurance(?:\s*(?:no|number))?)"
+        + _SEP, re.IGNORECASE)),
 
     # ── Tax number ─────────────────────────────────────────────────────
     # Greece's ΑΦΜ is issued by the tax authority; the identity-card number
@@ -307,14 +318,18 @@ CUES: tuple[tuple[EntityType, re.Pattern[str]], ...] = (
         r"|numer\s*blankietu\s*prawa\s*jazdy"
         # Danish: an 8-digit licence number is also a phone number's shape
         # (rules-engine#188).
-        r"|kørekort(?:nummer|\s*nr)?)" + _SEP, re.IGNORECASE)),
+        r"|kørekort(?:nummer|\s*nr)?"
+        # Greek: nine digits, also an ΑΦΜ's shape (rules-engine#236).
+        r"|(?:αρ\.?\s*)?(?:άδεια|άδειας|δίπλωμα)\s*οδήγησης)" + _SEP, re.IGNORECASE)),
 
     # ── Passport ───────────────────────────────────────────────────────
     (EntityType.PASSPORT, re.compile(
         _B + r"(?:passport(?:\s*(?:no|number))?|paspoort(?:nummer)?"
         r"|reisepass(?:nummer)?|passeport|passnummer"
         # Danish compounds; "pas" alone is too short (rules-engine#188).
-        r"|pas(?:nummer|\s*nr|-nr)|passets?\s*nr|pas,\s*nr)" + _SEP,
+        r"|pas(?:nummer|\s*nr|-nr)|passets?\s*nr|pas,\s*nr"
+        # Greek (rules-engine#236).
+        r"|(?:αρ\.?\s*)?διαβατηρίου|διαβατήριο)" + _SEP,
         re.IGNORECASE)),
 
     # ── BIC / SWIFT ────────────────────────────────────────────────────

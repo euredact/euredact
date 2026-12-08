@@ -57,10 +57,51 @@ class ELConfig(CountryConfig):
             PatternDef(entity_type=EntityType.PHONE,
                        pattern=r"\+30\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}",
                        validator=None, description="Greek international phone — +30"),
-            # Postal Code (XXX XX)
+            # Postal Code (XXX XX). "ΤΚ 11472" writes the label without its
+            # dots, and was left in clear (rules-engine#236).
             PatternDef(entity_type=EntityType.POSTAL_CODE, pattern=r"\b\d{3}\s?\d{2}\b",
                        validator=None, description="Greek postal code — XXX XX",
-                       context_keywords=["Τ.Κ.", "ταχυδρομικός", "address", "Address:", "Postal:",
-                                         "διεύθυνση", "οδός"],
+                       context_keywords=["Τ.Κ.", "Τ.Κ ", "ΤΚ ", "ΤΚ:", "ταχυδρομικός", "address",
+                                         "Address:", "Postal:", "διεύθυνση", "οδός"],
+                       requires_context=True),
+            # Identifiers with no checksum and a shape too common to match
+            # bare, so each only behind its Greek label (rules-engine#236).
+            # A pattern that starts with a Greek letter opens with a
+            # lookbehind, not \b: JavaScript's \b is ASCII-only and never
+            # matched before one.
+            # The identity card (ΑΔΤ): two capitals, Greek or Latin, then six
+            # digits, "ΑΗ 527194", "ΑΚ482915".
+            PatternDef(entity_type=EntityType.NATIONAL_ID,
+                       pattern=r"(?<!\w)[Α-ΩA-Z]{2}[\s\-]?\d{6}\b",
+                       validator=None, description="Greek identity card (ΑΔΤ) — 2 letters + 6 digits, behind its label",
+                       context_keywords=["ΑΔΤ", "Α.Δ.Τ", "ταυτότητας", "ταυτοτητας"],
+                       requires_context=True),
+            # A plate: three of the letters Greek and Latin share, then four
+            # digits, "ΙΚΗ-4521", "ΥΧΒ 2280". Bare, the shape is also a
+            # ministerial decision number ("ΚΥΑ 1234").
+            PatternDef(entity_type=EntityType.LICENSE_PLATE,
+                       pattern=r"(?<!\w)[ΑΒΕΗΙΚΜΝΟΡΤΥΧΖABEHIKMNOPTXYZ]{3}[\s\-]?\d{4}\b",
+                       validator=None, description="Greek license plate — 3 letters + 4 digits, behind its label",
+                       context_keywords=["κυκλοφορίας", "κυκλοφοριας", "πινακίδα", "πινακιδα",
+                                         "οχήματος", "οχηματος"],
+                       requires_context=True),
+            PatternDef(entity_type=EntityType.PASSPORT, pattern=r"(?<!\w)[Α-ΩA-Z]{2}\d{7}\b",
+                       validator=None, description="Greek passport — 2 letters + 7 digits, behind its label",
+                       context_keywords=["διαβατήρ", "διαβατηρ"],
+                       requires_context=True),
+            PatternDef(entity_type=EntityType.DRIVERS_LICENSE, pattern=r"\b\d{9}\b",
+                       validator=None, description="Greek driving licence — 9 digits, behind its label",
+                       context_keywords=["άδεια οδήγησης", "αδεια οδηγησης", "άδειας οδήγησης",
+                                         "αδειας οδηγησης", "δίπλωμα οδήγησης", "διπλωμα οδηγησης"],
+                       requires_context=True),
+            # The social-insurance register number (ΑΜ ΙΚΑ, now e-ΕΦΚΑ): seven
+            # digits. "ικα" alone sits inside ordinary words ("ελληνικά").
+            PatternDef(entity_type=EntityType.SSN, pattern=r"\b\d{7}\b",
+                       validator=None, description="Greek social insurance number (ΑΜ ΕΦΚΑ / ΙΚΑ) — 7 digits, behind its label",
+                       # The ΑΜ forms only: "Αρ. μητρώου εργοδότη e-ΕΦΚΑ" is the
+                       # employer's register, an INTERNAL_ID (rules-engine#238).
+                       context_keywords=["αμ εφκα", "α.μ. εφκα", "α.μ.εφκα", "αμ ε.φ.κ.α", "αμ e-εφκα",
+                                         "αμ ικα", "α.μ. ικα", "α.μ.ικα", "μητρώου ικα", "μητρώου εφκα",
+                                         "am ika", "a.m. ika", "am efka"],
                        requires_context=True),
         ]
