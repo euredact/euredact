@@ -271,6 +271,30 @@ test("an unconfigured CloudClient throws NotConfiguredError", () => {
   assert.throws(() => new CloudClient(), NotConfiguredError);
 });
 
+// ── An answer without its entities (rules-engine#246) ─────────────────────
+
+for (const [name, step] of [
+  ["an empty object", { status: 200, body: {} }],
+  ["an HTML page", { status: 200, text: "<html><body>Please log in</body></html>" }],
+  ["a truncated body", { status: 200, text: '{"job_id": "job-1", "status": "succ' }],
+  ["entities null", { status: 200, body: { ...SUCCESS, entities: null } }],
+  ["a span without offsets", { status: 200, body: { ...SUCCESS, entities: [{ type: "PERSON_NAME", text: "Bas" }] } }],
+  ["an offset as text", { status: 200, body: { ...SUCCESS, entities: [{ ...SUCCESS.entities[0], start: "8" }] } }],
+] as const) {
+  testAsync(`an answer without its entities throws rather than finding nothing: ${name}`, async () => {
+    configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+    const { impl } = scripted([step as never]);
+    await assert.rejects(new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl }),
+      (e: unknown) => e instanceof CloudError && /malformed answer/.test(e.message));
+  });
+}
+
+testAsync("an answer with no entities found is still a result", async () => {
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const { impl } = scripted([{ status: 200, body: { ...SUCCESS, entities: [] } }]);
+  assert.deepEqual((await new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl })).detections, []);
+});
+
 // ── The happy path ─────────────────────────────────────────────────────────
 
 testAsync("redact returns cloud detections", async () => {

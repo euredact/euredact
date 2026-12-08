@@ -219,6 +219,15 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **A cloud answer without its entities raises** *(rules-engine#246)*. A 200
+  answer with no list of placed entities (an empty object, a proxy's or
+  captive portal's HTML page, a truncated body, a span without offsets) was
+  read as "nothing found": no model detections and no error, so every name
+  the model is there to find stayed in clear. It now raises `CloudError`
+  ("malformed answer from the euRedact service"). In a batch, such a document
+  is an error of its own, `malformed_result`, instead of a result without
+  the model's half. An answer with an empty list is still a result.
+
 - **Greek and Cypriot identifiers behind their labels** *(rules-engine#236)*.
   Each of these was left in clear, even well-formed:
   - Greek: the identity card behind `ΑΔΤ` or `Δελτίου Ταυτότητας` (`ΑΗ 527194`,

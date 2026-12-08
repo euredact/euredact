@@ -229,6 +229,22 @@ def test_a_hash_the_gateway_disagrees_with_is_an_error(batches, gateway):
     assert batches.results(batch.id).documents["doc-0"].error == "local_mismatch"
 
 
+@pytest.mark.parametrize("entities", [None, "missing", [{"type": "PERSON_NAME"}]])
+def test_a_result_without_its_entities_is_an_error_not_nothing_found(batches, gateway, entities):
+    """A succeeded document with no list of entities was mapped as if the
+    model found nothing, leaving its names in clear (rules-engine#246)."""
+    batch = batches.create(_docs())
+    gateway.status = "ended"
+    line = FakeGateway._succeeded(gateway.uploaded[0]["text"])
+    if entities == "missing":
+        del line["entities"]
+    else:
+        line["entities"] = entities
+    gateway.override["doc-0"] = line
+    outcome = batches.results(batch.id).documents["doc-0"]
+    assert not outcome.ok and outcome.error == "malformed_result" and outcome.result is None
+
+
 def test_no_local_file_is_an_error_per_document(batches, gateway):
     batches.create(_docs())
     batches.purge("bat_1")
