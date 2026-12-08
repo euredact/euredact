@@ -70,6 +70,233 @@
       "notes": "rules-engine#224: TypeScript read \"L 2023\" after \u0116 as a Luxembourg postal code."
     },
     {
+      "id": "el-identity-card-behind-adt",
+      "text": "\u0391\u0394\u03a4: \u0391\u0397 527194",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "\u0391\u0397 527194"
+        ]
+      },
+      "expectRedactedText": "\u0391\u0394\u03a4: [NATIONAL_ID]",
+      "notes": "rules-engine#236: the Greek identity card, two capitals and six digits, behind its label; it was left in clear."
+    },
+    {
+      "id": "el-identity-card-compact-behind-its-label",
+      "text": "\u0391\u03c1. \u0394\u03b5\u03bb\u03c4\u03af\u03bf\u03c5 \u03a4\u03b1\u03c5\u03c4\u03cc\u03c4\u03b7\u03c4\u03b1\u03c2: \u0391\u039a482915",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "\u0391\u039a482915"
+        ]
+      },
+      "expectRedactedText": "\u0391\u03c1. \u0394\u03b5\u03bb\u03c4\u03af\u03bf\u03c5 \u03a4\u03b1\u03c5\u03c4\u03cc\u03c4\u03b7\u03c4\u03b1\u03c2: [NATIONAL_ID]",
+      "notes": "rules-engine#236: compact form."
+    },
+    {
+      "id": "el-license-plate-greek-letters-hyphen",
+      "text": "\u03b1\u03c1. \u03ba\u03c5\u03ba\u03bb\u03bf\u03c6\u03bf\u03c1\u03af\u03b1\u03c2 \u0399\u039a\u0397-4521",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "\u0399\u039a\u0397-4521"
+        ]
+      },
+      "expectRedactedText": "\u03b1\u03c1. \u03ba\u03c5\u03ba\u03bb\u03bf\u03c6\u03bf\u03c1\u03af\u03b1\u03c2 [LICENSE_PLATE]",
+      "notes": "rules-engine#236: a Greek plate in Greek capitals."
+    },
+    {
+      "id": "el-license-plate-greek-letters-space",
+      "text": "\u03a4\u03bf \u03cc\u03c7\u03b7\u03bc\u03b1 \u03bc\u03b5 \u03c0\u03b9\u03bd\u03b1\u03ba\u03af\u03b4\u03b1 \u03a5\u03a7\u0392 2280 \u03c3\u03c4\u03b1\u03b8\u03bc\u03b5\u03cd\u03b5\u03b9.",
+      "countries": null,
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "\u03a5\u03a7\u0392 2280"
+        ]
+      },
+      "expectRedactedText": "\u03a4\u03bf \u03cc\u03c7\u03b7\u03bc\u03b1 \u03bc\u03b5 \u03c0\u03b9\u03bd\u03b1\u03ba\u03af\u03b4\u03b1 [LICENSE_PLATE] \u03c3\u03c4\u03b1\u03b8\u03bc\u03b5\u03cd\u03b5\u03b9.",
+      "notes": "rules-engine#236: without a country too."
+    },
+    {
+      "id": "el-passport-behind-its-label",
+      "text": "\u0391\u03c1. \u0394\u03b9\u03b1\u03b2\u03b1\u03c4\u03b7\u03c1\u03af\u03bf\u03c5: AN4829153",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "PASSPORT": [
+          "AN4829153"
+        ]
+      },
+      "expectRedactedText": "\u0391\u03c1. \u0394\u03b9\u03b1\u03b2\u03b1\u03c4\u03b7\u03c1\u03af\u03bf\u03c5: [PASSPORT]",
+      "notes": "rules-engine#236: two letters and seven digits."
+    },
+    {
+      "id": "el-driving-licence-behind-its-label",
+      "text": "\u0386\u03b4\u03b5\u03b9\u03b1 \u03bf\u03b4\u03ae\u03b3\u03b7\u03c3\u03b7\u03c2: 284619357",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "DRIVERS_LICENSE": [
+          "284619357"
+        ]
+      },
+      "expectRedactedText": "\u0386\u03b4\u03b5\u03b9\u03b1 \u03bf\u03b4\u03ae\u03b3\u03b7\u03c3\u03b7\u03c2: [DRIVERS_LICENSE]",
+      "notes": "rules-engine#236: nine digits, also an \u0391\u03a6\u039c's shape."
+    },
+    {
+      "id": "el-efka-register-number",
+      "text": "\u0391\u039c \u0395\u03a6\u039a\u0391: 2891453",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "SSN": [
+          "2891453"
+        ]
+      },
+      "expectRedactedText": "\u0391\u039c \u0395\u03a6\u039a\u0391: [SSN]",
+      "notes": "rules-engine#236: the social-insurance register number."
+    },
+    {
+      "id": "el-ika-register-number-latin",
+      "text": "AM IKA 4718293",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "SSN": [
+          "4718293"
+        ]
+      },
+      "expectRedactedText": "AM IKA [SSN]",
+      "notes": "rules-engine#236: the older \u0399\u039a\u0391 form, in Latin letters."
+    },
+    {
+      "id": "el-postal-code-behind-tk-without-dots",
+      "text": "\u03a4\u039a 11472 \u0391\u03b8\u03ae\u03bd\u03b1",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "POSTAL_CODE": [
+          "11472"
+        ]
+      },
+      "expectRedactedText": "\u03a4\u039a [POSTAL_CODE] \u0391\u03b8\u03ae\u03bd\u03b1",
+      "notes": "rules-engine#236: the label without its dots."
+    },
+    {
+      "id": "el-amka-failing-luhn-behind-its-label-is-national-id",
+      "text": "\u0391.\u039c.\u039a.\u0391.: 07097901553",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "07097901553"
+        ]
+      },
+      "expectRedactedText": "\u0391.\u039c.\u039a.\u0391.: [NATIONAL_ID]",
+      "notes": "rules-engine#236: an AMKA whose Luhn digit fails was a PHONE behind its label."
+    },
+    {
+      "id": "el-amka-failing-luhn-not-a-tax-id",
+      "text": "\u0391\u039c\u039a\u0391: 14067802153",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "14067802153"
+        ]
+      },
+      "expectRedactedText": "\u0391\u039c\u039a\u0391: [NATIONAL_ID]",
+      "notes": "rules-engine#236: was a TAX_ID."
+    },
+    {
+      "id": "cy-identity-card-behind-its-label",
+      "text": "\u0391\u03c1. \u03a4\u03b1\u03c5\u03c4\u03cc\u03c4\u03b7\u03c4\u03b1\u03c2: 1096843",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "NATIONAL_ID": [
+          "1096843"
+        ]
+      },
+      "expectRedactedText": "\u0391\u03c1. \u03a4\u03b1\u03c5\u03c4\u03cc\u03c4\u03b7\u03c4\u03b1\u03c2: [NATIONAL_ID]",
+      "notes": "rules-engine#236: the Cypriot identity card, seven digits."
+    },
+    {
+      "id": "cy-social-insurance-behind-its-label",
+      "text": "\u0391\u03c1. \u039a\u03bf\u03b9\u03bd\u03c9\u03bd\u03b9\u03ba\u03ce\u03bd \u0391\u03c3\u03c6\u03b1\u03bb\u03af\u03c3\u03b5\u03c9\u03bd: 4718206",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "SSN": [
+          "4718206"
+        ]
+      },
+      "expectRedactedText": "\u0391\u03c1. \u039a\u03bf\u03b9\u03bd\u03c9\u03bd\u03b9\u03ba\u03ce\u03bd \u0391\u03c3\u03c6\u03b1\u03bb\u03af\u03c3\u03b5\u03c9\u03bd: [SSN]",
+      "notes": "rules-engine#236: the Cypriot social-insurance number."
+    },
+    {
+      "id": "cy-tic-behind-its-abbreviation-is-tax-id",
+      "text": "TIC: 60917345R",
+      "countries": [
+        "CY"
+      ],
+      "mustDetect": {
+        "TAX_ID": [
+          "60917345R"
+        ]
+      },
+      "expectRedactedText": "TIC: [TAX_ID]",
+      "notes": "rules-engine#236: with countries=[\"CY\"] the identity reading won; the label says tax."
+    },
+    {
+      "id": "el-bare-three-capitals-and-four-digits-are-no-plate",
+      "text": "\u0397 \u039a\u03a5\u0391 4521 \u03b4\u03b7\u03bc\u03bf\u03c3\u03b9\u03b5\u03cd\u03b8\u03b7\u03ba\u03b5 \u03c3\u03c4\u03bf \u03a6\u0395\u039a.",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#236: guard; bare, the plate shape is a ministerial decision number."
+    },
+    {
+      "id": "el-seven-digits-near-ika-inside-a-word-are-no-ssn",
+      "text": "\u03a4\u03b1 \u03b5\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac \u03ad\u03b3\u03b3\u03c1\u03b1\u03c6\u03b1 4718293 \u03c3\u03b5\u03bb\u03af\u03b4\u03c9\u03bd.",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "SSN"
+      ],
+      "notes": "rules-engine#236: guard; \"\u03b9\u03ba\u03b1\" inside \"\u03b5\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac\" is no label."
+    },
+    {
+      "id": "el-employer-register-is-no-ssn",
+      "text": "\u0391\u03c1. \u03bc\u03b7\u03c4\u03c1\u03ce\u03bf\u03c5 \u03b5\u03c1\u03b3\u03bf\u03b4\u03cc\u03c4\u03b7 e-\u0395\u03a6\u039a\u0391: 4815926",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "SSN"
+      ],
+      "notes": "rules-engine#236: guard; the employer's register is not the person's social-insurance number (rules-engine#238)."
+    },
+    {
       "id": "de-plate-icd10-bare",
       "text": "ICD-10",
       "countries": [
@@ -5932,6 +6159,81 @@
           "79 2949 4537 1102 9111 4039 3962"
         ]
       }
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-no-break-space",
+      "text": "Numer konta: 79\u00a02949\u00a04537\u00a01102\u00a09111\u00a04039\u00a03962",
+      "countries": null,
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u00a02949\u00a04537\u00a01102\u00a09111\u00a04039\u00a03962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-narrow-no-break-space",
+      "text": "Numer konta: 79\u202f2949\u202f4537\u202f1102\u202f9111\u202f4039\u202f3962",
+      "countries": null,
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u202f2949\u202f4537\u202f1102\u202f9111\u202f4039\u202f3962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-vertical-tab",
+      "text": "Numer konta: 79\u000b2949\u000b4537\u000b1102\u000b9111\u000b4039\u000b3962",
+      "countries": null,
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u000b2949\u000b4537\u000b1102\u000b9111\u000b4039\u000b3962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-tab",
+      "text": "Numer konta: 79\t2949\t4537\t1102\t9111\t4039\t3962",
+      "countries": [
+        "PL"
+      ],
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\t2949\t4537\t1102\t9111\t4039\t3962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-figure-space",
+      "text": "Numer konta: 79\u20072949\u20074537\u20071102\u20079111\u20074039\u20073962",
+      "countries": [
+        "PL"
+      ],
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u20072949\u20074537\u20071102\u20079111\u20074039\u20073962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-not-across-line-breaks",
+      "text": "Numer konta: 79\n2949\n4537\n1102\n9111\n4039\n3962",
+      "countries": [
+        "PL"
+      ],
+      "mustNotDetect": [
+        "BANK_ACCOUNT"
+      ],
+      "notes": "rules-engine#202: guard; any space but a line break joins the groups, so 26 digits from separate lines are no account number."
     },
     {
       "id": "pl-nrb-bad-check-digits-is-not-an-account",

@@ -101,16 +101,16 @@ export const CUES: Array<[EntityType, RegExp]> = [
   // tax number, and the identity-card cue below would read its second word
   // (rules-engine#238). Before that cue, since the first match wins.
   [EntityType.TAX_ID,
-   /(?<![A-Za-z0-9_])(?:(?:αρ\.?\s*)?φορολογικ(?:ής|ού|ός)\s*(?:ταυτότητας|μητρώου|αριθμ(?:ός|ού))(?:\s*\(tic\))?|tax\s*identification\s*code)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+   /(?<![A-Za-z0-9_])(?:(?:αρ\.?\s*)?φορολογικ(?:ής|ού|ός)\s*(?:ταυτότητας|μητρώου|αριθμ(?:ός|ού))(?:\s*\(tic\))?|tax\s*identification\s*code|tic(?![A-Za-z]|[^\x00-\x7F]))(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 
   // Cyprus: "ID number" in both official languages, plus the Greek abbreviation
   // ΑΔΤ (Αστυνομική Ταυτότητα). Neither has a phone reading.
   [EntityType.NATIONAL_ID,
-   /(?<![A-Za-z0-9_])(?:αρ\.?\s*ταυτότητας|ταυτότητας|αδτ|kimlik\s*numaras[ıi])(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+   /(?<![A-Za-z0-9_])(?:αρ\.?\s*ταυτότητας|ταυτότητας|αδτ|kimlik\s*numaras[ıi]|αμκα|α\.μ\.κ\.α\.?)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 
   // Social security.
   [EntityType.SSN,
-   /(?<![A-Za-z0-9_])(?:ssn|social\s*security|sozialversicherungsnummer|svnr|sofi)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+   /(?<![A-Za-z0-9_])(?:ssn|social\s*security|sozialversicherungsnummer|svnr|sofi|α\.?\s?μ\.?\s*(?:e-?)?(?:εφκα|ε\.φ\.κ\.α\.?|ικα|ι\.κ\.α\.?)|am\s*(?:ika|efka)|(?:αρ\.?\s*)?κοινωνικών\s*ασφαλίσεων|social\s*insurance(?:\s*(?:no|number))?)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 
   // Tax number. Greece's ΑΦΜ is issued by the tax authority; the identity-card
   // number is the ΑΔΤ, above.
@@ -162,9 +162,9 @@ export const CUES: Array<[EntityType, RegExp]> = [
   // Driving licence: Polish labels; the document number has the passport
   // shape, so without this cue it lost the span to the passport rule (rules-engine#77).
   [EntityType.DRIVERS_LICENSE,
-   /(?<![A-Za-z0-9_])(?:(?:nr\s*dokumentu\s*)?(?:prawo|prawa|prawem)\s*jazdy|numer\s*blankietu\s*prawa\s*jazdy|kørekort(?:nummer|\s*nr)?)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+   /(?<![A-Za-z0-9_])(?:(?:nr\s*dokumentu\s*)?(?:prawo|prawa|prawem)\s*jazdy|numer\s*blankietu\s*prawa\s*jazdy|kørekort(?:nummer|\s*nr)?|(?:αρ\.?\s*)?(?:άδεια|άδειας|δίπλωμα)\s*οδήγησης)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
   [EntityType.PASSPORT,
-   /(?<![A-Za-z0-9_])(?:passport(?:\s*(?:no|number))?|paspoort(?:nummer)?|reisepass(?:nummer)?|passeport|passnummer|pas(?:nummer|\s*nr|-nr)|passets?\s*nr|pas,\s*nr)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
+   /(?<![A-Za-z0-9_])(?:passport(?:\s*(?:no|number))?|paspoort(?:nummer)?|reisepass(?:nummer)?|passeport|passnummer|pas(?:nummer|\s*nr|-nr)|passets?\s*nr|pas,\s*nr|(?:αρ\.?\s*)?διαβατηρίου|διαβατήριο)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 
   // BIC / SWIFT.
   [EntityType.BIC,

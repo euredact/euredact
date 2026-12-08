@@ -27,8 +27,11 @@ class PLConfig(CountryConfig):
                        validator="iban", description="Polish IBAN — compact"),
             # NRB, the domestic account number: the IBAN without "PL", spaced
             # 2+4x6 or compact. The IBAN check digits make it self-validating
-            # (rules-engine#93).
-            PatternDef(entity_type=EntityType.BANK_ACCOUNT, pattern=r"\b\d{2}(?: ?\d{4}){6}\b",
+            # (rules-engine#93). Any space but a line break between the
+            # groups: PDFs and word processors group it with no-break spaces,
+            # and only a literal space left 20 of the 26 digits readable
+            # (rules-engine#202).
+            PatternDef(entity_type=EntityType.BANK_ACCOUNT, pattern=r"\b\d{2}(?:[^\S\r\n]?\d{4}){6}\b",
                        validator="polish_nrb", description="Polish NRB — 26 digits, IBAN without PL"),
             PatternDef(entity_type=EntityType.VAT, pattern=r"\bPL[\s.]?\d{10}\b",
                        validator=None, description="Polish VAT — PL + 10 digits"),

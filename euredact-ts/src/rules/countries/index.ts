@@ -661,7 +661,8 @@ const PL: CountryConfig = {
     p(EntityType.IBAN, String.raw`\bPL\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b`, "iban", "Polish IBAN — PL + 26 digits"),
     p(EntityType.IBAN, String.raw`\bPL\d{26}\b`, "iban", "Polish IBAN — compact"),
     // NRB, the domestic account number: the IBAN without "PL" (rules-engine#93).
-    p(EntityType.BANK_ACCOUNT, String.raw`\b\d{2}(?: ?\d{4}){6}\b`, "polish_nrb", "Polish NRB — 26 digits, IBAN without PL"),
+    // Any space but a line break between the groups (rules-engine#202).
+    p(EntityType.BANK_ACCOUNT, String.raw`\b\d{2}(?:[^\S\r\n]?\d{4}){6}\b`, "polish_nrb", "Polish NRB — 26 digits, IBAN without PL"),
     p(EntityType.VAT, String.raw`\bPL[\s.]?\d{10}\b`, null, "Polish VAT — PL + 10 digits"),
     p(EntityType.PHONE, String.raw`\b[5-8]\d{2}[\s\-]?\d{3}[\s\-]?\d{3}\b`, null, "Polish phone — 9 digits"),
     p(EntityType.PHONE, String.raw`\b[5-8]\d{8}\b`, null, "Polish phone — compact"),
@@ -769,6 +770,9 @@ const CY: CountryConfig = {
     p(EntityType.PHONE, String.raw`\+357\s?[29]\d[\s\-]?\d{3}[\s\-]?\d{3,4}`, null, "Cypriot international phone — +357"),
     p(EntityType.POSTAL_CODE, String.raw`\b[1-9]\d{3}\b`, null, "Cypriot postal code — 4 digits", ["Τ.Κ.", "ταχυδρομικός", "address", "Address:", "Postal:", "διεύθυνση"], true),
     p(EntityType.POSTAL_CODE, String.raw`(?<=, )[1-9]\d{3}(?= [A-Z])`, null, "Cypriot postal code — address structure"),
+    // Seven digits, behind their labels only (rules-engine#236).
+    p(EntityType.NATIONAL_ID, String.raw`\b\d{7}\b`, null, "Cypriot identity card — 7 digits, behind its label", ["ταυτότητας", "ταυτοτητας", "identity card"], true),
+    p(EntityType.SSN, String.raw`\b\d{7,8}\b`, null, "Cypriot social insurance number — 7 or 8 digits, behind its label", ["κοινωνικών ασφαλίσεων", "κοινωνικων ασφαλισεων", "κοινωνικής ασφάλισης", "κοινωνικης ασφαλισης", "social insurance"], true),
   ],
 };
 
@@ -914,7 +918,17 @@ const EL: CountryConfig = {
     // four digits before its first gap (rules-engine#239).
     p(EntityType.PHONE, String.raw`\b2[1-8]\d{3}[\s\-]\d{5}\b`, null, "Greek landline — 5-digit area code, 2XXXX XXXXX"),
     p(EntityType.PHONE, String.raw`\+30\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}`, null, "Greek international phone — +30"),
-    p(EntityType.POSTAL_CODE, String.raw`\b\d{3}\s?\d{2}\b`, null, "Greek postal code — XXX XX", ["Τ.Κ.", "ταχυδρομικός", "address", "Address:", "Postal:", "διεύθυνση", "οδός"], true),
+    // "ΤΚ 11472": the label without its dots (rules-engine#236).
+    p(EntityType.POSTAL_CODE, String.raw`\b\d{3}\s?\d{2}\b`, null, "Greek postal code — XXX XX", ["Τ.Κ.", "Τ.Κ ", "ΤΚ ", "ΤΚ:", "ταχυδρομικός", "address", "Address:", "Postal:", "διεύθυνση", "οδός"], true),
+    // No checksum, and a shape too common to match bare: each only behind its
+    // Greek label (rules-engine#236). A lookbehind, not \b, before a Greek
+    // letter: \b is ASCII-only here.
+    p(EntityType.NATIONAL_ID, String.raw`(?<![\p{L}\p{N}_])[Α-ΩA-Z]{2}[\s\-]?\d{6}\b`, null, "Greek identity card (ΑΔΤ) — 2 letters + 6 digits, behind its label", ["ΑΔΤ", "Α.Δ.Τ", "ταυτότητας", "ταυτοτητας"], true),
+    p(EntityType.LICENSE_PLATE, String.raw`(?<![\p{L}\p{N}_])[ΑΒΕΗΙΚΜΝΟΡΤΥΧΖABEHIKMNOPTXYZ]{3}[\s\-]?\d{4}\b`, null, "Greek license plate — 3 letters + 4 digits, behind its label", ["κυκλοφορίας", "κυκλοφοριας", "πινακίδα", "πινακιδα", "οχήματος", "οχηματος"], true),
+    p(EntityType.PASSPORT, String.raw`(?<![\p{L}\p{N}_])[Α-ΩA-Z]{2}\d{7}\b`, null, "Greek passport — 2 letters + 7 digits, behind its label", ["διαβατήρ", "διαβατηρ"], true),
+    p(EntityType.DRIVERS_LICENSE, String.raw`\b\d{9}\b`, null, "Greek driving licence — 9 digits, behind its label", ["άδεια οδήγησης", "αδεια οδηγησης", "άδειας οδήγησης", "αδειας οδηγησης", "δίπλωμα οδήγησης", "διπλωμα οδηγησης"], true),
+    // The ΑΜ forms only: "Αρ. μητρώου εργοδότη e-ΕΦΚΑ" is the employer's register.
+    p(EntityType.SSN, String.raw`\b\d{7}\b`, null, "Greek social insurance number (ΑΜ ΕΦΚΑ / ΙΚΑ) — 7 digits, behind its label", ["αμ εφκα", "α.μ. εφκα", "α.μ.εφκα", "αμ ε.φ.κ.α", "αμ e-εφκα", "αμ ικα", "α.μ. ικα", "α.μ.ικα", "μητρώου ικα", "μητρώου εφκα", "am ika", "a.m. ika", "am efka"], true),
   ],
 };
 
