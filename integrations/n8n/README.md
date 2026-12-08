@@ -26,6 +26,7 @@ In n8n: **Settings → Community Nodes → Install**, and enter
 
 | Operation | What it does | Output |
 |---|---|---|
+| **Check** | Routes each item to the **Found** or **Not Found** output, and redacts its text from the same detection. | `personalData`: `{ found, count, types }`, the types found and never the values; `redacted`, the text as Redact writes it; with reversible tokens also `tokens` |
 | **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule }` |
 | **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping |
 | **Restore** | Puts the original values back in place of the tokens a Redact step wrote. | `restored`: the text |
@@ -38,9 +39,11 @@ Each output item keeps the input item's fields and adds the result. The
 | Parameter | Operations | Description |
 |---|---|---|
 | **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. |
-| **Mode** | Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
-| **Countries** | Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
-| **Replacement** | Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
+| **Mode** | Check, Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
+| **Countries** | Check, Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
+| **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
+| **Types** | Check, Detect | With Selected Types: the types that count. |
+| **Replacement** | Check, Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
 | **Same Token in Every Item** | Redact, tokens | Derives each token from the credential's token key. One value then gets the same token in every item and every execution, so mappings from several items or chat turns can be merged. |
 | **Tokens** | Restore | The Redact step's whole output, `{{ $('Redact').item.json }}` by the Redact node's name, or only its mapping, `{{ $('Redact').item.json.tokens }}`. With the whole output, a sentence the reply changed gets each person's full name; with the mapping, every value comes back exactly. Default `{{ $json.tokens }}`. |
 
@@ -55,6 +58,42 @@ Options:
 | **Mapping Field** | Where Redact writes the token mapping. Default `tokens`. |
 | **Mask Character** | The character Mask and Partial write. Default `*`. |
 | **Output Field** | Where the result goes. Default `detections`, `redacted` or `restored`. |
+
+## Check: route items by what they contain
+
+Check sends each item to one of two outputs, **Found** or **Not Found**. It
+adds two fields:
+
+- `personalData`: the count and the types found, never the values.
+- `redacted`: the text with its personal data replaced, under the same
+  Replacement settings as Redact.
+
+Both come from one detection, one request to the service in cloud mode, so a
+Redact step after Check is not needed. Either branch may go on to a model:
+neither field holds a value, except the `tokens` mapping when Replacement is
+Reversible Token. **Look For** decides the branch; the redaction replaces
+every type, except those under Ignore Types, as Redact does. For example:
+
+- Send tickets with personal data to an agent queue, using their `redacted`
+  text, and the rest straight on.
+- With **Look For** set to **Special Categories (GDPR Art. 9 and 10)**, flag
+  documents holding health, biometric or other sensitive data for a stricter
+  path, such as human review, a separate store or a shorter retention.
+
+Things to know:
+
+- **Special categories need Cloud mode.** Health data, biometric references
+  and sensitive attributes have no shape for rules to match, so only the cloud
+  tier finds them. In Local Rules mode the node refuses them rather than
+  sending every item to Not Found. The same goes for Selected Types made up
+  only of such types (person names, addresses, organisations and the like).
+- **Article 10 cannot be told apart from Article 9.** Criminal data
+  (convictions, charges, suspect status) is part of the sensitive attributes,
+  not a type of its own. A label of its own would disclose the conviction it
+  hides.
+- **An item that cannot be checked goes to Found.** With Continue On Fail, an
+  item the check could not run on (for example, the service refused the key)
+  goes to Found with its `error`, never to Not Found: unchecked is not clean.
 
 ## Redact, call an LLM, restore
 
@@ -72,7 +111,7 @@ Restore puts back one name per person, the full name without titles, where
 the LLM wrote or changed the sentence: it cannot know which form of a name
 (`PERSON_NAME_K7Q2a`, `…b`) fits a sentence of its own. A sentence the
 redacted text has word for word gets every value back exactly as it was. In
-Cloud mode, Redact writes `people` beside `tokens`: each person's name as the
+Cloud mode, Redact and Check write `people` beside `tokens`: each person's name as the
 service decided it. Given only the mapping, Restore puts every form back
 exactly, wherever it stands.
 
@@ -88,7 +127,7 @@ credential:
 |---|---|
 | **API Key** | Your euRedact API key, for cloud mode. Create one in the euRedact console. |
 | **Token Key** | Optional. A secret of at least 16 characters for Same Token in Every Item. Whoever holds it can test a guessed value against the tokens. |
-| **Base URL** | `https://api.euredact.dev`. Change it only for a self-hosted gateway; it must be `https://`. |
+| **Base URL** | Leave it empty for euRedact Cloud (`https://api.euredact.dev`). Set it only for a gateway of your own, such as `https://gw.example.com/euredact`; it must be `https://`, or `http://` to localhost only. Every request goes there, the credential test included, and the node never follows a job to another host. |
 
 n8n stores the credential encrypted on your instance and adds the key to each
 request itself. Local rules need no credential.
@@ -134,18 +173,39 @@ The node lives in the euRedact rules-engine repository, under
 ```bash
 npm install
 npm run typecheck
-npm test        # builds dist/ and runs the node against a scripted service
+npm test        # builds dist/ and runs every unit suite on it (below)
 npm run scan    # n8n's community-package scanner on this directory
 npm run e2e     # the node in a real n8n (Docker), against a local fake gateway
 ```
 
+`npm test` runs, on the built bundle:
+
+- **`conformance.test.mjs`:** every shared conformance vector the node can
+  express (771 of 783), through Detect and Redact. This shows the bundled
+  core, with its build-time substitutes, gives the SDKs' results.
+- **`transport.test.mjs`:** retries, polling, refusals, malformed answers,
+  base URLs, what each request carries, long documents sent in parts, and
+  offsets past emoji.
+- **`items.test.mjs`:** many items, empty and odd input, binary data, every
+  option, Restore's input, and continue on fail.
+- **`description.test.mjs`:** n8n-workflow's own helpers resolve outputs,
+  parameters, issues and the credential for all 192 parameter combinations.
+  It also checks the bundle's imports and globals.
+- **`node.test.mjs`:** the operations end to end in a scripted n8n context.
+
 `npm run e2e` installs the packed node into a throwaway n8n home the way n8n
-installs a community package, and runs four workflows with `n8n execute` in
-n8n's Docker image (`--image` to pick another version):
+installs a community package. It then runs workflows with `n8n execute` in
+n8n's Docker images, 2.50.7 and 1.123.104 by default (`--image`, repeatable,
+to pick others):
 - Redact with tokens, an LLM step and Restore;
 - Detect, then partial masking;
 - cloud with the same token in every item;
-- a wrong API key under continue on error.
+- a wrong API key under continue on error;
+- Check, local and for special categories;
+- a hundred items;
+- a long document sent in parts and regrouped;
+- a job that answers late and is polled, a rate limit that is retried, and
+  emoji.
 
 It then starts n8n as a server and has it test both credentials, as the
 editor's Test button does. It asserts the output, and what the fake gateway received: masked text only,

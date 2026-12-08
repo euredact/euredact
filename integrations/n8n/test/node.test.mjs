@@ -1,18 +1,12 @@
 // The built node (dist/), run the way n8n runs it: an execute() context with
 // input items, parameters, a credential and n8n's request helper. The helper
 // is a scripted euRedact service, so nothing here touches the network.
+// (Its own first-response service predates test/helpers.mjs, and is kept.)
 
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const require = createRequire(import.meta.url);
-const { Euredact } = require("../dist/nodes/Euredact/Euredact.node.js");
-const { EuredactApi } = require("../dist/credentials/EuredactApi.credentials.js");
-const pkg = require("../package.json");
-
-const DOC = "Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl";
-const KEY = "test-token-key-0123456789";
+import { DOC, Euredact, EuredactApi, KEY, pkg } from "./helpers.mjs";
 
 /** A scripted service: finds "Bas Verhoeven" in whatever text it is sent. */
 function service({ status = 200, first = null } = {}) {
@@ -24,8 +18,11 @@ function service({ status = 200, first = null } = {}) {
       return { statusCode: 200, headers: {}, body: { entity: options.body.names.map((_, i) => i + 1) } };
     }
     const text = options.method === "GET" ? calls[0].body.text : options.body.text;
-    const at = text.indexOf("Bas Verhoeven");
-    const entities = at < 0 ? [] : [{ start: at, end: at + 13, text: "Bas Verhoeven", type: "PERSON_NAME", source: "model", entity: 1 }];
+    const entities = [];
+    for (const [value, type] of [["Bas Verhoeven", "PERSON_NAME"], ["diabetes", "MEDICAL_CONDITION"]]) {
+      const at = text.indexOf(value);
+      if (at >= 0) entities.push({ start: at, end: at + value.length, text: value, type, source: "model", ...(type === "PERSON_NAME" ? { entity: 1 } : {}) });
+    }
     return { statusCode: status, headers: {}, body: { job_id: "job-1", status: "succeeded", redacted_text: text, entities, unlocated: [] } };
   };
   return { calls, handler };
@@ -226,6 +223,100 @@ test("the credential sends the key as a bearer token and tests it against /v1/ac
   assert.equal(cred.test.request.url, "/v1/account");
 });
 
+// ── Check, and what counts (Look For) ─────────────────────────────────────
+
+const runOutputs = (c) => new Euredact().execute.call(c.ctx);
+
+test("check routes items to Found and Not Found, unchanged, with a summary and no values", async () => {
+  const texts = ["IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl", "Geen gegevens hier."];
+  const c = context(texts.map((t, i) => ({ id: i + 1, t })), (i) => ({ operation: "check", text: texts[i], mode: "rules", countries: ["NL"], lookFor: "all", options: {} }));
+  const [found, clean] = await runOutputs(c);
+  assert.deepEqual(found.map((o) => o.json.id), [1]);
+  assert.deepEqual(clean.map((o) => o.json.id), [2]);
+  assert.deepEqual(found[0].json.personalData, { found: true, count: 2, types: ["BANK_ACCOUNT", "EMAIL"] });
+  assert.deepEqual(clean[0].json.personalData, { found: false, count: 0, types: [] });
+  assert.equal(found[0].json.t, texts[0], "the text is not changed");
+  assert.ok(!JSON.stringify(found[0].json.personalData).includes("NL91"), "the summary holds no values");
+  assert.deepEqual([found[0].pairedItem, clean[0].pairedItem], [{ item: 0 }, { item: 1 }]);
+});
+
+test("check declares two outputs only for the Check operation", () => {
+  const outputs = new Euredact().description.outputs;
+  assert.equal(typeof outputs, "string");
+  assert.match(outputs, /"Found"/);
+  assert.match(outputs, /"Not Found"/);
+});
+
+test("an item check could not run goes to Found, never to Not Found", async () => {
+  const params = { operation: "check", text: DOC, mode: "cloud", countries: ["NL"], lookFor: "all", options: {} };
+  const svc = service({ first: { statusCode: 401, headers: {}, body: { error: "invalid API key" } } });
+  const [found, clean] = await runOutputs(context([{}], params, { svc, continueOnFail: true }));
+  assert.equal(clean.length, 0);
+  assert.equal(found[0].json.error, "The euRedact API key was not accepted");
+});
+
+test("special categories count only health, biometric and sensitive attributes, in cloud mode", async () => {
+  const text = "Bas Verhoeven heeft diabetes, IBAN NL91 ABNA 0417 1643 00.";
+  const c = context([{}], { operation: "check", text, mode: "cloud", countries: ["NL"], lookFor: "special", options: {} });
+  const [found] = await runOutputs(c);
+  assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["MEDICAL_CONDITION"] });
+  const d = context([{}], { operation: "detect", text, mode: "cloud", countries: ["NL"], lookFor: "special", options: {} });
+  const [[det]] = await runOutputs(d);
+  assert.deepEqual(det.json.detections.map((x) => [x.type, x.text]), [["MEDICAL_CONDITION", "diabetes"]]);
+  // Nothing special in it: Not Found, though a name and an IBAN are there.
+  const e = context([{}], { operation: "check", text: "Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00.", mode: "cloud", countries: ["NL"], lookFor: "special", options: {} });
+  const [none, clean] = await runOutputs(e);
+  assert.equal(none.length, 0);
+  assert.equal(clean.length, 1);
+});
+
+test("local rules refuse types only the cloud finds, rather than sending every item to Not Found", async () => {
+  const special = context([{}], { operation: "check", text: "x", mode: "rules", countries: [], lookFor: "special", options: {} });
+  await assert.rejects(runOutputs(special), (e) => e.message === "Local rules cannot find the selected types" && /Set 'Mode' to 'Cloud'/.test(e.description));
+  const names = context([{}], { operation: "check", text: "x", mode: "rules", countries: [], lookFor: "selected", types: ["PERSON_NAME"], options: {} });
+  await assert.rejects(runOutputs(names), /Local rules cannot find the selected types/);
+  const empty = context([{}], { operation: "check", text: "x", mode: "rules", countries: [], lookFor: "selected", types: [], options: {} });
+  await assert.rejects(runOutputs(empty), /'Types' is empty/);
+});
+
+test("selected types count only those types", async () => {
+  const c = context([{}], { operation: "check", text: "IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl", mode: "rules", countries: ["NL"], lookFor: "selected", types: ["EMAIL"], options: {} });
+  const [found] = await runOutputs(c);
+  assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["EMAIL"] });
+});
+
+// ── Check writes the redacted text from the same request ────────────────────
+
+test("check writes the redacted text on both branches, from one request per item", async () => {
+  const texts = ["Bas Verhoeven heeft diabetes, mail bas@example.nl", "Anna belt, mail anna@example.nl"];
+  const svc = service();
+  const c = context(texts.map((t, i) => ({ id: i + 1 })), (i) => ({ operation: "check", text: texts[i], mode: "cloud", countries: ["NL"], lookFor: "special", replacement: "label", options: {} }), { svc });
+  const [found, clean] = await new Euredact().execute.call(c.ctx);
+  assert.equal(svc.calls.filter((x) => x.url.endsWith("/v1/redact")).length, 2, "one request per item, not two");
+  // Look For decides the branch; the redaction masks every type.
+  assert.deepEqual(found.map((o) => o.json.id), [1]);
+  assert.equal(found[0].json.redacted, "[PERSON_NAME] heeft [MEDICAL_CONDITION], mail [EMAIL]");
+  assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["MEDICAL_CONDITION"] });
+  assert.deepEqual(clean.map((o) => o.json.id), [2]);
+  assert.equal(clean[0].json.redacted, "Anna belt, mail [EMAIL]");
+});
+
+test("check with reversible tokens gives a mapping that Restore uses", async () => {
+  const text = "IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl";
+  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", countries: ["NL"], lookFor: "all", replacement: "token", options: {} }));
+  const item = found[0].json;
+  assert.match(item.redacted, /^IBAN BANK_ACCOUNT_[A-Z0-9]{4}, mail EMAIL_[A-Z0-9]{4}$/);
+  const [[back]] = await run(context([{}], { operation: "restore", text: item.redacted, tokens: item.tokens, options: {} }));
+  assert.equal(back.json.restored, text);
+});
+
+test("check takes the masking styles and the mask character", async () => {
+  const text = "IBAN NL91 ABNA 0417 1643 00";
+  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", countries: ["NL"], lookFor: "all", replacement: "partial", options: { maskChar: "#" } }));
+  assert.equal(found[0].json.redacted, "IBAN #### #### #### ##43 00");
+});
+
+
 test("a long document's people go to the grouping with each part's numbers", async () => {
   // Two parts of under 12,000 characters each, the name in both
   // (rules-engine#247): one row per (part, name), with the part's number.
@@ -265,4 +356,23 @@ test("Restore given the Redact output names a person in full where the reply cha
   assert.equal(asJson.json.restored, whole.json.restored);
   const [[mapping]] = await restoreWith(red.json.tokens);
   assert.equal(mapping.json.restored, `${text} Groeten aan Verhoeven.`);
+});
+
+test("Check with tokens writes people beside the mapping, as Redact does", async () => {
+  // rules-engine#248: Restore takes Check's output too.
+  const text = "Bas Verhoeven belde.";
+  const svc = {
+    calls: [],
+    handler: async (credential, options) => {
+      svc.calls.push(options);
+      return { statusCode: 200, headers: {}, body: { job_id: "job-1", status: "succeeded", redacted_text: options.body.text,
+        entities: [{ start: 0, end: 13, text: "Bas Verhoeven", type: "PERSON_NAME", source: "model", entity: 1 }],
+        unlocated: [], people: [{ entity: 1, name: "Bas Verhoeven" }] } };
+    },
+  };
+  const c = context([{}], { operation: "check", text, mode: "cloud", countries: ["NL"], lookFor: "all", replacement: "token", options: {} }, { svc });
+  const [[found]] = await run(c);
+  assert.deepEqual(found.json.people.map((p) => [p.entity, p.name]), [[1, "Bas Verhoeven"]]);
+  const [[back]] = await run(context([{}], { operation: "restore", text: `Groeten, ${found.json.people[0].token}.`, tokens: found.json, options: {} }));
+  assert.equal(back.json.restored, "Groeten, Bas Verhoeven.");
 });
