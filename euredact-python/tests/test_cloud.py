@@ -743,3 +743,26 @@ def test_the_models_credential_is_reported_as_secret():
         det = client.redact(DOC, country="BE").detections[0]
     assert det.entity_type is EntityType.SECRET
     assert EntityType.CREDENTIAL is EntityType.SECRET
+
+
+# ── An answer without its entities (rules-engine#246) ───────────────────────
+
+@pytest.mark.parametrize("answer", [
+    lambda r: httpx.Response(200, json={}),
+    lambda r: httpx.Response(200, text="<html><body>Please log in</body></html>",
+                             headers={"Content-Type": "text/html"}),
+    lambda r: httpx.Response(200, text='{"job_id": "job-1", "status": "succ'),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": None}),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": [{"type": "PERSON_NAME", "text": "Bas"}]}),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": [{**SUCCESS["entities"][0], "start": "8"}]}),
+], ids=["empty-object", "html-page", "truncated", "entities-null", "span-without-offsets",
+        "offset-as-text"])
+def test_an_answer_without_its_entities_raises_rather_than_finding_nothing(answer):
+    """It read as "nothing found" and left every name in clear."""
+    with _client(answer) as client, pytest.raises(CloudError, match="malformed answer"):
+        client.redact(DOC, country="BE")
+
+
+def test_an_answer_with_no_entities_found_is_still_a_result():
+    with _client(lambda r: _response(200, {**SUCCESS, "entities": []})) as client:
+        assert client.redact(DOC, country="BE").detections == []
