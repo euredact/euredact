@@ -106,8 +106,10 @@ def test_the_bundled_list_is_read_with_its_source_date():
 
 def test_refresh_takes_the_zip_gleif_publishes(tmp_path, monkeypatch):
     """It read the version from the file name and refused LEI-BIC-…zip."""
-    for package in ("euredact-python", "euredact-ts"):
-        (tmp_path / package).mkdir()
+    for package in ("euredact-python", "euredact-ts", "integrations/n8n"):
+        (tmp_path / package).mkdir(parents=True)
+    n8n_license = tmp_path / "integrations" / "n8n" / "LICENSE"
+    n8n_license.write_text("MIT License\n\nSWIFT © and database rights May 2026. Old.\n", encoding="utf-8")
     monkeypatch.setattr(refresh, "ROOT", tmp_path)
     monkeypatch.setattr(refresh, "PY_OUT", tmp_path / "bic_gleif.py")
     monkeypatch.setattr(refresh, "TS_OUT", tmp_path / "bicGleif.ts")
@@ -118,3 +120,6 @@ def test_refresh_takes_the_zip_gleif_publishes(tmp_path, monkeypatch):
     assert "VERSION = 'October 2026'" in generated
     assert "lei-bic-20261030T000000.csv" in generated.replace("\n# ", "")
     assert "October 2026" in (tmp_path / "euredact-ts" / "NOTICE").read_text(encoding="utf-8")
+    license_text = n8n_license.read_text(encoding="utf-8")
+    assert license_text.startswith("MIT License\n\nSWIFT © and database rights October 2026.")
+    assert "May 2026" not in license_text and license_text.endswith("www.swift.com/bic .\n")

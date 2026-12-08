@@ -53,3 +53,8 @@ release is named with it, since detection changes arrive through it.
     fix it, following n8n's UX guidelines.
   - Bundles the euRedact core from this repository at the same commit (1.1.0
     plus the unreleased 1.2.0 changes); no runtime dependencies.
+  - **Licence:** MIT, the bundled core included. The core's BIC prefixes come
+    from SWIFT's BIC/LEI Mapping Table, whose licence requires SWIFT's notice
+    on every copy: the build writes it, from the core, at the top of the node
+    bundle, and `scripts/refresh_bic_registry.py` keeps the one in LICENSE on
+    the version bundled. Tests fail if either differs from the core's.

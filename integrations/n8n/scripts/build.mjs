@@ -16,9 +16,15 @@
 //
 // console calls in the core (two warnings) are dropped: the scanner forbids
 // console, and the node reports through n8n.
+//
+// The core carries BIC6 prefixes from SWIFT's BIC/LEI Mapping Table, whose
+// licence requires SWIFT's notice on every copy, in whole or in part. esbuild
+// strips the comment that carries it in the core, so the notice is written at
+// the top of the node bundle, taken from the core so it names the version
+// bundled. LICENSE carries the same text (scripts/refresh_bic_registry.py).
 
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,7 +68,20 @@ await build({
 });
 
 // Icons and the codex file sit next to the node, where n8n looks for them.
-import { copyFileSync } from "node:fs";
 for (const file of ["euredact.svg", "euredact.dark.svg", "Euredact.node.json"]) {
   copyFileSync(resolve(root, "nodes/Euredact", file), resolve(root, "dist/nodes/Euredact", file));
 }
+
+const gleif = readFileSync(resolve(core, "rules/bicGleif.ts"), "utf8");
+const notice = JSON.parse(gleif.match(/^export const NOTICE = (".*");$/m)[1]);
+const bundle = resolve(root, "dist/nodes/Euredact/Euredact.node.js");
+const banner = [
+  `${pkg.name} ${pkg.version}. MIT licence, see LICENSE.`,
+  "",
+  "Bundles BIC6 prefixes derived from the BIC/LEI Mapping Table, published by",
+  "GLEIF (https://www.gleif.org) and developed by SWIFT, used under the BIC/LEI",
+  "Mapping Table License Agreement:",
+  "",
+  ...notice.split("\n"),
+];
+writeFileSync(bundle, `/*!\n${banner.map((line) => ` * ${line}`.trimEnd()).join("\n")}\n */\n` + readFileSync(bundle, "utf8"));

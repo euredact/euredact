@@ -214,5 +214,11 @@ leaves the machine.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE), which also carries the notice for the bundled
-BIC data.
+MIT, including the euRedact core compiled into the package (published on its
+own under Apache-2.0). See [LICENSE](LICENSE).
+
+The core checks bank codes (BICs) against prefixes derived from the BIC/LEI
+Mapping Table, published by GLEIF and developed by SWIFT. Its licence allows
+any use, commercial included, provided every copy carries SWIFT's notice for
+the version used. LICENSE and the top of the node's bundle carry that notice;
+keep it if you copy either.
