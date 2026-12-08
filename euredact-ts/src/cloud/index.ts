@@ -15,7 +15,8 @@
  * ```
  */
 
-export { CloudClient, type CloudRedactOptions } from "./client.js";
+export { CloudClient, type CloudRedactOptions, type GroupPeopleOptions } from "./client.js";
+export type { Grouping } from "./wire.js";
 export {
   Account,
   Jobs,

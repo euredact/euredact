@@ -323,12 +323,16 @@ stay registered.
 #### `euredact.restore()`
 
 ```python
-euredact.restore(text: str, tokens: Mapping[str, str]) -> str
+euredact.restore(text: str, tokens: RedactResult | Mapping[str, str]) -> str
 ```
 
 Put the original values back into text that derives from a `tokenize=True`
-result — typically an LLM's reply to the tokenized prompt. `tokens` is
-`result.tokens`. See [Reversible tokenization](#reversible-tokenization).
+result — typically an LLM's reply to the tokenized prompt. Pass the result
+itself: a sentence the reply changed then gets each person's full name, and
+every other value comes back exactly. Pass only `result.tokens` (as stored
+apart, for instance) and every value comes back exactly, wherever it stands.
+See [One person, one id](#one-person-one-id) and
+[Reversible tokenization](#reversible-tokenization).
 
 #### `euredact.available_countries()`
 
@@ -384,7 +388,7 @@ EuRedact(
 | `allow_patterns` | `None` | Regular expressions; a detection whose whole text matches one is never redacted, for every call on this instance. Merged with the per-call value. |
 | `exclude_types` | `None` | Entity types never reported or masked, for every call on this instance. Merged with the per-call value. See [Excluding entity types](#excluding-entity-types). |
 | `mask_style`, `mask_char`, `replacement` | `None` | The default replacement for every call on this instance; a per-call value overrides each. |
-| `cloud_client` | `None` | The client `mode="cloud"` sends through, for every call on this instance. `CloudClient(CloudConfig(api_key=..., base_url=...))` gives the instance its own key and endpoint, so one process can serve several accounts without `configure()`. Anything with `redact(text, country=..., idempotency_key=...)` and `group_people(names)` works. The instance does not close it. Default: a client from `configure()`, per call. |
+| `cloud_client` | `None` | The client `mode="cloud"` sends through, for every call on this instance. `CloudClient(CloudConfig(api_key=..., base_url=...))` gives the instance its own key and endpoint, so one process can serve several accounts without `configure()`. Anything with `redact(text, country=..., idempotency_key=...)` and `group_people(names, parts=None, groups=None, bases=None)` returning a `euredact.cloud.Grouping` works. The instance does not close it. Default: a client from `configure()`, per call. |
 
 State held on the instance — the result cache, referential-integrity labels and
 custom patterns — is per instance, which is what makes one instance per tenant
@@ -809,8 +813,8 @@ original, so `detections` always index the document you passed in.
 
 - what the model is there to find — names, employers, job titles, diagnoses;
 - for a document sent in parts with tokens on, the person names the model
-  found, once more as a list, so they can be numbered over the whole document
-  ([One person, one id](#one-person-one-id));
+  found, once more as a list with each part's person numbers and names, so they can be
+  numbered over the whole document ([One person, one id](#one-person-one-id));
 - anything the rules engine missed, such as an identifier in a format it does
   not know;
 - the surrounding prose.
@@ -2002,6 +2006,25 @@ r.tokens
 - **The bare id restores too.** `result.tokens` maps it to the person's first
   form, so a reply in which an LLM dropped the letter (`PERSON_NAME_W3NB`) is
   still restored rather than leaving a token behind.
+- **Restore puts back one name per person, the full name without titles,
+  where the reply changed the sentence** (rules-engine#248). Given the whole
+  result, `restore(reply, result)` compares the reply with the redacted text sentence by
+  sentence (cut at line breaks and after `.`, `!` or `?` followed by
+  whitespace, compared without surrounding whitespace). A sentence the
+  redacted text has word for word gets each form back exactly, so the
+  original text restores byte for byte. In a sentence the reply wrote or
+  changed, every token of a person (each letter and the bare id) becomes the
+  person's name: an LLM cannot know which form of a name fits a sentence it
+  wrote itself, and a genitive or a bare first name would otherwise land in a
+  signature. Sentences without tokens are left alone. `restore(reply, result.tokens)`
+  still puts every form back exactly, wherever it stands.
+- **The names come from the service.** `result.people` lists each person the
+  tokens label as `Person(entity, name, token)`: the full name without titles, as the service decided
+  it, and the person's token without a letter. With a gateway that sends no
+  names, or for a person it did not name, a changed sentence gets the fullest
+  form the document writes (most words, the first on a tie). Like the token
+  mapping, it is personal data; keep it with the mapping, or keep the whole
+  result, to restore later.
 - **With `token_key`**, the id is derived from the person's first form, so it
   is the same keyed token that form gets on its own, and joins across calls
   when that form comes first. Each form's letters are derived from the form
@@ -2015,17 +2038,23 @@ r.tokens
   keep one token per value, without a letter.
 - **A long document sent in parts** is numbered over the whole document.
   Each part's answer numbers only its own people, so with `tokenize=True` and
-  `group_names=True` the SDK drops those numbers once every part is back and sends
-  the document's distinct person names, in order, to `POST
-  /v1/people/group`. The service numbers them as it numbers a document sent
-  whole, so "Jan Peeters" in the first and the last part is one person, and
-  with a key the ids are those of the document sent whole. The call carries
-  the names only, no text or offsets, and is not billed. If it fails (a
-  gateway without the endpoint, an error after the retries, more than 2,000
-  names or a name over 200 characters), that document's names are labelled by
-  exact text as before 1.2.0, `detection.entity` is `None` on them, and a
-  warning says so (a `UserWarning`). Without `tokenize`, or with `group_names` off,
-  no call is made.
+  `group_names=True` the SDK keeps every part's numbers and, once every part is back, sends
+  one row per part and person name, with that part's number for it, to `POST
+  /v1/people/group`. The service keeps each part's grouping and joins the
+  parts, so "Jan Peeters" in the first and the last part is one person, and
+  each span takes the number of its own row: a "Peeters" who is Jan in one
+  part and Marie in another keeps both (rules-engine#247). Each row also
+  carries its part's name for the person (`bases`), and the service answers
+  with the people of the whole document by name (rules-engine#248). With a key the
+  ids are those of the document sent whole. The call carries
+  the names, part numbers, person numbers and names only, no text or offsets, and is
+  not billed. A gateway that refuses the part numbers (HTTP 422), or more
+  rows than the endpoint takes (2,000), gets the document's distinct names
+  alone, numbered as for a document sent whole. If that fails too (a gateway
+  without the endpoint, an error after the retries, more than 2,000 names or
+  a name over 200 characters), that document's names are labelled by exact
+  text as before 1.2.0, `detection.entity` is `None` on them, and a warning
+  says so (a `UserWarning`). Without `tokenize`, or with `group_names` off, no call is made.
 - **`detection.entity` comes with the tokens.** It is set only when
   `tokenize` and `group_names` are on, the case where it labels the tokens. Otherwise
   it is `None` on every span, for a short document and a long one alike.

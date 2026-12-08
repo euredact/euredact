@@ -12,6 +12,9 @@ each with `n8n execute` in n8n's Docker image, and asserts the output:
   4. cloud   a wrong API key, with the node set to continue on error
   5. rules   Check: items routed to Found / Not Found
   6. cloud   Check for special categories (GDPR Art. 9 and 10)
+  7. both    the matrix: every operation in many configurations, and Restore
+             behind "LLM" steps that reorder, repeat and garble tokens
+             (e2e/matrix.py)
 
 and then starts n8n as a server and has it test both credentials, as the
 editor's Test button does (GET /v1/account with the key).
@@ -43,6 +46,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 import fake_gateway  # noqa: E402
+import matrix  # noqa: E402
 
 EU = "n8n-nodes-euredact.euredact"
 KEY = fake_gateway.KEY
@@ -152,6 +156,8 @@ def workflows():
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
                                       "countries": ["NL"], "replacement": "label", "options": {}},
                  400, credentials=cred)]),
+        matrix.build("rules", cred)[0],
+        matrix.build("cloud", cred)[0],
         workflow("e2eCloud2", [
             items_code("mail", MAILS),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
@@ -253,6 +259,14 @@ def outputs(run: dict, node_name: str, output: int = 0) -> list[dict]:
     assert not result.get("error"), result["error"].get("message")
     [node_run] = result["runData"][node_name]
     return [item["json"] for item in node_run["data"]["main"][output] or []]
+
+
+def all_outputs(run: dict, node_name: str, output: int = 0) -> list[dict]:
+    """Every run's items: a node fed by two outputs runs once per output."""
+    result = run["data"]["resultData"]
+    assert not result.get("error"), result["error"].get("message")
+    return [item["json"] for node_run in result["runData"].get(node_name, [])
+            for item in (node_run["data"]["main"][output] if output < len(node_run["data"]["main"]) else None) or []]
 
 
 def install(work: Path) -> str:
@@ -357,8 +371,11 @@ def run_suite(image: str, keep: bool) -> list[str]:
         groups = [r for r in seen if r["path"] == "/v1/people/group"]
         check("long document: sent in parts, each under the cap",
               len(parts) > 1 and all(len(r["body"]["text"]) <= 12_000 for r in parts), len(parts))
+        # One row per part the name is in, with the part's number (rules-engine#247).
+        named = [i for i, r in enumerate(parts) if "Bas Verhoeven" in r["body"]["text"]]
         check("long document: people numbered over the whole document",
-              len(groups) == 1 and groups[0]["body"] == {"names": ["Bas Verhoeven"]}, groups)
+              len(groups) == 1 and len(named) > 1 and groups[0]["body"] == {
+                  "names": ["Bas Verhoeven"] * len(named), "parts": named, "groups": [1] * len(named)}, groups)
         person = sorted({t for t in red[0]["tokens"] if t.startswith("PERSON_NAME_") and t[-1].islower()})
         check("long document: one person, one token across the parts",
               len(person) == 1 and red[0]["redacted"].count(person[0]) == LONG.count("Bas Verhoeven"), person)
@@ -396,6 +413,19 @@ def run_suite(image: str, keep: bool) -> list[str]:
         check("cloud: same token for a person in every item", bas[0] == bas[1], bas)
         check("cloud: restore puts every value back",
               [b["restored"] for b in back] == [f"Antwoord: {m}" for m in MAILS], back)
+
+        # 10. The matrix: every operation in many configurations, both modes.
+        cred = {"euredactApi": {"id": "eurLocal1", "name": "euRedact local"}}
+        for mode in ("rules", "cloud"):
+            wf, checks = matrix.build(mode, cred)
+            run = n8n.execute(wf["id"])
+            items = matrix.RULES_ITEMS if mode == "rules" else matrix.CLOUD_ITEMS
+            for c in checks:
+                try:
+                    ok, detail = matrix.evaluate(c, lambda node, k=0: all_outputs(run, node, k), items)
+                except Exception as exc:  # noqa: BLE001 - reported as the check's failure
+                    ok, detail = False, f"{type(exc).__name__}: {exc}"
+                check(f"matrix {mode}: {c['kind']} {c['node']}", ok, detail)
 
         # 4. Cloud: a wrong key, continue on error.
         seen.clear()

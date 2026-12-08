@@ -8,6 +8,11 @@ release is named with it, since detection changes arrive through it.
 ### Added
 
 - **The euRedact node** *(rules-engine#242)*, with Detect, Redact and Restore.
+  - **Restore** takes the Redact step's whole output or only its mapping.
+    With the whole output it puts back one name per person, the full name
+    without titles, in sentences the reply changed, and every value exactly
+    elsewhere; Redact and Check write `people` beside `tokens` in Cloud mode
+    *(rules-engine#248)*.
   - **Local rules** run on the n8n instance and send nothing. **Cloud** runs
     them first and sends only the text they leave to the euRedact service.
   - **Replacements:** label, mask, partial, and reversible tokens, optionally
@@ -48,3 +53,11 @@ release is named with it, since detection changes arrive through it.
     fix it, following n8n's UX guidelines.
   - Bundles the euRedact core from this repository at the same commit (1.1.0
     plus the unreleased 1.2.0 changes); no runtime dependencies.
+  - **Detect Dates of Birth** is offered with Local Rules only. Cloud mode's
+    local pass always masks the dates the rules can place, so the option did
+    nothing there; the end-to-end matrix found it.
+  - **Licence:** MIT, the bundled core included. The core's BIC prefixes come
+    from SWIFT's BIC/LEI Mapping Table, whose licence requires SWIFT's notice
+    on every copy: the build writes it, from the core, at the top of the node
+    bundle, and `scripts/refresh_bic_registry.py` keeps the one in LICENSE on
+    the version bundled. Tests fail if either differs from the core's.

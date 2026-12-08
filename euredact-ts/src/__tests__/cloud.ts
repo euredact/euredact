@@ -252,7 +252,7 @@ testAsync("each instance sends through its own client", async () => {
     return {
       redact: (text: string, o: { country: string; idempotencyKey?: string }) =>
         client.redact(text, { ...o, fetchImpl: impl }),
-      groupPeople: (names: string[]) => client.groupPeople(names, impl),
+      groupPeople: (names: string[]) => client.groupPeople(names, { fetchImpl: impl }),
     };
   };
   const a = await new EuRedact({ cloudClient: own("erk_a") }).redactAsync(DOC, { countries: ["BE"], mode: "cloud", cache: false });

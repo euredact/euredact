@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import hmac
 import json
@@ -33,6 +34,7 @@ from euredact.types import (
     DetectionSource,
     EntityType,
     Exemption,
+    Person,
     RedactResult,
     Review,
 )
@@ -949,6 +951,11 @@ class TokenMapper:
             self._tokens[token] = value
         return token
 
+    def person_token(self, entity: int) -> str | None:
+        """The token of the person *entity*, without a form letter; None for
+        a person no span labelled."""
+        return self._person_id.get((_type_label(EntityType.PERSON_NAME), entity))
+
     @property
     def tokens(self) -> dict[str, str]:
         """Token -> original value, for :attr:`RedactResult.tokens`."""
@@ -960,65 +967,139 @@ _GROUP_MAX_NAMES = 2_000
 _GROUP_MAX_NAME_CHARS = 200
 
 
-def _number_people_over_parts(text: str, detections: list[Detection],
-                              client: object | None = None) -> list[Detection]:
+def _number_people_over_parts(body: dict, client: object | None = None
+                              ) -> tuple[list[int], list[Person]] | None:
     """Number the people of a document sent in parts over the whole document.
 
-    Each part's answer numbers its own people, and nothing in it links two
-    parts, so those numbers are dropped. The distinct person names, in
-    document order, go to ``POST /v1/people/group``, which numbers them as the
-    service numbers a document sent whole; every person span takes its
-    name's number. When that fails (a gateway without the endpoint, an error
-    after retries, too many names) the person spans get no number, so they
-    are labelled by exact text as before 1.2.0, with a warning
-    (rules-engine#233).
+    Each part numbers its own people. *body* has a row per (part, name) with
+    the part's number for it (:func:`euredact.cloud.chunking.people_request`);
+    ``POST /v1/people/group`` keeps each part's grouping and joins the parts,
+    and answers one number per row (rules-engine#247), and the people of the
+    document by name (rules-engine#248). A gateway that refuses
+    the parts (422), or more rows than the endpoint takes, gets the distinct
+    names alone, numbered as the service numbers a document sent whole
+    (rules-engine#233). When that fails too (a gateway without the endpoint, an
+    error after retries, too many names) the answer is None: the person spans
+    get no number, so they are labelled by exact text, with a warning.
     """
     from euredact.cloud.client import CloudClient, CloudError
 
-    people = [i for i, d in enumerate(detections) if d.entity_type == EntityType.PERSON_NAME]
-    if not people:
-        return detections
-    names = list(dict.fromkeys(text[detections[i].start:detections[i].end] for i in people))
-    number: dict[str, int] = {}
+    rows = body["names"]
+    names = list(dict.fromkeys(rows))
     if len(names) > _GROUP_MAX_NAMES or any(len(n) > _GROUP_MAX_NAME_CHARS for n in names):
         reason = (f"over {_GROUP_MAX_NAMES} names, or a name over "
                   f"{_GROUP_MAX_NAME_CHARS} characters")
     else:
         try:
             with (nullcontext(client) if client is not None else CloudClient()) as cloud:
-                number = dict(zip(names, cloud.group_people(names)))
-            reason = None
+                if len(rows) <= _GROUP_MAX_NAMES:
+                    try:
+                        got = cloud.group_people(rows, parts=body["parts"], groups=body["groups"],
+                                                 bases=body.get("bases"))
+                        return list(got.entity), list(got.people)
+                    except CloudError as exc:
+                        if exc.status != 422:
+                            raise
+                got = cloud.group_people(names)
+                number = dict(zip(names, got.entity))
+                return [number[n] for n in rows], list(got.people)
         except CloudError as exc:
             reason = str(exc)
-    if reason is not None:
-        warnings.warn(
-            f"euredact: the people of a document sent in parts could not be "
-            f"numbered across the parts ({reason}); its names are labelled by "
-            f"exact text", stacklevel=4)
-    out = list(detections)
-    for i in people:
-        d = out[i]
-        out[i] = replace(d, entity=number.get(text[d.start:d.end]))
+    # Here from EuRedact.redact via chunking.run and its merge.
+    warnings.warn(
+        f"euredact: the people of a document sent in parts could not be "
+        f"numbered across the parts ({reason}); its names are labelled by "
+        f"exact text", stacklevel=6)
+    return None
+
+
+#: Where restore splits a text into sentences (rules-engine#248): at a line
+#: break, and at whitespace after ``.``, ``!`` or ``?``. Deterministic rather
+#: than linguistic -- it only has to cut the reply and the redacted text alike.
+#: ASCII whitespace only, as the TypeScript SDK splits.
+_WS = " \t\n\r\f\v"
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])[ \t\n\r\f\v]+|\r\n|\n|\r")
+_FORM_LETTERS = re.compile(r"[a-z]+$")
+
+
+def _sentences(text: str) -> list[str]:
+    """*text* cut into sentences and the breaks between them, alternately:
+    joined again they are *text*."""
+    out, pos = [], 0
+    for m in _SENTENCE_BREAK.finditer(text):
+        out += [text[pos:m.start()], m.group(0)]
+        pos = m.end()
+    return out + [text[pos:]]
+
+
+def _person_names(tokens: Mapping[str, str], people: object) -> dict[str, str]:
+    """Each person token's name: its person's, from the service, or else the
+    fullest form the text writes (most words, the first on a tie). A person's
+    tokens are its id and the id with a form letter; every token of a person
+    maps to the one name."""
+    ids = {}
+    for token in tokens:
+        bare = _FORM_LETTERS.sub("", token)
+        if bare != token and bare in tokens:
+            ids.setdefault(bare, []).append(token)
+    named = {p.token: p.name for p in (people or ()) if getattr(p, "token", None) in ids}
+    out = {}
+    for bare, forms in ids.items():
+        name = named.get(bare)
+        if name is None:
+            values = [tokens[t] for t in forms]
+            name = max(values, key=lambda v: (len(v.split()), -values.index(v)))
+        for t in (bare, *forms):
+            out[t] = name
     return out
 
 
-def restore(text: str, tokens: Mapping[str, str]) -> str:
+def restore(text: str, tokens: Mapping[str, str] | RedactResult) -> str:
     """Put the original values back into *text*.
 
-    *tokens* is :attr:`RedactResult.tokens` from the ``redact(tokenize=True)``
-    call that produced the text this one derives from -- typically the reply
-    an LLM wrote to the tokenized prompt. Every occurrence of every token is
-    replaced; a token an LLM glued to other characters (``EMAIL_K7Q2s``) is
-    still restored, since leaving a token behind is the worse failure.
+    *text* is what came back from wherever the redacted text went --
+    typically the reply an LLM wrote to the tokenized prompt. Every
+    occurrence of every token is replaced; a token an LLM glued to other
+    characters (``EMAIL_K7Q2s``) is still restored, since leaving a token
+    behind is the worse failure.
+
+    The second argument is one of two things:
+
+    - the :class:`RedactResult` of the ``redact(tokenize=True)`` call the text
+      derives from. A sentence of *text* that the redacted text has word for
+      word gets each value back exactly as it was. In a sentence the reply
+      changed, a person's tokens -- whichever form each stood for -- all
+      become the person's full name (:attr:`RedactResult.people`), or, when
+      the service named no one, the fullest form the document writes. A model
+      cannot know which form of a name fits a sentence it wrote itself
+      (rules-engine#248).
+    - its :attr:`RedactResult.tokens` alone, as stored apart: every token gets
+      its exact value back, wherever it stands.
+
+    Sentences are cut at line breaks and after ``.``, ``!`` or ``?`` followed
+    by whitespace, in both texts alike, and compared with their surrounding
+    whitespace trimmed.
     """
-    if not tokens:
+    redacted = getattr(tokens, "redacted_text", None)
+    people = getattr(tokens, "people", None)
+    mapping: Mapping[str, str] = tokens.tokens if isinstance(tokens, RedactResult) else tokens
+    if not mapping:
         return text
     # Longest first so a token that is a prefix of another (custom pattern
     # names allow it) cannot be matched short. The replacement is a callable
     # so backslashes and group references in the original values are literal.
     pattern = re.compile("|".join(
-        re.escape(t) for t in sorted(tokens, key=len, reverse=True)))
-    return pattern.sub(lambda m: tokens[m.group(0)], text)
+        re.escape(t) for t in sorted(mapping, key=len, reverse=True)))
+    names = _person_names(mapping, people) if isinstance(redacted, str) else {}
+    if not names:
+        return pattern.sub(lambda m: mapping[m.group(0)], text)
+    kept = {s.strip(_WS) for s in _sentences(redacted)[::2]}
+    pieces = _sentences(text)
+    for i in range(0, len(pieces), 2):
+        sentence = pieces[i]
+        values = mapping if sentence.strip(_WS) in kept else {**mapping, **names}
+        pieces[i] = pattern.sub(lambda m, v=values: v[m.group(0)], sentence)
+    return "".join(pieces)
 
 
 class EuRedact:
@@ -1063,7 +1144,8 @@ class EuRedact:
                 on this instance: ``CloudClient(config)`` gives the instance a
                 key and endpoint of its own, so one process can serve several
                 accounts. Anything with ``redact(text, country=...,
-                idempotency_key=...)`` and ``group_people(names)`` will do. The
+                idempotency_key=...)`` and ``group_people(names, parts=None,
+                groups=None)`` will do. The
                 instance does not close it. Default: a ``CloudClient`` per call,
                 from :func:`euredact.configure` (rules-engine#242).
         """
@@ -1555,7 +1637,12 @@ class EuRedact:
                     masked, [(label[0], label[1]) for label in labels], split,
                     key=idempotency_key,
                     to_original=lambda s, e: _span_onto_original(s, e, masked, text, labels),
-                    too_large=TooLargeError)
+                    too_large=TooLargeError,
+                    # Each part numbers its own people; they are numbered
+                    # over the document only for the tokens (rules-engine#247).
+                    group=(functools.partial(_number_people_over_parts,
+                                             client=self._cloud_client)
+                           if tokenize and group_names else None))
 
         # A new list throughout: `local` may be the cached rules result.
         remote_detections, cut = _cut_allowlisted(
@@ -1570,10 +1657,16 @@ class EuRedact:
             # them, so they are not reported (rules-engine#233).
             detections = [d if d.entity is None else replace(d, entity=None)
                           for d in detections]
-        elif remote.cloud is not None and len(remote.cloud.chunks) > 1:
-            detections = _number_people_over_parts(text, detections, self._cloud_client)
         token_mapper = (TokenMapper(text, detections, token_key, group_names=group_names)
                         if tokenize else None)
+        # The service's name for each person the tokens label, with the
+        # person's token, so a result restores on its own (rules-engine#248).
+        people = []
+        if token_mapper is not None and group_names:
+            for person in remote.people:
+                token = token_mapper.person_token(person.entity)
+                if token is not None:
+                    people.append(replace(person, token=token))
         return replace(
             local,
             redacted_text=_apply_replacements(
@@ -1584,6 +1677,7 @@ class EuRedact:
             review=_review_onto_original(remote.review, masked, text, labels),
             tokens=token_mapper.tokens if token_mapper is not None else {},
             exempted=exempted,
+            people=people,
         )
 
     async def aredact(

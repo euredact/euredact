@@ -1,0 +1,390 @@
+{
+  "version": 1,
+  "description": "POST /v1/people/group for a document sent in parts (rules-engine#247): people_request(parts) -> request, where parts holds each part's person spans in its order as [name, the part's entity or null]; then each span's number from the service's answer `entity`, by its (part, name) row. Both SDKs must build the same request and number the same way. With `names` (each part's people by number, as its answer named them), each row's person goes along as `bases`, null for a row without a number or a name (rules-engine#248).",
+  "cases": [
+    {
+      "id": "one-text-two-people-in-two-parts",
+      "note": "Part 0's Peeters is Jan, part 1's is Marie: each span takes its own row's number.",
+      "parts": [
+        [
+          [
+            "Jan Peeters",
+            1
+          ],
+          [
+            "Peeters",
+            1
+          ]
+        ],
+        [
+          [
+            "Marie Peeters",
+            1
+          ],
+          [
+            "Peeters",
+            1
+          ],
+          [
+            "Jan Peeters",
+            2
+          ]
+        ]
+      ],
+      "request": {
+        "names": [
+          "Jan Peeters",
+          "Peeters",
+          "Marie Peeters",
+          "Peeters",
+          "Jan Peeters"
+        ],
+        "parts": [
+          0,
+          0,
+          1,
+          1,
+          1
+        ],
+        "groups": [
+          1,
+          1,
+          1,
+          1,
+          2
+        ]
+      },
+      "entity": [
+        1,
+        1,
+        2,
+        2,
+        1
+      ],
+      "numbered": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "a-name-the-part-left-alone-is-null",
+      "parts": [
+        [
+          [
+            "Anna de Vries",
+            1
+          ],
+          [
+            "Dr. Smit",
+            null
+          ]
+        ],
+        [
+          [
+            "Anna de Vries",
+            1
+          ]
+        ]
+      ],
+      "request": {
+        "names": [
+          "Anna de Vries",
+          "Dr. Smit",
+          "Anna de Vries"
+        ],
+        "parts": [
+          0,
+          0,
+          1
+        ],
+        "groups": [
+          1,
+          null,
+          1
+        ]
+      },
+      "entity": [
+        1,
+        2,
+        1
+      ],
+      "numbered": [
+        [
+          1,
+          2
+        ],
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "id": "a-text-repeated-in-one-part-is-one-row-with-its-first-number",
+      "parts": [
+        [
+          [
+            "Jan Peeters",
+            1
+          ],
+          [
+            "Peeters",
+            1
+          ],
+          [
+            "Jan Peeters",
+            1
+          ],
+          [
+            "Peeters",
+            3
+          ]
+        ]
+      ],
+      "request": {
+        "names": [
+          "Jan Peeters",
+          "Peeters"
+        ],
+        "parts": [
+          0,
+          0
+        ],
+        "groups": [
+          1,
+          1
+        ]
+      },
+      "entity": [
+        1,
+        1
+      ],
+      "numbered": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "a-part-without-people-keeps-its-index",
+      "parts": [
+        [
+          [
+            "Lena Novak",
+            1
+          ]
+        ],
+        [],
+        [
+          [
+            "Lena Novak",
+            1
+          ],
+          [
+            "Petra Horvat",
+            2
+          ]
+        ]
+      ],
+      "request": {
+        "names": [
+          "Lena Novak",
+          "Lena Novak",
+          "Petra Horvat"
+        ],
+        "parts": [
+          0,
+          2,
+          2
+        ],
+        "groups": [
+          1,
+          1,
+          2
+        ]
+      },
+      "entity": [
+        1,
+        1,
+        2
+      ],
+      "numbered": [
+        [
+          1
+        ],
+        [],
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "names-outside-ascii-go-as-they-are",
+      "parts": [
+        [
+          [
+            "Ελένη Παπαδοπούλου",
+            1
+          ],
+          [
+            "Παπαδοπούλου",
+            1
+          ]
+        ],
+        [
+          [
+            "Žofie Dvořáková",
+            1
+          ]
+        ]
+      ],
+      "request": {
+        "names": [
+          "Ελένη Παπαδοπούλου",
+          "Παπαδοπούλου",
+          "Žofie Dvořáková"
+        ],
+        "parts": [
+          0,
+          0,
+          1
+        ],
+        "groups": [
+          1,
+          1,
+          1
+        ]
+      },
+      "entity": [
+        1,
+        1,
+        2
+      ],
+      "numbered": [
+        [
+          1,
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "each-rows-person-goes-as-its-base",
+      "parts": [
+        [
+          [
+            "Jan Peeters",
+            1
+          ],
+          [
+            "Peeters",
+            1
+          ],
+          [
+            "Dr. Smit",
+            null
+          ]
+        ],
+        [
+          [
+            "Marie Peeters",
+            1
+          ],
+          [
+            "Peeters",
+            1
+          ],
+          [
+            "Jan Peeters",
+            2
+          ],
+          [
+            "Anna",
+            3
+          ]
+        ]
+      ],
+      "names": [
+        {
+          "1": "Jan Peeters"
+        },
+        {
+          "1": "Marie Peeters",
+          "2": "Jan Peeters"
+        }
+      ],
+      "request": {
+        "names": [
+          "Jan Peeters",
+          "Peeters",
+          "Dr. Smit",
+          "Marie Peeters",
+          "Peeters",
+          "Jan Peeters",
+          "Anna"
+        ],
+        "parts": [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        "groups": [
+          1,
+          1,
+          null,
+          1,
+          1,
+          2,
+          3
+        ],
+        "bases": [
+          "Jan Peeters",
+          "Jan Peeters",
+          null,
+          "Marie Peeters",
+          "Marie Peeters",
+          "Jan Peeters",
+          null
+        ]
+      },
+      "entity": [
+        1,
+        1,
+        2,
+        3,
+        3,
+        1,
+        4
+      ],
+      "numbered": [
+        [
+          1,
+          1,
+          2
+        ],
+        [
+          3,
+          3,
+          1,
+          4
+        ]
+      ]
+    }
+  ]
+}

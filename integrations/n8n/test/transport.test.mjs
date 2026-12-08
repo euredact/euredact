@@ -244,7 +244,11 @@ test("with tokens, a long document's people are numbered over the whole document
   const out = await redacted(svc, { text: LONG, replacement: "token" });
   const group = svc.calls.filter((c) => c.url.endsWith("/v1/people/group"));
   assert.equal(group.length, 1);
-  assert.deepEqual(group[0].body, { names: ["Bas Verhoeven"] });
+  // One row per part the name is in, with that part's number for it
+  // (rules-engine#247): the part's own grouping goes along.
+  const parts = svc.redacts().map((c, i) => [i, c.body.text]).filter(([, t]) => t.includes("Bas Verhoeven")).map(([i]) => i);
+  assert.ok(parts.length > 1);
+  assert.deepEqual(group[0].body, { names: parts.map(() => "Bas Verhoeven"), parts, groups: parts.map(() => 1) });
   const tokens = out.redacted.match(/PERSON_NAME_[A-Z0-9]+[a-z]+/g);
   assert.equal(tokens.length, 6);
   assert.equal(new Set(tokens).size, 1, "one person, one token across the parts");

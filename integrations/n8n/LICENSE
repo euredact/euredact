@@ -20,6 +20,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+The euRedact core compiled into this package (dist/) is part of the Software
+and is licensed under the terms above by its copyright holder. It is also
+published on its own, as the euredact packages, under the Apache License 2.0.
+
 ---
 
 Third-party data

@@ -8,7 +8,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { CloudError, EuRedact } from './core';
+import { CloudError, EuRedact, type Person } from './core';
 import {
 	CLOUD_ONLY_TYPES,
 	COUNTRY_OPTIONS,
@@ -80,6 +80,12 @@ function typesToConsider(ctx: IExecuteFunctions, itemIndex: number, mode: Mode):
 		});
 	}
 	return new Set(types);
+}
+
+/** The token mapping, and who the person tokens are by name, for Restore (rules-engine#248). */
+function writeTokens(json: IDataObject, tokens: Record<string, string>, people: Person[] | undefined, options: Options): void {
+	json[options.mappingField || 'tokens'] = tokens;
+	if (people) json.people = people.map((p) => ({ ...p }));
 }
 
 /** The output item, keeping the input item's binary data (a file, an attachment). */
@@ -180,9 +186,9 @@ export class Euredact implements INodeType {
 				type: 'json',
 				default: '={{ $json.tokens }}',
 				required: true,
-				placeholder: "e.g. {{ $('Redact').item.json.tokens }}",
+				placeholder: "e.g. {{ $('Redact').item.json }}",
 				description:
-					"The token mapping from the Redact step ('Replacement' set to 'Reversible Token'). With steps in between, map it from the Redact node by its name.",
+					"The Redact step's whole output, or only its token mapping ('Replacement' set to 'Reversible Token'). With the whole output, a sentence the reply changed gets each person's full name; with the mapping, every value comes back exactly as it was. With steps in between, map it from the Redact node by its name.",
 				displayOptions: { show: { operation: ['restore'] } },
 			},
 			{
@@ -331,7 +337,10 @@ export class Euredact implements INodeType {
 						default: false,
 						description:
 							'Whether dates are detected as dates of birth. Off by default: most dates in business text are not.',
-						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
+						// Cloud mode's local pass always runs with dates on, the rules
+						// output its model was trained against, so the option does
+						// nothing there.
+						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'], '/mode': ['rules'] } },
 					},
 					{
 						displayName: 'Group Name Forms',
@@ -483,12 +492,12 @@ export class Euredact implements INodeType {
 						tokenKey,
 						groupNames: options.groupNames ?? true,
 					});
-					return { result, tokens: replacement === 'token' ? result.tokens : null };
+					return { result, tokens: replacement === 'token' ? result.tokens : null, people: result.people };
 				};
 
 				if (operation === 'check') {
 					const wanted = typesToConsider(this, i, mode);
-					const { result, tokens } = await redactText();
+					const { result, tokens, people } = await redactText();
 					const found = result.detections.filter((d) => wanted === null || wanted.has(String(d.entityType)));
 					// What was found, never the values: the summary may go on to a
 					// model. 'Look For' decides the branch; the redaction replaces
@@ -499,7 +508,7 @@ export class Euredact implements INodeType {
 						types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
 					};
 					json.redacted = result.redactedText;
-					if (tokens) json[options.mappingField || 'tokens'] = tokens;
+					if (tokens) writeTokens(json, tokens, people, options);
 					(found.length > 0 ? out : clean).push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 					continue;
 				}
@@ -509,9 +518,9 @@ export class Euredact implements INodeType {
 						.filter((d) => wanted === null || wanted.has(String(d.entityType)))
 						.map(detectionJson);
 				} else {
-					const { result, tokens } = await redactText();
+					const { result, tokens, people } = await redactText();
 					json[field] = result.redactedText;
-					if (tokens) json[options.mappingField || 'tokens'] = tokens;
+					if (tokens) writeTokens(json, tokens, people, options);
 				}
 				out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
 			} catch (error) {

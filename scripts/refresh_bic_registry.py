@@ -5,11 +5,13 @@
     python3 scripts/refresh_bic_registry.py FILE.csv   # a downloaded CSV
     python3 scripts/refresh_bic_registry.py FILE.zip   # a downloaded zip, as GLEIF publishes it
 
-Writes the same list to both SDKs, and the licence notice to both packages:
+Writes the same list to both SDKs, and the licence notice to both packages and
+to the n8n node, which bundles the TypeScript core:
 
     euredact-python/src/euredact/rules/bic_gleif.py
     euredact-ts/src/rules/bicGleif.ts
     euredact-python/NOTICE, euredact-ts/NOTICE
+    integrations/n8n/LICENSE (its third-party section)
 
 The mapping is published monthly by GLEIF and developed by SWIFT. Its licence
 (the BIC/LEI Mapping Table License Agreement) allows redistribution for any
@@ -174,6 +176,15 @@ def write(version: str, source: str, by_country: dict[str, list[str]]) -> int:
             + text + "\n",
             encoding="utf-8",
         )
+    # The n8n node is MIT; its LICENSE ends with SWIFT's notice, which is
+    # replaced here so it always names the version the bundle carries.
+    n8n_license = ROOT / "integrations" / "n8n" / "LICENSE"
+    if n8n_license.exists():
+        current = n8n_license.read_text(encoding="utf-8")
+        at = current.find("SWIFT © and database rights ")
+        if at < 0:
+            sys.exit(f"no SWIFT notice to replace in {n8n_license}")
+        n8n_license.write_text(current[:at] + text + "\n", encoding="utf-8")
     return total
 
 

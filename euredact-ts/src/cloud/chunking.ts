@@ -18,8 +18,8 @@
  */
 
 import { sha256Hex } from "../platform.js";
-import type { ChunkInfo, CloudInfo, Detection, RedactResult, Review, Unlocated, Usage, UsageFactor } from "../types.js";
-import { DetectionSource } from "../types.js";
+import type { ChunkInfo, CloudInfo, Detection, Person, RedactResult, Review, Unlocated, Usage, UsageFactor } from "../types.js";
+import { DetectionSource, EntityType } from "../types.js";
 import { uuid } from "./client.js";
 
 /** Characters per part; see the Python module for the reasoning. */
@@ -200,6 +200,50 @@ export function partKey(key: string | undefined, index: number, part: string): s
 
 type Answer = Array<[Range, RedactResult]>;  // ranges in UTF-16 units of the masked text
 
+/** `POST /v1/people/group`'s body for a document sent in parts (rules-engine#247). */
+export interface PeopleRequest {
+  names: string[];
+  parts: number[];
+  groups: Array<number | null>;
+  /** Each row's person as its part named them (rules-engine#248); absent
+   *  when no part named anyone. */
+  bases?: Array<string | null>;
+}
+
+/**
+ * The people-grouping request for a document sent in parts: `parts` holds each
+ * part's person spans, in its order, as [name, the number the part gave it, or
+ * null]. One row per (part, name), in part order, with the part's number for
+ * it; the first, should a part give one text two. The service keeps each
+ * part's grouping and joins the parts (`conformance/people_group.json`).
+ * `names` holds each part's people by number, as its answer named them: a
+ * row's person goes along as `bases`, from which the service names the people
+ * of the whole document (rules-engine#248); left out when no part named anyone.
+ */
+export function peopleRequest(
+  parts: Array<Array<[string, number | null]>>,
+  names?: Array<Map<number, string>>,
+): PeopleRequest {
+  const rows = new Map<string, [number, string, number | null]>();
+  parts.forEach((spans, part) => {
+    for (const [name, group] of spans) {
+      const k = JSON.stringify([part, name]);
+      if (!rows.has(k)) rows.set(k, [part, name, group]);
+    }
+  });
+  const all = [...rows.values()];
+  const body: PeopleRequest = { names: all.map(r => r[1]), parts: all.map(r => r[0]), groups: all.map(r => r[2]) };
+  const bases = all.map(([part, , group]) => (group === null ? undefined : names?.[part]?.get(group)) ?? null);
+  if (bases.some(b => b !== null)) body.bases = bases;
+  return body;
+}
+
+/** The service's answer to `peopleRequest` by (part, name): each person span
+ *  takes the number on its own row. Keys are `JSON.stringify([part, name])`. */
+export function peopleByRow(body: PeopleRequest, entity: number[]): Map<string, number> {
+  return new Map(body.names.map((name, i) => [JSON.stringify([body.parts[i], name]), entity[i]]));
+}
+
 interface Annotated extends Error { chunksCompleted?: number; chunksTotal?: number }
 
 /**
@@ -215,6 +259,11 @@ export async function runChunked(
   key: string | undefined,
   toOriginal: (start: number, end: number) => Range,
   TooLarge: new (...args: never[]) => Error,
+  // Numbers the people over the parts: takes peopleRequest's body, answers
+  // one number per row and the people of the document by name, or null when
+  // it could not. Without it, or on null, person spans carry no number and
+  // the result no people.
+  group?: (body: PeopleRequest) => Promise<{ entity: number[]; people: Person[] } | null>,
 ): Promise<RedactResult> {
   const { toUnit, toCp } = offsets(text);
   const protectedCps: Range[] = protectedUnits.map(([s, e]) => [toCp(s), toCp(e)]);
@@ -297,7 +346,7 @@ export async function runChunked(
     }
     throw failure;
   }
-  return merge(text, answers as Answer[], parts, options, toOriginal);
+  return merge(text, answers as Answer[], parts, options, toOriginal, group);
 }
 
 function tokensOf(results: RedactResult[]): number | null {
@@ -307,33 +356,55 @@ function tokensOf(results: RedactResult[]): number | null {
 
 const shift = (d: Detection, by: number): Detection => ({ ...d, start: d.start + by, end: d.end + by });
 
-function merge(
+async function merge(
   text: string, answers: Answer[], parts: Range[], options: ResolvedChunking,
   toOriginal: (start: number, end: number) => Range,
-): RedactResult {
+  group?: (body: PeopleRequest) => Promise<{ entity: number[]; people: Person[] } | null>,
+): Promise<RedactResult> {
+  // Every request is a part here: one the service halved answers twice, each
+  // half numbering its own people.
   const flat = answers.flat();
   const seen = new Set<string>();
-  let detections: Detection[] = [];
-  for (const [[start], result] of flat) {
+  let found: Array<[Detection, number]> = [];
+  const people: Array<Array<[string, number | null]>> = flat.map(() => []);
+  flat.forEach(([[start], result], part) => {
     for (const d of result.detections) {
-      let moved = shift(d, start);
-      // Each part numbers its people from 1 and nothing in its answer links two
-      // parts' numbers, so they are dropped; the caller numbers the people over
-      // the whole document (rules-engine#233).
-      if (moved.entity !== undefined) {
-        const { entity: _dropped, ...rest } = moved;
-        moved = rest;
+      const moved = shift(d, start);
+      // Each part numbers its people from 1. Every part's view is kept, the
+      // overlap's included: it is what links two parts' numbers
+      // (rules-engine#247).
+      if (moved.entityType === EntityType.PERSON_NAME) {
+        people[part].push([text.slice(moved.start, moved.end), moved.entity ?? null]);
       }
       const k = `${moved.start}|${moved.end}|${moved.entityType}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      detections.push(moved);
+      found.push([moved, part]);
     }
-  }
+  });
   // A span another part found whole, of the same type, is the same value seen
   // from the overlap: keep the whole one.
-  detections = detections.filter(d => !detections.some(o => o !== d && o.entityType === d.entityType
+  found = found.filter(([d]) => !found.some(([o]) => o !== d && o.entityType === d.entityType
     && o.start <= d.start && d.end <= o.end && (o.end - o.start) > (d.end - d.start)));
+  let numbers = new Map<string, number>();
+  let named: Person[] = [];
+  if (group && people.some(p => p.length > 0)) {
+    const body = peopleRequest(people, flat.map(([, r]) => new Map((r.people ?? []).map(p => [p.entity, p.name]))));
+    const answer = await group(body);
+    if (answer !== null) {
+      numbers = peopleByRow(body, answer.entity);
+      named = answer.people;
+    }
+  }
+  // A part's own numbers mean nothing in the document: a person span takes its
+  // row's number over the parts, or none (rules-engine#233).
+  const detections: Detection[] = found.map(([d, part]) => {
+    if (d.entityType !== EntityType.PERSON_NAME && d.entity === undefined) return d;
+    const { entity: _dropped, ...rest } = d;
+    const n = d.entityType === EntityType.PERSON_NAME
+      ? numbers.get(JSON.stringify([part, text.slice(d.start, d.end)])) : undefined;
+    return n === undefined ? rest : { ...rest, entity: n };
+  });
   if (options.propagate && parts.length > 1) detections.push(...propagated(text, detections));
   detections.sort((a, b) => a.start - b.start || b.end - a.end);
 
@@ -374,6 +445,7 @@ function merge(
     redactedText: text, detections, source: "cloud", degraded: false,
     inferredCountries: [], evidence: [], detectionMode: "declared", tokens: {}, exempted: [],
     cloud, review: mergeReviews(flat.map(([[s], r]) => [s, r.review ?? null] as [number, Review | null])),
+    people: named,
   };
 }
 

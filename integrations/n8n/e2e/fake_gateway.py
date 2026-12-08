@@ -63,6 +63,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {KEY}":
             return self._send(401, {"error": "invalid API key"})
         if self.path == "/v1/people/group":
+            # With `parts` and `groups` (rules-engine#247), one row per (part,
+            # name), aligned, as the gateway validates them; the numbers are
+            # still by surname.
+            parts, groups = body.get("parts"), body.get("groups")
+            if (parts is None) != (groups is None) or (
+                    parts is not None and not len(parts) == len(groups) == len(body["names"])):
+                return self._send(422, {"error": "parts and groups must have one entry per name"})
             ids = {}
             return self._send(200, {"entity": [ids.setdefault(n.split()[-1], len(ids) + 1) for n in body["names"]]})
         if self.path != "/v1/redact":

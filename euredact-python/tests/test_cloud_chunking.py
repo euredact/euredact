@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import re
+import warnings
+from pathlib import Path
 
 import pytest
 
@@ -41,16 +43,32 @@ def _document(paragraphs: int = 60) -> str:
 class _Service:
     def __init__(self, *, cap: int = 13_000, find: tuple[str, ...] = (NAME,),
                  fail_on: int | None = None, find_only_first: bool = False,
-                 entity: bool = False, people: dict[str, int] | None = None,
-                 group_status: int = 200, group_unreachable: bool = False):
-        self.cap, self.find, self.fail_on, self.entity = cap, find, fail_on, entity
+                 entity: bool | list[dict[str, int]] = False,
+                 people: dict[str, int] | None = None,
+                 rows: dict[tuple[int, str], int] | None = None,
+                 group_status: int = 200, parts_status: int = 200,
+                 group_unreachable: bool = False,
+                 named: list[dict[int, str]] | None = None,
+                 group_named: list[dict] | None = None):
+        self.cap, self.find, self.fail_on = cap, find, fail_on
+        # True: each job numbers every person 1. A list: request i's numbers
+        # by name, as the model groups the people of one part (rules-engine#247).
+        self.entity = entity
         self.find_only_first = find_only_first
         self.sent: list[dict] = []
         self.keys: list[str] = []
         # POST /v1/people/group (rules-engine#233): the numbers it answers, by
-        # name; a name it does not list is a person of its own.
+        # name; a name it does not list is a person of its own. A gateway
+        # before #247 ignores `parts` and `groups`, as pydantic does; with
+        # *rows* it answers by (part, name) as a gateway with #247 does, and
+        # *parts_status* is its answer to a request with parts.
         self.people = people or {}
-        self.group_status, self.group_unreachable = group_status, group_unreachable
+        self.rows = rows
+        self.group_status, self.parts_status = group_status, parts_status
+        self.group_unreachable = group_unreachable
+        # The service's names (rules-engine#248): request i's people by
+        # number, and the grouping's people of the whole document.
+        self.named, self.group_named = named, group_named
         self.grouped: list[dict] = []
         self.group_headers: list[dict] = []
 
@@ -66,18 +84,27 @@ class _Service:
         if self.fail_on is not None and len(self.sent) == self.fail_on:
             return httpx.Response(400, json={"error": "bad request"})
         entities = []
+        numbers = (self.entity[len(self.sent) - 1] if isinstance(self.entity, list)
+                   else {n: 1 for n in self.find} if self.entity else {})
         if not (self.find_only_first and len(self.sent) > 1):
             for needle in self.find:
                 at = text.find(needle)
                 while at >= 0:
-                    entities.append({"start": at, "end": at + len(needle), "text": needle,
-                                     "type": "PERSON_NAME", "source": "model",
-                                     "score": 0.97, "confidence": "high",
-                                     # Each job numbers its people from 1.
-                                     **({"entity": 1} if self.entity else {})})
+                    # A name inside one found already is part of it, as the
+                    # model answers: "Peeters" in "Jan Peeters" is no span.
+                    if not any(e["start"] <= at < e["end"] for e in entities):
+                        entities.append({"start": at, "end": at + len(needle), "text": needle,
+                                         "type": "PERSON_NAME", "source": "model",
+                                         "score": 0.97, "confidence": "high",
+                                         # Each job numbers its people from 1.
+                                         **({"entity": numbers[needle]} if needle in numbers else {})})
                     at = text.find(needle, at + 1)
         tokens = len(text) // 4
+        people = ({"people": [{"entity": n, "name": name}
+                              for n, name in self.named[len(self.sent) - 1].items()]}
+                  if self.named else {})
         return httpx.Response(200, json={
+            **people,
             "job_id": f"job-{len(self.sent)}", "status": "succeeded",
             "redacted_text": text, "entities": entities, "unlocated": [],
             "model_version": "euredact-4b@test",
@@ -92,6 +119,12 @@ class _Service:
             raise httpx.ConnectError("unreachable", request=request)
         if self.group_status != 200:
             return httpx.Response(self.group_status, json={"error": "nope"})
+        if "parts" in body and self.parts_status != 200:
+            return httpx.Response(self.parts_status, json={"error": "unexpected fields"})
+        named = {"people": self.group_named} if self.group_named is not None else {}
+        if "parts" in body and self.rows is not None:
+            return httpx.Response(200, json={**named, "entity": [
+                self.rows[(p, n)] for p, n in zip(body["parts"], body["names"])]})
         numbers: dict[str, int] = {}
         for name in body["names"]:
             numbers.setdefault(name, self.people.get(name, 100 + len(numbers)))
@@ -306,7 +339,8 @@ def _tokenized(text, **kw):
 
 
 def _people_service(**kw):
-    return _Service(find=("Marie Peeters", "Jan Peeters", "Peeters"), entity=True, **kw)
+    kw.setdefault("entity", True)
+    return _Service(find=("Marie Peeters", "Jan Peeters", "Peeters"), **kw)
 
 
 def test_people_are_numbered_over_the_whole_document(service):
@@ -315,8 +349,14 @@ def test_people_are_numbered_over_the_whole_document(service):
     result = _tokenized(text)
     svc = service["s"]
     assert len(result.cloud.chunks) == 2
-    # The distinct names, in document order, and nothing else.
-    assert svc.grouped == [{"names": ["Jan Peeters", "Peeters", "Marie Peeters"]}]
+    # One row per (part, name) with the part's number for it, and nothing
+    # else (rules-engine#247). This gateway ignores the parts, as one
+    # before #247 does, and numbers the names alone.
+    assert svc.grouped == [{
+        "names": ["Jan Peeters", "Peeters", "Marie Peeters", "Peeters", "Jan Peeters"],
+        "parts": [0, 0, 1, 1, 1],
+        "groups": [1, 1, 1, 1, 1],
+    }]
     assert "Idempotency-Key" not in {k.title() for k in svc.group_headers[0]}
     by_name = {}
     for d in result.detections:
@@ -331,10 +371,129 @@ def test_people_are_numbered_over_the_whole_document(service):
     assert euredact.restore(result.redacted_text, result.tokens) == text
 
 
-def test_a_name_in_the_overlap_is_sent_once(service):
+def test_a_name_is_sent_once_per_part_the_overlap_included(service):
     service["s"] = _Service(entity=True)
     _redact(_document(), tokenize=True)
-    assert service["s"].grouped == [{"names": [NAME]}]
+    [body] = service["s"].grouped
+    total = len(service["s"].sent)
+    assert body == {"names": [NAME] * total, "parts": list(range(total)), "groups": [1] * total}
+
+
+#: What the model numbers in each part of _two_parts() (rules-engine#247):
+#: part 0's "Peeters" is Jan, part 1's is Marie.
+PART_NUMBERS = [{"Jan Peeters": 1, "Peeters": 1},
+                {"Marie Peeters": 1, "Peeters": 1, "Jan Peeters": 2}]
+
+
+def _person_entities(result, text):
+    """Each person span as (name, which half of _two_parts() it is in, entity)."""
+    half = text.index("\n\n")
+    return sorted((d.text, d.start > half, d.entity) for d in result.detections
+                  if d.entity_type == EntityType.PERSON_NAME)
+
+
+def test_each_parts_grouping_is_sent_and_every_span_takes_its_rows_number(service):
+    """The model's grouping of a part survives the split: one text, two
+    people in two parts, keeps both numbers (rules-engine#247)."""
+    service["s"] = _people_service(entity=PART_NUMBERS, rows={
+        (0, "Jan Peeters"): 1, (0, "Peeters"): 1,
+        (1, "Marie Peeters"): 2, (1, "Peeters"): 2, (1, "Jan Peeters"): 1})
+    text = _two_parts()
+    result = _tokenized(text)
+    assert service["s"].grouped == [{
+        "names": ["Jan Peeters", "Peeters", "Marie Peeters", "Peeters", "Jan Peeters"],
+        "parts": [0, 0, 1, 1, 1],
+        "groups": [1, 1, 1, 1, 2],
+    }]
+    assert _person_entities(result, text) == [
+        ("Jan Peeters", False, 1), ("Jan Peeters", True, 1),
+        ("Marie Peeters", True, 2), ("Peeters", False, 1), ("Peeters", True, 2)]
+    # The tokens follow: part 0's Peeters shares Jan's id, part 1's Marie's.
+    ids = {}
+    for token, value in result.tokens.items():
+        ids.setdefault(value, set()).add(re.match(r"PERSON_NAME_[A-Z0-9]{4}", token).group(0))
+    assert len(ids["Peeters"]) == 2
+    assert ids["Peeters"] == ids["Jan Peeters"] | ids["Marie Peeters"]
+    assert euredact.restore(result.redacted_text, result.tokens) == text
+
+
+def test_each_parts_names_go_as_bases_and_the_document_gets_the_services_people(service):
+    """Each row carries its part's name for the person (`bases`); the
+    grouping answers the people of the document, which restore writes into
+    a sentence the reply changed (rules-engine#248)."""
+    service["s"] = _people_service(
+        entity=PART_NUMBERS,
+        named=[{1: "Jan Peeters"}, {1: "Marie Peeters", 2: "Jan Peeters"}],
+        rows={(0, "Jan Peeters"): 1, (0, "Peeters"): 1,
+              (1, "Marie Peeters"): 2, (1, "Peeters"): 2, (1, "Jan Peeters"): 1},
+        group_named=[{"entity": 1, "name": "Jan Peeters"}, {"entity": 2, "name": "Marie Peeters"}])
+    text = _two_parts()
+    result = _tokenized(text)
+    [body] = service["s"].grouped
+    assert body["bases"] == ["Jan Peeters", "Jan Peeters", "Marie Peeters", "Marie Peeters", "Jan Peeters"]
+    assert [(p.entity, p.name) for p in result.people] == [(1, "Jan Peeters"), (2, "Marie Peeters")]
+    jan, marie = (p.token for p in result.people)
+    assert euredact.restore(result.redacted_text, result) == text
+    reply = f"Groeten aan {jan}b en {marie}b."
+    assert euredact.restore(reply, result) == "Groeten aan Jan Peeters en Marie Peeters."
+
+
+def test_without_names_from_the_parts_no_bases_are_sent(service):
+    service["s"] = _people_service(entity=PART_NUMBERS)
+    result = _tokenized(_two_parts())
+    assert "bases" not in service["s"].grouped[0] and result.people == []
+
+
+def test_a_gateway_refusing_the_parts_gets_the_names_alone(service):
+    """An older gateway that answers 422 on `parts`: the call of 1.2.0's
+    first form, without a warning (rules-engine#247)."""
+    service["s"] = _people_service(entity=PART_NUMBERS, parts_status=422,
+                                   people={"Jan Peeters": 1, "Peeters": 2, "Marie Peeters": 3})
+    text = _two_parts()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = _tokenized(text)
+    assert [sorted(b) for b in service["s"].grouped] == [["groups", "names", "parts"], ["names"]]
+    assert service["s"].grouped[1] == {"names": ["Jan Peeters", "Peeters", "Marie Peeters"]}
+    assert _person_entities(result, text) == [
+        ("Jan Peeters", False, 1), ("Jan Peeters", True, 1),
+        ("Marie Peeters", True, 3), ("Peeters", False, 2), ("Peeters", True, 2)]
+
+
+def test_more_rows_than_the_endpoint_takes_go_as_names_alone(service, monkeypatch):
+    monkeypatch.setattr("euredact.sdk._GROUP_MAX_NAMES", 4)
+    service["s"] = _people_service(entity=PART_NUMBERS)
+    _tokenized(_two_parts())
+    # Five rows, three names: the names alone, in one call.
+    assert service["s"].grouped == [{"names": ["Jan Peeters", "Peeters", "Marie Peeters"]}]
+
+
+def test_parts_and_groups_come_together_with_one_entry_per_name():
+    from euredact.cloud.client import CloudClient
+
+    client = CloudClient(cloud_config.CloudConfig(api_key="erk_test", base_url="https://api.test"),
+                         client=httpx.Client(transport=httpx.MockTransport(lambda r: None)))
+    with pytest.raises(ValueError, match="come together"):
+        client.group_people(["Jan"], parts=[0])
+    with pytest.raises(ValueError, match="one entry per name"):
+        client.group_people(["Jan", "Piet"], parts=[0], groups=[1])
+
+
+_PEOPLE_GROUP = json.loads((Path(__file__).resolve().parents[2]
+                            / "conformance" / "people_group.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", _PEOPLE_GROUP, ids=lambda c: c["id"])
+def test_people_group_conformance(case):
+    """``conformance/people_group.json``, run by the TypeScript SDK too."""
+    from euredact.cloud.chunking import people_by_row, people_request
+
+    parts = [[(name, group) for name, group in part] for part in case["parts"]]
+    names = [{int(n): v for n, v in d.items()} for d in case["names"]] if "names" in case else None
+    body = people_request(parts, names)
+    assert body == case["request"]
+    numbers = people_by_row(body, case["entity"])
+    assert [[numbers[(i, name)] for name, _ in part] for i, part in enumerate(parts)] == case["numbered"]
 
 
 @pytest.mark.parametrize("failure", [{"group_status": 404}, {"group_status": 500},
