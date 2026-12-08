@@ -6106,6 +6106,81 @@
       }
     },
     {
+      "id": "pl-nrb-grouped-with-a-no-break-space",
+      "text": "Numer konta: 79\u00a02949\u00a04537\u00a01102\u00a09111\u00a04039\u00a03962",
+      "countries": null,
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u00a02949\u00a04537\u00a01102\u00a09111\u00a04039\u00a03962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-narrow-no-break-space",
+      "text": "Numer konta: 79\u202f2949\u202f4537\u202f1102\u202f9111\u202f4039\u202f3962",
+      "countries": null,
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u202f2949\u202f4537\u202f1102\u202f9111\u202f4039\u202f3962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-vertical-tab",
+      "text": "Numer konta: 79\u000b2949\u000b4537\u000b1102\u000b9111\u000b4039\u000b3962",
+      "countries": null,
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u000b2949\u000b4537\u000b1102\u000b9111\u000b4039\u000b3962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-tab",
+      "text": "Numer konta: 79\t2949\t4537\t1102\t9111\t4039\t3962",
+      "countries": [
+        "PL"
+      ],
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\t2949\t4537\t1102\t9111\t4039\t3962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-grouped-with-a-figure-space",
+      "text": "Numer konta: 79\u20072949\u20074537\u20071102\u20079111\u20074039\u20073962",
+      "countries": [
+        "PL"
+      ],
+      "mustDetect": {
+        "BANK_ACCOUNT": [
+          "79\u20072949\u20074537\u20071102\u20079111\u20074039\u20073962"
+        ]
+      },
+      "expectRedactedText": "Numer konta: [BANK_ACCOUNT]",
+      "notes": "rules-engine#202: the groups were joined by a literal space only; a no-break space left 20 of the 26 digits readable and two groups masked as a phone."
+    },
+    {
+      "id": "pl-nrb-not-across-line-breaks",
+      "text": "Numer konta: 79\n2949\n4537\n1102\n9111\n4039\n3962",
+      "countries": [
+        "PL"
+      ],
+      "mustNotDetect": [
+        "BANK_ACCOUNT"
+      ],
+      "notes": "rules-engine#202: guard; any space but a line break joins the groups, so 26 digits from separate lines are no account number."
+    },
+    {
       "id": "pl-nrb-bad-check-digits-is-not-an-account",
       "text": "Nr rachunku: 27 7951 1522 6129 0981 9561 1337",
       "countries": [

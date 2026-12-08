@@ -242,6 +242,14 @@ narrative lives. Sections here use that vocabulary
   TAX_ID), and a Cypriot TIC behind the bare `TIC:` is TAX_ID under
   `countries=["CY"]` (it was NATIONAL_ID).
 
+- **Polish account numbers grouped with no-break spaces** *(rules-engine#202)*.
+  An NRB (`79 2949 4537 1102 9111 4039 3962`) whose groups were joined by a
+  no-break space, a narrow no-break space, a tab, a vertical tab or a figure
+  space, as PDFs and word processors write it, did not match its pattern,
+  which took only an ordinary space: two groups were masked as a phone and 20
+  of the 26 digits stayed readable. Any space but a line break now joins the
+  groups, so the number is one BANK_ACCOUNT. Since 1.0.0.
+
 - **Greek landlines with a five-digit area code** *(rules-engine#239)*. A
   provincial landline written as its area code and a space, `26510 74219` or
   `Τηλ. κλινικής: 27213 63210`, matched no pattern and stayed in clear; in
