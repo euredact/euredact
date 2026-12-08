@@ -27,6 +27,75 @@ import type { RawMatch } from "./suppressors.js";
 
 export type { RawMatch };
 
+// Python's \b is Unicode-aware and JavaScript's is ASCII-only, even with the
+// `u` flag. The Python engine rewrites each \b by what sits next to it
+// (matchers.py, _ascii_word_boundaries): next to a digit, an ASCII lookaround,
+// which is what \b already is here; next to anything else, its own Unicode \b.
+// This SDK kept the ASCII \b there, so it found a boundary inside a word at
+// every non-ASCII letter: a VIN in "VERLÄNGERUNGSVERFAHREN", a Swedish plate
+// in "DOWÓDCA 114" (rules-engine#224). The rewrite below reads every \b as
+// Python does.
+const ASCII_WORD = "0-9A-Za-z_";
+/** Python's Unicode \w: letters, numbers and the underscore. */
+const UNICODE_WORD = String.raw`[\p{L}\p{N}_]`;
+const UNICODE_BOUNDARY = `(?:(?<=${UNICODE_WORD})(?!${UNICODE_WORD})|(?<!${UNICODE_WORD})(?=${UNICODE_WORD}))`;
+
+/** Does the pattern element starting at `source[i]` match only digits? */
+function digitOnlyElement(source: string, i: number): boolean {
+  if (source.startsWith(String.raw`\d`, i)) return true;
+  if (i >= source.length || source[i] !== "[") return false;
+  const close = source.indexOf("]", i + 1);
+  if (close < 0) return false;
+  const body = source.slice(i + 1, close);
+  return body.length > 0 && !body.startsWith("^") && [...body].every((c) => /[0-9]/.test(c) || c === "-");
+}
+
+/** Looking left from `source[i]`, skip a quantifier and test the element. */
+function precedingElementIsDigits(source: string, i: number): boolean {
+  let j = i - 1;
+  if (j >= 0 && source[j] === "}") {
+    const brace = source.lastIndexOf("{", j);
+    if (brace < 0) return false;
+    j = brace - 1;
+  } else if (j >= 0 && "+*?".includes(source[j])) {
+    j -= 1;
+  }
+  if (j < 0) return false;
+  if (source[j] === "]") {
+    const open = source.lastIndexOf("[", j);
+    return open >= 0 && digitOnlyElement(source, open);
+  }
+  return j >= 1 && source[j - 1] === "\\" && source[j] === "d";
+}
+
+/**
+ * `pattern` with each \b read as the Python engine reads it. Escaped
+ * backslashes and character classes, where \b is a backspace, are skipped.
+ */
+export function pythonWordBoundaries(pattern: string): string {
+  let out = "";
+  let inClass = false;
+  for (let i = 0; i < pattern.length;) {
+    const ch = pattern[i];
+    if (ch === "\\" && i + 1 < pattern.length) {
+      if (pattern[i + 1] === "b" && !inClass) {
+        if (digitOnlyElement(pattern, i + 2)) out += `(?<![${ASCII_WORD}])`;
+        else if (precedingElementIsDigits(pattern, i)) out += `(?![${ASCII_WORD}])`;
+        else out += UNICODE_BOUNDARY;
+      } else {
+        out += pattern.slice(i, i + 2);
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
 interface CompiledPattern {
   regex: RegExp;
   patternDef: PatternDef;
@@ -38,7 +107,7 @@ export class MultiPatternMatcher {
   private compiled = false;
 
   addPattern(patternDef: PatternDef, countryCode: string): void {
-    const regex = new RegExp(patternDef.pattern, "gu");
+    const regex = new RegExp(pythonWordBoundaries(patternDef.pattern), "gu");
     this.patterns.push({ regex, patternDef, countryCode });
     this.compiled = false;
   }
@@ -58,9 +127,7 @@ export class MultiPatternMatcher {
 
   addCountry(config: CountryConfig): void {
     for (const pdef of config.patterns) {
-      // Convert Python-style \b word boundaries — JS handles them natively
-      // But we need the 'u' flag for Unicode support
-      const regex = new RegExp(pdef.pattern, "gu");
+      const regex = new RegExp(pythonWordBoundaries(pdef.pattern), "gu");
       this.patterns.push({ regex, patternDef: pdef, countryCode: config.code });
     }
     this.compiled = false;

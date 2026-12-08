@@ -222,6 +222,18 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **The same detections as the Python SDK next to non-ASCII letters**
+  *(rules-engine#224)*. JavaScript's `\b` is ASCII-only, so this SDK saw a
+  word boundary inside a word at every non-ASCII letter: a VIN in
+  `VERLÄNGERUNGSVERFAHREN`, a Swedish plate in `DOWÓDCA 114`, a Luxembourg
+  postal code in `DĖL 2023`. Python reads `\b` as Unicode next to letters and
+  as ASCII next to digits; the patterns are now compiled to the same reading.
+  Two label checks had the same gap: the reference label `Ärendenummer` and
+  the amount labels `Částka` and `Összeg` were not seen, and an ordinary word
+  outside Latin-1 (`pieslēgšanās`) after an equals sign was a SECRET. On
+  7,000 sampled documents the two SDKs differed on 7; none of those
+  differences is left.
+
 - **Greek landlines with a five-digit area code** *(rules-engine#239)*. A
   provincial landline written as its area code and a space, `26510 74219` or
   `Τηλ. κλινικής: 27213 63210`, matched no pattern and stayed in clear; in

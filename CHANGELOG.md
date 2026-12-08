@@ -46,6 +46,7 @@ which both test suites run.
 
 ### Fixed
 
+- TypeScript only: the same detections as the Python SDK next to non-ASCII letters. Its ASCII-only `\b` found word boundaries inside words (a VIN in `VERLÄNGERUNGSVERFAHREN`, a plate in `DOWÓDCA 114`) and missed labels starting with one (`Ärendenummer`, `Částka`); an ordinary non-Latin-1 word after `=` was a SECRET. *(rules-engine#224)*
 - A Greek landline written with a five-digit area code and a space (`26510 74219`) is masked as PHONE; it was left in clear, or only its second half masked as a postal code. *(rules-engine#239)*
 - Greek and Cypriot documents: a mobile grouped 4+6 is PHONE (was SSN); the Cypriot TIC behind its tax label is TAX_ID; customer codes, employer register, unemployment card, asset and bar numbers behind their Greek labels are INTERNAL_ID; drug and lab values before a unit, doses in IU, Windows event numbers and ticket numbers are no longer masked; an IP address on an auth log line is IP_ADDRESS, not SECRET. *(rules-engine#238)*
 - The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*

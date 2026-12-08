@@ -15,6 +15,61 @@
   },
   "cases": [
     {
+      "id": "no-vin-inside-a-word-after-a-non-ascii-capital",
+      "text": "KYC-Status: ABGESCHLOSSEN \u2013 VERL\u00c4NGERUNGSVERFAHREN ANSTEHEND",
+      "countries": null,
+      "mustNotDetect": [
+        "VIN"
+      ],
+      "expectRedactedText": "KYC-Status: ABGESCHLOSSEN \u2013 VERL\u00c4NGERUNGSVERFAHREN ANSTEHEND",
+      "notes": "rules-engine#224: TypeScript's ASCII \\b saw a boundary after \u00c4 and masked the 17 letters after it as a VIN; Python's Unicode \\b did not."
+    },
+    {
+      "id": "no-vin-after-a-leading-umlaut",
+      "text": "\u00c4NDERUNGSDATENSATZ NR. 2024-1047",
+      "countries": null,
+      "mustNotDetect": [
+        "VIN"
+      ],
+      "notes": "rules-engine#224: the same, at the start of the word."
+    },
+    {
+      "id": "a-latvian-word-after-an-equals-sign-is-no-secret",
+      "text": "2026-03-02 auth method=Smart-ID msg=\"piesl\u0113g\u0161an\u0101s veiksm\u012bga\"",
+      "countries": null,
+      "mustNotDetect": [
+        "SECRET"
+      ],
+      "notes": "rules-engine#224: an ordinary word in any script is no secret; TypeScript's letter test stopped at \u0113."
+    },
+    {
+      "id": "no-plate-inside-a-polish-capitalised-heading",
+      "text": "DOW\u00d3DCA 114 BATALIONU",
+      "countries": null,
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#224: TypeScript read \"DCA 114\" after \u00d3 as a Swedish plate."
+    },
+    {
+      "id": "a-swedish-case-number-behind-arendenummer-is-no-phone",
+      "text": "\u00c4rendenummer: 25-418377",
+      "countries": null,
+      "mustNotDetect": [
+        "PHONE"
+      ],
+      "notes": "rules-engine#224: the reference label starts with \u00c4, which TypeScript's \\b could not see before."
+    },
+    {
+      "id": "no-postal-code-inside-a-lithuanian-heading",
+      "text": "SUSITARIMAS D\u0116L 2023 M. KOVO 6 D.",
+      "countries": null,
+      "mustNotDetect": [
+        "POSTAL_CODE"
+      ],
+      "notes": "rules-engine#224: TypeScript read \"L 2023\" after \u0116 as a Luxembourg postal code."
+    },
+    {
       "id": "de-plate-icd10-bare",
       "text": "ICD-10",
       "countries": [
