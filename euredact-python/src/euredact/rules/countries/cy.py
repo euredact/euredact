@@ -55,4 +55,16 @@ class CYConfig(CountryConfig):
             PatternDef(entity_type=EntityType.POSTAL_CODE,
                        pattern=r"(?<=, )[1-9]\d{3}(?= [A-Z])",
                        validator=None, description="Cypriot postal code — address structure"),
+            # The identity card and the social-insurance number have no shape
+            # of their own: seven digits, behind their labels only
+            # (rules-engine#236).
+            PatternDef(entity_type=EntityType.NATIONAL_ID, pattern=r"\b\d{7}\b",
+                       validator=None, description="Cypriot identity card — 7 digits, behind its label",
+                       context_keywords=["ταυτότητας", "ταυτοτητας", "identity card"],
+                       requires_context=True),
+            PatternDef(entity_type=EntityType.SSN, pattern=r"\b\d{7,8}\b",
+                       validator=None, description="Cypriot social insurance number — 7 or 8 digits, behind its label",
+                       context_keywords=["κοινωνικών ασφαλίσεων", "κοινωνικων ασφαλισεων",
+                                         "κοινωνικής ασφάλισης", "κοινωνικης ασφαλισης", "social insurance"],
+                       requires_context=True),
         ]

@@ -46,6 +46,7 @@ which both test suites run.
 
 ### Fixed
 
+- Greek and Cypriot identifiers behind their labels are masked: the Greek identity card, plates in Greek capitals, passport, driving licence, ΕΦΚΑ/ΙΚΑ number and a postal code behind `ΤΚ`; the Cypriot identity card and social-insurance number. An AMKA with a failing check digit behind its label is NATIONAL_ID, and a Cypriot TIC behind `TIC:` is TAX_ID under `countries=["CY"]`. *(rules-engine#236)*
 - A Polish account number (NRB) grouped with no-break spaces, narrow no-break spaces, tabs or other spaces but a line break is one BANK_ACCOUNT; two of its groups were masked as a phone and the rest left readable. *(rules-engine#202)*
 - A Greek landline written with a five-digit area code and a space (`26510 74219`) is masked as PHONE; it was left in clear, or only its second half masked as a postal code. *(rules-engine#239)*
 - Greek and Cypriot documents: a mobile grouped 4+6 is PHONE (was SSN); the Cypriot TIC behind its tax label is TAX_ID; customer codes, employer register, unemployment card, asset and bar numbers behind their Greek labels are INTERNAL_ID; drug and lab values before a unit, doses in IU, Windows event numbers and ticket numbers are no longer masked; an IP address on an auth log line is IP_ADDRESS, not SECRET. *(rules-engine#238)*

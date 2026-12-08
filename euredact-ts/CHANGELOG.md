@@ -222,6 +222,26 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Greek and Cypriot identifiers behind their labels** *(rules-engine#236)*.
+  Each of these was left in clear, even well-formed:
+  - Greek: the identity card behind `ΑΔΤ` or `Δελτίου Ταυτότητας` (`ΑΗ 527194`,
+    NATIONAL_ID), a plate in Greek capitals behind `αρ. κυκλοφορίας` or
+    `πινακίδα` (`ΙΚΗ-4521`, LICENSE_PLATE), the passport behind `Διαβατηρίου`
+    (`AN4829153`, PASSPORT), the driving licence behind `Άδεια οδήγησης`
+    (nine digits, DRIVERS_LICENSE), the social-insurance number behind
+    `ΑΜ ΕΦΚΑ` or `AM IKA` (seven digits, SSN), and a postal code behind `ΤΚ`
+    written without its dots.
+  - Cypriot: the identity card behind `Αρ. Ταυτότητας` (seven digits,
+    NATIONAL_ID) and the social-insurance number behind `Κοινωνικών
+    Ασφαλίσεων` (SSN).
+
+  None has a checksum, and each shape is too common to mask bare (three
+  capitals and four digits is also a ministerial decision number), so each
+  pattern needs its label. Two types are corrected too: an AMKA whose Luhn
+  digit fails, behind `ΑΜΚΑ` or `Α.Μ.Κ.Α.`, is NATIONAL_ID (it was PHONE or
+  TAX_ID), and a Cypriot TIC behind the bare `TIC:` is TAX_ID under
+  `countries=["CY"]` (it was NATIONAL_ID).
+
 - **Polish account numbers grouped with no-break spaces** *(rules-engine#202)*.
   An NRB (`79 2949 4537 1102 9111 4039 3962`) whose groups were joined by a
   no-break space, a narrow no-break space, a tab, a vertical tab or a figure

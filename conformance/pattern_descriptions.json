@@ -109,7 +109,8 @@
    "Cypriot IBAN — grouped"
   ],
   "NATIONAL_ID": [
-   "Cypriot TIC / ID — 8 digits + letter"
+   "Cypriot TIC / ID — 8 digits + letter",
+   "Cypriot identity card — 7 digits, behind its label"
   ],
   "PHONE": [
    "Cypriot international phone — +357",
@@ -120,6 +121,9 @@
   "POSTAL_CODE": [
    "Cypriot postal code — 4 digits",
    "Cypriot postal code — address structure"
+  ],
+  "SSN": [
+   "Cypriot social insurance number — 7 or 8 digits, behind its label"
   ],
   "TAX_ID": [
    "Cypriot TIC — 8 digits + letter, behind a tax label"
@@ -248,8 +252,18 @@
    "Greek IBAN — compact",
    "Greek IBAN — grouped"
   ],
+  "DRIVERS_LICENSE": [
+   "Greek driving licence — 9 digits, behind its label"
+  ],
+  "LICENSE_PLATE": [
+   "Greek license plate — 3 letters + 4 digits, behind its label"
+  ],
   "NATIONAL_ID": [
-   "Greek AMKA — 11 digits with Luhn check"
+   "Greek AMKA — 11 digits with Luhn check",
+   "Greek identity card (ΑΔΤ) — 2 letters + 6 digits, behind its label"
+  ],
+  "PASSPORT": [
+   "Greek passport — 2 letters + 7 digits, behind its label"
   ],
   "PHONE": [
    "Greek international phone — +30",
@@ -261,6 +275,9 @@
   ],
   "POSTAL_CODE": [
    "Greek postal code — XXX XX"
+  ],
+  "SSN": [
+   "Greek social insurance number (ΑΜ ΕΦΚΑ / ΙΚΑ) — 7 digits, behind its label"
   ],
   "TAX_ID": [
    "Greek AFM — 9 digits with mod-11 check"
