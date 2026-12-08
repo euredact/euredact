@@ -219,6 +219,14 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **The review follows the caller's allowlists and excluded types**
+  *(rules-engine#203)*. In cloud mode `review.uncertain` listed a value the
+  caller had allowlisted (`allowlist`, `allowlist_domains`, `allow_patterns`)
+  or a type they had excluded, so a review queue built on it showed what the
+  caller had said to leave alone. Its spans now go through the same filters
+  as the detections. The rest of the review (score, recommendation, flags)
+  is the service's, unchanged.
+
 - **Greek and Cypriot identifiers behind their labels** *(rules-engine#236)*.
   Each of these was left in clear, even well-formed:
   - Greek: the identity card behind `ΑΔΤ` or `Δελτίου Ταυτότητας` (`ΑΗ 527194`,

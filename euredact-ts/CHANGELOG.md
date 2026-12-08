@@ -222,6 +222,14 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **The review follows the caller's allowlists and excluded types**
+  *(rules-engine#203)*. In cloud mode `review.uncertain` listed a value the
+  caller had allowlisted (`allowlist`, `allowlistDomains`, `allowPatterns`)
+  or a type they had excluded, so a review queue built on it showed what the
+  caller had said to leave alone. Its spans now go through the same filters
+  as the detections. The rest of the review (score, recommendation, flags)
+  is the service's, unchanged.
+
 - **The same detections as the Python SDK next to non-ASCII letters**
   *(rules-engine#224)*. JavaScript's `\b` is ASCII-only, so this SDK saw a
   word boundary inside a word at every non-ASCII letter: a VIN in
