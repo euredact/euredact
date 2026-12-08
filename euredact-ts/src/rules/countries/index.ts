@@ -661,7 +661,8 @@ const PL: CountryConfig = {
     p(EntityType.IBAN, String.raw`\bPL\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b`, "iban"),
     p(EntityType.IBAN, String.raw`\bPL\d{26}\b`, "iban"),
     // NRB, the domestic account number: the IBAN without "PL" (rules-engine#93).
-    p(EntityType.BANK_ACCOUNT, String.raw`\b\d{2}(?: ?\d{4}){6}\b`, "polish_nrb", "Polish NRB"),
+    // Any space but a line break between the groups (rules-engine#202).
+    p(EntityType.BANK_ACCOUNT, String.raw`\b\d{2}(?:[^\S\r\n]?\d{4}){6}\b`, "polish_nrb", "Polish NRB"),
     p(EntityType.VAT, String.raw`\bPL[\s.]?\d{10}\b`),
     p(EntityType.PHONE, String.raw`\b[5-8]\d{2}[\s\-]?\d{3}[\s\-]?\d{3}\b`),
     p(EntityType.PHONE, String.raw`\b[5-8]\d{8}\b`),
