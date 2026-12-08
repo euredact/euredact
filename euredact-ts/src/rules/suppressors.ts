@@ -70,8 +70,10 @@ function currencyTail(before: string): string {
   while (i > 0 && isHorizontalSpace(before.charCodeAt(i - 1))) i--;
   return before.slice(Math.max(0, i - 12));
 }
+// Python's \b and \w are Unicode: "Částka" and "Összeg" start with a letter
+// JavaScript's \b cannot see (rules-engine#224).
 const AMOUNT_LABEL_BEFORE =
-  /\b(?:Montant|Beløb|Summa|Summe|Bedrag|Amount|Total|TTC|inkl|Upphæð|Importe|Importo|Valore|Wartość|Kwota|Částka|Összeg|Sum|Beloop|Prix|Preis|Price|Loyer|Miete|Huur|Rent|Betrag)(?:\s+\w+)?\s*:?\s*$/i; // second word separate: not "Rent"+"enversicherungsnummer" (rules-engine#111)
+  /(?<![\p{L}\p{N}_])(?:Montant|Beløb|Summa|Summe|Bedrag|Amount|Total|TTC|inkl|Upphæð|Importe|Importo|Valore|Wartość|Kwota|Částka|Összeg|Sum|Beloop|Prix|Preis|Price|Loyer|Miete|Huur|Rent|Betrag)(?:\s+[\p{L}\p{N}_]+)?\s*:?\s*$/iu; // second word separate: not "Rent"+"enversicherungsnummer" (rules-engine#111)
 
 // Use Unicode-aware word boundary via \p{L} negative lookahead instead of \b
 // because JS \b is ASCII-only and fails on Unicode letters (e.g. "München" → \bm\b matches M before ü)
@@ -80,7 +82,9 @@ const AMOUNT_LABEL_BEFORE =
 const UNIT_AFTER = /^[ \t]*(?:bytes?|octets?|KiB|MiB|GiB|TiB|kg|km|cm|mm|m[²³]|ml|mg|GB|MB|KB|TB|%|jaar|maanden|weken|dagen|uur|minuten|seconden|stuks|st(?![a-zA-Z\u00C0-\u024F\u0400-\u04FF])(?!\.\s*[A-ZÄÖÜÅÆØÁÉÍÓÚ])|pcs|pieces|ans|mois|semaines|jours|heures|Jahre|Monate|Wochen|Tage|Stunden)(?![a-zA-Z\u00C0-\u024F\u0400-\u04FF])/i;
 
 // Same missing-boundary flaw: "ref" matched the tail of "kortref".
-const REFERENCE_BEFORE = /\b(?:dossier|ref\.?|referentie|reference|référence|factuurnummer|invoice\s*(?:nr|number|no)?|bestelnummer|order\s*(?:nr|number|no)?|kenmerk|ordernummer|Aktenzeichen|numéro\s*de\s*(?:dossier|facture|commande)|bestellnummer|Rechnungsnummer|artikelnr|article\s*no|contract\s*(?:nr|number|no)?|pagina|page|Seite|blz\.?|Facture\s*n[°o]?|Faktura\s*n[°or]\.?|Lasku\s*n[°or]o?\.?|Rechnung\s*(?:Nr|n[°o])?|faktura\s*(?:nr|n[°o])?|bestilling\s*(?:nr|n[°o])?|bestelling\s*n[°or]\.?|Reikningur\s*nr|ticket|incident\s*(?:report|nr|no)?|case\s*(?:nr|no|id)?|zaaknummer|meldingsnummer|Vorgangsnummer|Vorgang|Störungsmeldung|saksnummer|ärendenummer|sagsnummer|asianumero|ordre(?:nummer|\s*nr\.?)?|fakturanummer|fakturanr\.?|kunde(?:nummer|\s*nr\.?)|journal(?:nummer|\s*nr\.?)|j\.\s*nr\.?|sag(?:snr\.?|s?\s*nr\.?)?|Factuur\s*n[ro]?\.?|Nota\s*n[ro]?\.?)\s*[:.#]?\s*$/i;
+// A lookbehind for Python's Unicode \b: "Ärendenummer" starts with a letter
+// JavaScript's \b cannot see (rules-engine#224).
+const REFERENCE_BEFORE = /(?<![\p{L}\p{N}_])(?:dossier|ref\.?|referentie|reference|référence|factuurnummer|invoice\s*(?:nr|number|no)?|bestelnummer|order\s*(?:nr|number|no)?|kenmerk|ordernummer|Aktenzeichen|numéro\s*de\s*(?:dossier|facture|commande)|bestellnummer|Rechnungsnummer|artikelnr|article\s*no|contract\s*(?:nr|number|no)?|pagina|page|Seite|blz\.?|Facture\s*n[°o]?|Faktura\s*n[°or]\.?|Lasku\s*n[°or]o?\.?|Rechnung\s*(?:Nr|n[°o])?|faktura\s*(?:nr|n[°o])?|bestilling\s*(?:nr|n[°o])?|bestelling\s*n[°or]\.?|Reikningur\s*nr|ticket|incident\s*(?:report|nr|no)?|case\s*(?:nr|no|id)?|zaaknummer|meldingsnummer|Vorgangsnummer|Vorgang|Störungsmeldung|saksnummer|ärendenummer|sagsnummer|asianumero|ordre(?:nummer|\s*nr\.?)?|fakturanummer|fakturanr\.?|kunde(?:nummer|\s*nr\.?)|journal(?:nummer|\s*nr\.?)|j\.\s*nr\.?|sag(?:snr\.?|s?\s*nr\.?)?|Factuur\s*n[ro]?\.?|Nota\s*n[ro]?\.?)\s*[:.#]?\s*$/iu;
 
 // "#" before a number marks a reference in every language in scope — a ticket,
 // an order, a line item — and never a postcode or a national identifier.
@@ -350,12 +354,21 @@ function suppressSecretNotASecret(text: string, match: RawMatch): boolean {
   if (HYPHENATED_WORDS.test(bare)) return true;
   if (SECRET_NAME_SHAPES.test(bare) || CONNECTION_WITH_REFERENCE.test(bare)) return true;
   if (COMPOUND.test(bare) && !NAME_PAIR.test(bare)) return true;
-  const alpha = /^[A-Za-zÀ-ÿ]+$/.test(bare);
-  const oneWord =
-    bare === bare.toLowerCase() ||
-    (bare.slice(0, 1) === bare.slice(0, 1).toUpperCase() &&
-      bare.slice(1) === bare.slice(1).toLowerCase());
-  return alpha && oneWord;
+  // Python's isalpha(), islower() and isupper(): any script, not Latin-1 only.
+  // "pieslēgšanās" was a word in Python and a secret here (rules-engine#224).
+  const first = [...bare][0] ?? "";
+  const rest = bare.slice(first.length);
+  return /^\p{L}+$/u.test(bare) && (isLower(bare) || (isUpper(first) && isLower(rest)));
+}
+
+/** Python's str.islower(): has a cased character and no upper-case one. */
+function isLower(s: string): boolean {
+  return s === s.toLowerCase() && s !== s.toUpperCase();
+}
+
+/** Python's str.isupper(): has a cased character and no lower-case one. */
+function isUpper(s: string): boolean {
+  return s === s.toUpperCase() && s !== s.toLowerCase();
 }
 
 /**
