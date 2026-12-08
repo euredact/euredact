@@ -353,6 +353,27 @@ export interface RedactResult {
    *  {@link Review}. Absent for a rules-only result, `null` when the service
    *  sends none. */
   review?: Review | null;
+  /**
+   * The people the tokens label and the name to restore each by: the person's
+   * full name without titles, as the service decided it. With `tokenize` and
+   * `groupNames` in cloud mode; absent otherwise, and without a person the
+   * service named no one. `restore()` given the result writes these names into
+   * sentences the reply changed (rules-engine#248). Personal data, as the
+   * token mapping is.
+   */
+  people?: Person[];
+}
+
+/** One person of a tokenized cloud result and the name to restore them by
+ *  (`RedactResult.people`, rules-engine#248). */
+export interface Person {
+  /** The person's number, as on `Detection.entity`. */
+  entity: number;
+  /** The person's full name without titles, as the service decided it. */
+  name: string;
+  /** The person's token without a form letter, `PERSON_NAME_K7Q2`; set by the
+   *  SDK when it labels the person. */
+  token?: string;
 }
 
 /** A custom pattern as registered, from `customPatterns()` (rules-engine#223). */

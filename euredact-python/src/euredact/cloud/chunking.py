@@ -31,6 +31,7 @@ from euredact.types import (
     CloudInfo,
     Detection,
     EntityType,
+    Person,
     RedactResult,
     Review,
     Unlocated,
@@ -227,7 +228,8 @@ def _shift(d: Detection, by: int) -> Detection:
     return replace(d, start=d.start + by, end=d.end + by)
 
 
-def people_request(parts: Sequence[Sequence[tuple[str, int | None]]]) -> dict:
+def people_request(parts: Sequence[Sequence[tuple[str, int | None]]],
+                   names: Sequence[Mapping[int, str]] | None = None) -> dict:
     """``POST /v1/people/group``'s body for a document sent in parts
     (rules-engine#247).
 
@@ -235,15 +237,23 @@ def people_request(parts: Sequence[Sequence[tuple[str, int | None]]]) -> dict:
     the part gave it, or None). One row per (part, name), in part order, with
     the part's number for it; the first, should a part give one text two. The
     service keeps each part's grouping and joins the parts
-    (``conformance/people_group.json``).
+    (``conformance/people_group.json``). *names* holds each part's people by
+    number, as its answer named them: a row's person goes along as ``bases``,
+    from which the service names the people of the whole document
+    (rules-engine#248); left out when no part named anyone.
     """
     rows: dict[tuple[int, str], int | None] = {}
     for part, spans in enumerate(parts):
         for name, group in spans:
             rows.setdefault((part, name), group)
-    return {"names": [name for _, name in rows],
-            "parts": [part for part, _ in rows],
-            "groups": list(rows.values())}
+    body: dict = {"names": [name for _, name in rows],
+                  "parts": [part for part, _ in rows],
+                  "groups": list(rows.values())}
+    bases = [None if group is None or names is None else names[part].get(group)
+             for (part, _), group in rows.items()]
+    if any(b is not None for b in bases):
+        body["bases"] = bases
+    return body
 
 
 def people_by_row(body: Mapping[str, list],
@@ -263,16 +273,17 @@ def run(
     key: str | None,
     to_original: Callable[[int, int], tuple[int, int]],
     too_large: type[Exception],
-    group: Callable[[dict], Sequence[int] | None] | None = None,
+    group: Callable[[dict], tuple[Sequence[int], list[Person]] | None] | None = None,
 ) -> RedactResult:
     """Send *text* in parts and merge the answers into one result over *text*.
 
     *send(part, idempotency_key)* is one cloud request. Offsets in the result,
     and in ``cloud.chunks`` before :func:`to_original` maps them, are in *text*.
     *group(body)* numbers the people over the parts: it takes
-    :func:`people_request`'s body and answers one number per row, or None when
-    it could not. Without it, or when it answers None, person spans carry no
-    number.
+    :func:`people_request`'s body and answers one number per row and the
+    people of the document by name, or None when it could not. Without it, or
+    when it answers None, person spans carry no number and the result no
+    people.
     """
     parts = plan(text, protected, options.max_chars, options.overlap_chars,
                  options.splitter)
@@ -392,11 +403,14 @@ def _merge(text, answers, parts, options, to_original, group=None) -> RedactResu
                    for o, _ in found)
     ]
     numbers: dict[tuple[int, str], int] = {}
+    named: list[Person] = []
     if group is not None and any(people):
-        body = people_request(people)
+        named_by_part = [{p.entity: p.name for p in r.people} for _, r in flat]
+        body = people_request(people, named_by_part)
         answer = group(body)
         if answer is not None:
-            numbers = people_by_row(body, answer)
+            numbers = people_by_row(body, answer[0])
+            named = list(answer[1])
     # A part's own numbers mean nothing in the document: a person span takes
     # its row's number over the parts, or none (rules-engine#233).
     detections: list[Detection] = []
@@ -444,6 +458,7 @@ def _merge(text, answers, parts, options, to_original, group=None) -> RedactResu
     return RedactResult(
         redacted_text=text, detections=detections, source="cloud", cloud=cloud,
         review=_merge_reviews([(s, r.review) for (s, _e), r in flat]),
+        people=named,
     )
 
 

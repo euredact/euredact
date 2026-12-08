@@ -42,7 +42,7 @@ Each output item keeps the input item's fields and adds the result. The
 | **Countries** | Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
 | **Replacement** | Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
 | **Same Token in Every Item** | Redact, tokens | Derives each token from the credential's token key. One value then gets the same token in every item and every execution, so mappings from several items or chat turns can be merged. |
-| **Tokens** | Restore | The mapping a Redact step output. Default `{{ $json.tokens }}`; with steps in between, `{{ $('Redact').item.json.tokens }}`, by the Redact node's name. |
+| **Tokens** | Restore | The Redact step's whole output, `{{ $('Redact').item.json }}` by the Redact node's name, or only its mapping, `{{ $('Redact').item.json.tokens }}`. With the whole output, a sentence the reply changed gets each person's full name; with the mapping, every value comes back exactly. Default `{{ $json.tokens }}`. |
 
 Options:
 
@@ -66,10 +66,18 @@ data, then restores it in the answer:
    carries `tokens`.
 2. Your **LLM** node answers using the tokens.
 3. **euRedact** Restore, Text `{{ $json.output }}`, Tokens
-   `{{ $('euRedact').item.json.tokens }}`: the answer with the real values back.
+   `{{ $('euRedact').item.json }}`: the answer with the real values back.
 
-The mapping holds the original values. It stays in your workflow's data, so
-treat it like the original text.
+Restore puts back one name per person, the full name without titles, where
+the LLM wrote or changed the sentence: it cannot know which form of a name
+(`PERSON_NAME_K7Q2a`, `…b`) fits a sentence of its own. A sentence the
+redacted text has word for word gets every value back exactly as it was. In
+Cloud mode, Redact writes `people` beside `tokens`: each person's name as the
+service decided it. Given only the mapping, Restore puts every form back
+exactly, wherever it stands.
+
+The mapping and `people` hold the original values. They stay in your
+workflow's data, so treat them like the original text.
 
 ## Credentials
 

@@ -238,3 +238,31 @@ test("a long document's people go to the grouping with each part's numbers", asy
   assert.deepEqual(group.map((call) => call.body), [{ names: ["Bas Verhoeven", "Bas Verhoeven"], parts: [0, 1], groups: [1, 1] }]);
   assert.ok(!out.json.redacted.includes("Bas Verhoeven"));
 });
+
+test("Restore given the Redact output names a person in full where the reply changed the sentence", async () => {
+  // rules-engine#248: one person in two forms, named by the service.
+  const text = "Bas Verhoeven belde. Verhoeven komt dinsdag.";
+  const svc = {
+    calls: [],
+    handler: async (credential, options) => {
+      svc.calls.push(options);
+      const entities = [["Bas Verhoeven", 0], ["Verhoeven", 21]].map(([value, start]) => ({
+        start, end: start + value.length, text: value, type: "PERSON_NAME", source: "model", entity: 1 }));
+      return { statusCode: 200, headers: {}, body: { job_id: "job-1", status: "succeeded", redacted_text: options.body.text,
+        entities, unlocated: [], people: [{ entity: 1, name: "Bas Verhoeven" }] } };
+    },
+  };
+  const c = context([{}], { operation: "redact", text, mode: "cloud", countries: "NL", replacement: "token", options: {} }, { svc });
+  const [[red]] = await run(c);
+  const [person] = red.json.people;
+  assert.deepEqual([person.entity, person.name], [1, "Bas Verhoeven"]);
+  assert.ok(red.json.tokens[`${person.token}a`] === "Bas Verhoeven" && red.json.tokens[`${person.token}b`] === "Verhoeven");
+  const reply = `${red.json.redacted} Groeten aan ${person.token}b.`;
+  const restoreWith = (tokens) => run(context([{}], { operation: "restore", text: reply, tokens, options: {} }));
+  const [[whole]] = await restoreWith(red.json);
+  assert.equal(whole.json.restored, `${text} Groeten aan Bas Verhoeven.`);
+  const [[asJson]] = await restoreWith(JSON.stringify(red.json));
+  assert.equal(asJson.json.restored, whole.json.restored);
+  const [[mapping]] = await restoreWith(red.json.tokens);
+  assert.equal(mapping.json.restored, `${text} Groeten aan Verhoeven.`);
+});

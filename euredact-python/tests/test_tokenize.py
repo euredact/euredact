@@ -7,7 +7,9 @@ rather than on the tokens themselves, which are random by design.
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -456,3 +458,73 @@ def test_form_letters_run_a_to_z_then_aa():
 def test_restore_reads_the_longest_form_first():
     tokens = {"PERSON_NAME_K7Q2": "Jan", "PERSON_NAME_K7Q2a": "Jan", "PERSON_NAME_K7Q2ab": "Jana"}
     assert restore("PERSON_NAME_K7Q2ab and PERSON_NAME_K7Q2a", tokens) == "Jana and Jan"
+
+
+# ── One name per person in changed sentences (rules-engine#248) ─────────────
+
+_RESTORE = json.loads((Path(__file__).resolve().parents[2]
+                       / "conformance" / "restore_people.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", _RESTORE, ids=lambda c: c["id"])
+def test_restore_people_conformance(case):
+    """``conformance/restore_people.json``, run by the TypeScript SDK too."""
+    from euredact import Person, RedactResult
+
+    result = RedactResult(redacted_text=case["redacted"], detections=[], tokens=case["tokens"],
+                          people=[Person(**p) for p in case["people"]])
+    source = result.tokens if case.get("as") == "tokens" else result
+    assert restore(case["text"], source) == case["expect"]
+
+
+def _people_payload(people):
+    spans = []
+    for value, entity in (("Jānis Bērziņš", 1), ("Jāņa", 1), ("Annai Ozolai", 2)):
+        at = PEOPLE.find(value)
+        while at >= 0:
+            spans.append({"start": at, "end": at + len(value), "text": value,
+                          "type": "PERSON_NAME", "source": "model", "entity": entity})
+            at = PEOPLE.find(value, at + 1)
+    return {"job_id": "job-1", "status": "succeeded", "redacted_text": PEOPLE,
+            "entities": spans, "unlocated": [], **({"people": people} if people is not None else {})}
+
+
+NAMED = [{"entity": 1, "name": "Jānis Bērziņš"}, {"entity": 2, "name": "Anna Ozola"}]
+
+
+def test_a_tokenized_cloud_result_names_its_people_by_token(sdk, cloud):
+    cloud["payload"] = _people_payload(NAMED)
+    result = sdk.redact(PEOPLE, countries=["LV"], mode="cloud", tokenize=True)
+    assert [(p.entity, p.name) for p in result.people] == [(1, "Jānis Bērziņš"), (2, "Anna Ozola")]
+    for p in result.people:
+        assert p.token in result.tokens and f"{p.token}a" in result.tokens
+    jb = result.people[0].token
+    # Unchanged, every form comes back exactly; in a new sentence, the name.
+    assert restore(result.redacted_text, result) == PEOPLE
+    anna = result.people[1].token
+    reply = f"Paldies, {jb}b un {anna}a."
+    assert restore(reply, result) == "Paldies, Jānis Bērziņš un Anna Ozola."
+    assert restore(reply, result.tokens) == "Paldies, Jāņa un Annai Ozolai."
+
+
+def test_without_people_from_the_service_the_fullest_form_is_used(sdk, cloud):
+    cloud["payload"] = _people_payload(None)
+    result = sdk.redact(PEOPLE, countries=["LV"], mode="cloud", tokenize=True)
+    assert result.people == []
+    jb = re.search(r"PERSON_NAME_[A-Z0-9]{4}", result.redacted_text).group(0)
+    assert restore(f"Paldies, {jb}b.", result) == "Paldies, Jānis Bērziņš."
+
+
+@pytest.mark.parametrize("kw", [{"tokenize": False}, {"tokenize": True, "group_names": False}])
+def test_people_come_with_the_person_tokens_only(sdk, cloud, kw):
+    cloud["payload"] = _people_payload(NAMED)
+    assert sdk.redact(PEOPLE, countries=["LV"], mode="cloud", **kw).people == []
+
+
+def test_a_people_entry_that_cannot_be_read_is_left_out():
+    from euredact import Person
+
+    result = _to_result({"entities": [], "people": [
+        {"entity": "1", "name": "A"}, {"entity": 2, "name": " "}, "Jan", {"entity": True, "name": "B"},
+        {"entity": 3, "name": "Ok Name"}]}, text="")
+    assert result.people == [Person(entity=3, name="Ok Name")]

@@ -1,4 +1,4 @@
-import { EntityType, EuRedact, restore, type Detection, type RedactResult } from './core';
+import { EntityType, EuRedact, restore, type Detection, type Person, type RedactResult, type RestoreSource } from './core';
 
 export type Mode = 'rules' | 'cloud';
 export type Replacement = 'label' | 'mask' | 'partial' | 'token';
@@ -79,20 +79,44 @@ export async function redact(sdk: EuRedact, text: string, options: RedactOptions
 	}
 }
 
-/** The token mapping as it comes from a previous Redact step: an object, or its JSON. */
-export function parseTokens(value: unknown): Record<string, string> {
+/**
+ * What Restore is given, as it comes from a previous Redact or Check step, as
+ * an object or its JSON: the token mapping alone, or the step's whole output
+ * with `tokens`, `redacted` and `people`. With the whole output, a sentence the
+ * reply changed gets each person's full name (rules-engine#248).
+ */
+export function parseTokens(value: unknown): Record<string, string> | RestoreSource {
 	const parsed = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
 	if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
 		throw new Error('Tokens must be an object of token to original value, as Redact outputs it');
 	}
-	for (const [token, original] of Object.entries(parsed)) {
+	const output = parsed as Record<string, unknown>;
+	if (typeof output.redacted === 'string' && output.tokens !== null && typeof output.tokens === 'object') {
+		return { redactedText: output.redacted, tokens: mapping(output.tokens), people: people(output.people) };
+	}
+	return mapping(parsed);
+}
+
+function mapping(value: unknown): Record<string, string> {
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+		throw new Error('Tokens must be an object of token to original value, as Redact outputs it');
+	}
+	for (const [token, original] of Object.entries(value)) {
 		if (typeof original !== 'string') {
 			throw new Error(`Tokens: the value of ${JSON.stringify(token)} is not text`);
 		}
 	}
-	return parsed as Record<string, string>;
+	return value as Record<string, string>;
 }
 
-export function restoreText(text: string, tokens: Record<string, string>): string {
+/** The `people` a Redact step wrote; an entry that is not one is left out. */
+function people(value: unknown): Person[] {
+	if (!Array.isArray(value)) return [];
+	return value.filter((p): p is Person =>
+		p !== null && typeof p === 'object' && typeof p.entity === 'number'
+		&& typeof p.name === 'string' && (p.token === undefined || typeof p.token === 'string'));
+}
+
+export function restoreText(text: string, tokens: Record<string, string> | RestoreSource): string {
 	return restore(text, tokens);
 }

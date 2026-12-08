@@ -8,6 +8,11 @@ release is named with it, since detection changes arrive through it.
 ### Added
 
 - **The euRedact node** *(rules-engine#242)*, with Detect, Redact and Restore.
+  - **Restore** takes the Redact step's whole output or only its mapping.
+    With the whole output it puts back one name per person, the full name
+    without titles, in sentences the reply changed, and every value exactly
+    elsewhere; Redact writes `people` beside `tokens` in Cloud mode
+    *(rules-engine#248)*.
   - **Local rules** run on the n8n instance and send nothing. **Cloud** runs
     them first and sends only the text they leave to the euRedact service.
   - **Replacements:** label, mask, partial, and reversible tokens, optionally

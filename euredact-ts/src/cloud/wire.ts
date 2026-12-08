@@ -23,6 +23,7 @@ import {
   EntityType,
   type CloudInfo,
   type Detection,
+  type Person,
   type RedactResult,
   type Review,
   type Unlocated,
@@ -287,7 +288,37 @@ export function toResult(payload: WireResult, text: string): RedactResult {
     exempted: [],
     cloud: toCloudInfo(payload as Record<string, unknown>),
     review: toReview(payload.review, text),
+    people: toPeople((payload as Record<string, unknown>).people),
   };
+}
+
+/**
+ * The service's name for each person it numbered (rules-engine#248). An entry
+ * it cannot read is left out: that person is restored by the fullest form the
+ * text writes instead.
+ */
+export function toPeople(value: unknown): Person[] {
+  if (!Array.isArray(value)) return [];
+  const out: Person[] = [];
+  for (const item of value) {
+    if (item === null || typeof item !== "object") continue;
+    const entity = toEntityId((item as Record<string, unknown>).entity);
+    const name = (item as Record<string, unknown>).name;
+    if (entity !== null && typeof name === "string" && name.trim()) out.push({ entity, name });
+  }
+  return out;
+}
+
+/** `POST /v1/people/group`'s answer: one person number per name sent, and the
+ *  name of each person, from a gateway that sends them (rules-engine#233, #248). */
+export interface Grouping {
+  entity: number[];
+  people: Person[];
+}
+
+/** A people-grouping answer for `count` names; a malformed one throws. */
+export function grouping(payload: Record<string, unknown>, count: number): Grouping {
+  return { entity: peopleNumbers(payload, count), people: toPeople(payload.people) };
 }
 
 /**

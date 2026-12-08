@@ -1,0 +1,299 @@
+{
+  "version": 1,
+  "description": "restore(text, result) (rules-engine#248). result = {redacted_text, tokens, people}; with \"as\": \"tokens\", restore(text, tokens) instead. Sentences cut at line breaks and after . ! ? followed by whitespace, compared trimmed: a sentence the redacted text has restores exact forms, a changed one gives a person's tokens the person's name (people, else the fullest written form: most words, the first on a tie). Both SDKs must give `expect`.",
+  "cases": [
+    {
+      "id": "identical-text-restores-every-form-exactly",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "expect": "Jana Nováková asked for a refund. We told Novákové it was approved."
+    },
+    {
+      "id": "a-changed-sentence-names-the-person-the-rest-exact",
+      "note": "The example from rules-engine#248.",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2a asked for a refund. The refund for PERSON_NAME_K7Q2b was sent today.",
+      "expect": "Jana Nováková asked for a refund. The refund for Jana Nováková was sent today."
+    },
+    {
+      "id": "sentences-reordered-stay-exact",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "We told PERSON_NAME_K7Q2b it was approved. PERSON_NAME_K7Q2a asked for a refund.",
+      "expect": "We told Novákové it was approved. Jana Nováková asked for a refund."
+    },
+    {
+      "id": "a-sentence-quoted-inside-a-new-one-is-changed",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Our notes say: \"We told PERSON_NAME_K7Q2b it was approved\" and nothing more.",
+      "expect": "Our notes say: \"We told Jana Nováková it was approved\" and nothing more."
+    },
+    {
+      "id": "whitespace-changed-at-the-ends-still-matches-and-is-kept",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "  We told PERSON_NAME_K7Q2b it was approved.  \n\n",
+      "expect": "  We told Novákové it was approved.  \n\n"
+    },
+    {
+      "id": "a-bare-id-in-a-changed-sentence-gets-the-name",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Dear PERSON_NAME_K7Q2, your refund is on its way.",
+      "expect": "Dear Jana Nováková, your refund is on its way."
+    },
+    {
+      "id": "without-people-the-fullest-written-form",
+      "redacted": "PERSON_NAME_K7Q2a wrote. PERSON_NAME_K7Q2b replied later.",
+      "people": [],
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Nováková",
+        "PERSON_NAME_K7Q2a": "Nováková",
+        "PERSON_NAME_K7Q2b": "Jana Nováková"
+      },
+      "text": "Thanks to PERSON_NAME_K7Q2a for writing.",
+      "expect": "Thanks to Jana Nováková for writing."
+    },
+    {
+      "id": "without-people-a-tie-takes-the-first-form",
+      "redacted": "PERSON_NAME_K7Q2a wrote. PERSON_NAME_K7Q2b replied.",
+      "people": [],
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jan Peeters",
+        "PERSON_NAME_K7Q2a": "Jan Peeters",
+        "PERSON_NAME_K7Q2b": "Peeters Jan"
+      },
+      "text": "Thanks, PERSON_NAME_K7Q2b.",
+      "expect": "Thanks, Jan Peeters."
+    },
+    {
+      "id": "a-person-the-service-did-not-name-falls-back-alone",
+      "redacted": "PERSON_NAME_K7Q2a met PERSON_NAME_M9TQa. PERSON_NAME_M9TQb left.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz",
+        "PERSON_NAME_M9TQ": "Petr",
+        "PERSON_NAME_M9TQa": "Petr",
+        "PERSON_NAME_M9TQb": "Petr Svoboda"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2b and PERSON_NAME_M9TQa will meet again.",
+      "expect": "Jana Nováková and Petr Svoboda will meet again."
+    },
+    {
+      "id": "other-tokens-in-a-changed-sentence-stay-exact",
+      "redacted": "Mail PERSON_NAME_K7Q2a at EMAIL_B4XZ.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Write to PERSON_NAME_K7Q2b at EMAIL_B4XZ today.",
+      "expect": "Write to Jana Nováková at jana@example.cz today."
+    },
+    {
+      "id": "sentences-without-tokens-are-untouched",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Nothing to restore here. Really nothing!",
+      "expect": "Nothing to restore here. Really nothing!"
+    },
+    {
+      "id": "lines-are-sentences",
+      "redacted": "Name: PERSON_NAME_K7Q2a\nContact: PERSON_NAME_K7Q2b\nStatus: open",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Name: PERSON_NAME_K7Q2a\nContact person: PERSON_NAME_K7Q2b\nStatus: closed",
+      "expect": "Name: Jana Nováková\nContact person: Jana Nováková\nStatus: closed"
+    },
+    {
+      "id": "question-and-exclamation-marks-end-sentences",
+      "redacted": "Is this PERSON_NAME_K7Q2a? Yes! Ask PERSON_NAME_K7Q2b.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Is this PERSON_NAME_K7Q2a? Yes! Ask PERSON_NAME_K7Q2b again.",
+      "expect": "Is this Jana Nováková? Yes! Ask Jana Nováková again."
+    },
+    {
+      "id": "keyed-form-tags",
+      "redacted": "PERSON_NAME_7KQ2M9TXB4CDqwert signed. PERSON_NAME_7KQ2M9TXB4CDzxcvb agreed.",
+      "tokens": {
+        "PERSON_NAME_7KQ2M9TXB4CD": "Ingrid Sørensen",
+        "PERSON_NAME_7KQ2M9TXB4CDqwert": "Ingrid Sørensen",
+        "PERSON_NAME_7KQ2M9TXB4CDzxcvb": "Sørensen"
+      },
+      "people": [
+        {
+          "entity": 3,
+          "name": "Ingrid Sørensen",
+          "token": "PERSON_NAME_7KQ2M9TXB4CD"
+        }
+      ],
+      "text": "PERSON_NAME_7KQ2M9TXB4CDqwert signed. Then PERSON_NAME_7KQ2M9TXB4CDzxcvb called.",
+      "expect": "Ingrid Sørensen signed. Then Ingrid Sørensen called."
+    },
+    {
+      "id": "the-service-name-wins-over-the-written-forms",
+      "redacted": "PERSON_NAME_K7Q2a wrote.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "paní Nováková",
+        "PERSON_NAME_K7Q2a": "paní Nováková",
+        "PERSON_NAME_K7Q2b": "Jany"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2a wrote again.",
+      "expect": "Jana Nováková wrote again."
+    },
+    {
+      "id": "a-mapping-alone-restores-every-form-exactly",
+      "as": "tokens",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2a asked for a refund. The refund for PERSON_NAME_K7Q2b was sent today.",
+      "expect": "Jana Nováková asked for a refund. The refund for Novákové was sent today."
+    }
+  ]
+}

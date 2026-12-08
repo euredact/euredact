@@ -11,6 +11,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   EuRedact, TOKEN_ALPHABET, TokenMapper, applyReplacements, formLetter, keyedFormTag, keyedTokenSuffix, restore, tokenKeyBytes,
 } from "../sdk.js";
@@ -412,6 +413,66 @@ test("person: form letters run a to z, then aa", () =>
 test("person: restore reads the longest form first", () =>
   assert.equal(restore("PERSON_NAME_K7Q2ab and PERSON_NAME_K7Q2a",
     { PERSON_NAME_K7Q2: "Jan", PERSON_NAME_K7Q2a: "Jan", PERSON_NAME_K7Q2ab: "Jana" }), "Jana and Jan"));
+
+// ── One name per person in changed sentences (rules-engine#248) ────────────
+
+interface RestoreCase { id: string; redacted: string; tokens: Record<string, string>;
+  people: Array<{ entity: number; name: string; token?: string }>; text: string; expect: string; as?: string }
+const RESTORE_CASES: RestoreCase[] = JSON.parse(
+  readFileSync(new URL("../../../conformance/restore_people.json", import.meta.url), "utf8"),
+).cases;
+for (const c of RESTORE_CASES) {
+  test(`both SDKs restore alike: ${c.id}`, () => {
+    const result = { redactedText: c.redacted, tokens: c.tokens, people: c.people };
+    assert.equal(restore(c.text, c.as === "tokens" ? result.tokens : result), c.expect);
+  });
+}
+
+function peoplePayload(named: unknown) {
+  const entities = [];
+  for (const [value, entity] of [["Jānis Bērziņš", 1], ["Jāņa", 1], ["Annai Ozolai", 2]] as const) {
+    for (let at = PEOPLE.indexOf(value); at >= 0; at = PEOPLE.indexOf(value, at + 1)) {
+      const cp = [...PEOPLE.slice(0, at)].length;
+      entities.push({ start: cp, end: cp + [...value].length, text: value, type: "PERSON_NAME", source: "model", entity });
+    }
+  }
+  return { job_id: "job-1", status: "succeeded", redacted_text: PEOPLE, entities, unlocated: [],
+    ...(named === undefined ? {} : { people: named }) };
+}
+const NAMED = [{ entity: 1, name: "Jānis Bērziņš" }, { entity: 2, name: "Anna Ozola" }];
+const LV = { countries: ["LV"], mode: "cloud" as const };
+
+testAsync("people: a tokenized cloud result names its people by token", () =>
+  withCloud(peoplePayload(NAMED), async () => {
+    const r = await new EuRedact().redactAsync(PEOPLE, { ...LV, tokenize: true });
+    assert.deepEqual(r.people!.map(p => [p.entity, p.name]), [[1, "Jānis Bērziņš"], [2, "Anna Ozola"]]);
+    for (const p of r.people!) assert.ok(p.token! in r.tokens && `${p.token}a` in r.tokens);
+    assert.equal(restore(r.redactedText, r), PEOPLE);
+    const reply = `Paldies, ${r.people![0].token}b un ${r.people![1].token}a.`;
+    assert.equal(restore(reply, r), "Paldies, Jānis Bērziņš un Anna Ozola.");
+    assert.equal(restore(reply, r.tokens), "Paldies, Jāņa un Annai Ozolai.");
+  }));
+
+testAsync("people: without people from the service the fullest form is used", () =>
+  withCloud(peoplePayload(undefined), async () => {
+    const r = await new EuRedact().redactAsync(PEOPLE, { ...LV, tokenize: true });
+    assert.deepEqual(r.people, []);
+    const jb = r.redactedText.match(/PERSON_NAME_[A-Z0-9]{4}/)![0];
+    assert.equal(restore(`Paldies, ${jb}b.`, r), "Paldies, Jānis Bērziņš.");
+  }));
+
+for (const o of [{ tokenize: false }, { tokenize: true, groupNames: false }]) {
+  testAsync(`people: come with the person tokens only: ${JSON.stringify(o)}`, () =>
+    withCloud(peoplePayload(NAMED), async () => {
+      const r = await new EuRedact().redactAsync(PEOPLE, { ...LV, ...o });
+      assert.equal(r.people, undefined);
+    }));
+}
+
+test("people: an entry that cannot be read is left out", () =>
+  assert.deepEqual(toResult({ entities: [], people: [
+    { entity: "1", name: "A" }, { entity: 2, name: " " }, "Jan", { entity: true, name: "B" },
+    { entity: 3, name: "Ok Name" }] } as never, "").people, [{ entity: 3, name: "Ok Name" }]));
 
 (async () => {
   for (const [name, fn] of asyncTests) {

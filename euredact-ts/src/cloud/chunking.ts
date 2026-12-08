@@ -18,7 +18,7 @@
  */
 
 import { sha256Hex } from "../platform.js";
-import type { ChunkInfo, CloudInfo, Detection, RedactResult, Review, Unlocated, Usage, UsageFactor } from "../types.js";
+import type { ChunkInfo, CloudInfo, Detection, Person, RedactResult, Review, Unlocated, Usage, UsageFactor } from "../types.js";
 import { DetectionSource, EntityType } from "../types.js";
 import { uuid } from "./client.js";
 
@@ -205,6 +205,9 @@ export interface PeopleRequest {
   names: string[];
   parts: number[];
   groups: Array<number | null>;
+  /** Each row's person as its part named them (rules-engine#248); absent
+   *  when no part named anyone. */
+  bases?: Array<string | null>;
 }
 
 /**
@@ -213,8 +216,14 @@ export interface PeopleRequest {
  * null]. One row per (part, name), in part order, with the part's number for
  * it; the first, should a part give one text two. The service keeps each
  * part's grouping and joins the parts (`conformance/people_group.json`).
+ * `names` holds each part's people by number, as its answer named them: a
+ * row's person goes along as `bases`, from which the service names the people
+ * of the whole document (rules-engine#248); left out when no part named anyone.
  */
-export function peopleRequest(parts: Array<Array<[string, number | null]>>): PeopleRequest {
+export function peopleRequest(
+  parts: Array<Array<[string, number | null]>>,
+  names?: Array<Map<number, string>>,
+): PeopleRequest {
   const rows = new Map<string, [number, string, number | null]>();
   parts.forEach((spans, part) => {
     for (const [name, group] of spans) {
@@ -223,7 +232,10 @@ export function peopleRequest(parts: Array<Array<[string, number | null]>>): Peo
     }
   });
   const all = [...rows.values()];
-  return { names: all.map(r => r[1]), parts: all.map(r => r[0]), groups: all.map(r => r[2]) };
+  const body: PeopleRequest = { names: all.map(r => r[1]), parts: all.map(r => r[0]), groups: all.map(r => r[2]) };
+  const bases = all.map(([part, , group]) => (group === null ? undefined : names?.[part]?.get(group)) ?? null);
+  if (bases.some(b => b !== null)) body.bases = bases;
+  return body;
 }
 
 /** The service's answer to `peopleRequest` by (part, name): each person span
@@ -248,9 +260,10 @@ export async function runChunked(
   toOriginal: (start: number, end: number) => Range,
   TooLarge: new (...args: never[]) => Error,
   // Numbers the people over the parts: takes peopleRequest's body, answers
-  // one number per row, or null when it could not. Without it, or on null,
-  // person spans carry no number.
-  group?: (body: PeopleRequest) => Promise<number[] | null>,
+  // one number per row and the people of the document by name, or null when
+  // it could not. Without it, or on null, person spans carry no number and
+  // the result no people.
+  group?: (body: PeopleRequest) => Promise<{ entity: number[]; people: Person[] } | null>,
 ): Promise<RedactResult> {
   const { toUnit, toCp } = offsets(text);
   const protectedCps: Range[] = protectedUnits.map(([s, e]) => [toCp(s), toCp(e)]);
@@ -346,7 +359,7 @@ const shift = (d: Detection, by: number): Detection => ({ ...d, start: d.start +
 async function merge(
   text: string, answers: Answer[], parts: Range[], options: ResolvedChunking,
   toOriginal: (start: number, end: number) => Range,
-  group?: (body: PeopleRequest) => Promise<number[] | null>,
+  group?: (body: PeopleRequest) => Promise<{ entity: number[]; people: Person[] } | null>,
 ): Promise<RedactResult> {
   // Every request is a part here: one the service halved answers twice, each
   // half numbering its own people.
@@ -374,10 +387,14 @@ async function merge(
   found = found.filter(([d]) => !found.some(([o]) => o !== d && o.entityType === d.entityType
     && o.start <= d.start && d.end <= o.end && (o.end - o.start) > (d.end - d.start)));
   let numbers = new Map<string, number>();
+  let named: Person[] = [];
   if (group && people.some(p => p.length > 0)) {
-    const body = peopleRequest(people);
+    const body = peopleRequest(people, flat.map(([, r]) => new Map((r.people ?? []).map(p => [p.entity, p.name]))));
     const answer = await group(body);
-    if (answer !== null) numbers = peopleByRow(body, answer);
+    if (answer !== null) {
+      numbers = peopleByRow(body, answer.entity);
+      named = answer.people;
+    }
   }
   // A part's own numbers mean nothing in the document: a person span takes its
   // row's number over the parts, or none (rules-engine#233).
@@ -428,6 +445,7 @@ async function merge(
     redactedText: text, detections, source: "cloud", degraded: false,
     inferredCountries: [], evidence: [], detectionMode: "declared", tokens: {}, exempted: [],
     cloud, review: mergeReviews(flat.map(([[s], r]) => [s, r.review ?? null] as [number, Review | null])),
+    people: named,
   };
 }
 

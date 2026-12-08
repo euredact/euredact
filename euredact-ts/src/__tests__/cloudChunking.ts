@@ -48,6 +48,9 @@ class Service {
      *  #247 does, and `partsStatus` is its answer to a request with parts. */
     people?: Record<string, number>; rows?: Record<string, number>;
     groupStatus?: number; partsStatus?: number; groupUnreachable?: boolean;
+    /** The service's names (rules-engine#248): request i's people by number,
+     *  and the grouping's people of the whole document. */
+    named?: Array<Record<number, string>>; groupNamed?: Array<{ entity: number; name: string }>;
   } = {}) {}
   get cap(): number { return this.opts.cap ?? 13_000; }
 
@@ -80,7 +83,9 @@ class Service {
       }
     }
     const tokens = Math.floor(text.length / 4);
+    const named = this.opts.named?.[this.sent.length - 1];
     return json(200, {
+      ...(named ? { people: Object.entries(named).map(([n, name]) => ({ entity: Number(n), name })) } : {}),
       job_id: `job-${this.sent.length}`, status: "succeeded", redacted_text: text, entities,
       unlocated: [], model_version: "euredact-4b@test",
       usage: { tokens, billing_rate: 1.0, credits: tokens, factors: [] },
@@ -97,8 +102,10 @@ class Service {
     if (body.parts && (this.opts.partsStatus ?? 200) !== 200) {
       return json(this.opts.partsStatus!, { error: "unexpected fields" });
     }
+    const people = this.opts.groupNamed ? { people: this.opts.groupNamed } : {};
     if (body.parts && this.opts.rows) {
-      return json(200, { entity: body.names.map((n, i) => this.opts.rows![JSON.stringify([body.parts![i], n])]) });
+      return json(200, { ...people,
+        entity: body.names.map((n, i) => this.opts.rows![JSON.stringify([body.parts![i], n])]) });
     }
     const numbers = new Map<string, number>();
     for (const n of body.names) if (!numbers.has(n)) numbers.set(n, this.opts.people?.[n] ?? 100 + numbers.size);
@@ -413,6 +420,33 @@ const CASES: Case[] = JSON.parse(
     assert.equal(restore(r.redactedText, r.tokens), text);
   });
 
+  await check("each part's names go as bases and the document gets the service's people", async () => {
+    service = peopleService({
+      entity: PART_NUMBERS,
+      named: [{ 1: "Jan Peeters" }, { 1: "Marie Peeters", 2: "Jan Peeters" }],
+      rows: {
+        [JSON.stringify([0, "Jan Peeters"])]: 1, [JSON.stringify([0, "Peeters"])]: 1,
+        [JSON.stringify([1, "Marie Peeters"])]: 2, [JSON.stringify([1, "Peeters"])]: 2,
+        [JSON.stringify([1, "Jan Peeters"])]: 1 },
+      groupNamed: [{ entity: 1, name: "Jan Peeters" }, { entity: 2, name: "Marie Peeters" }],
+    });
+    const text = twoParts();
+    const r = await tokenized(text);
+    assert.deepEqual((service.grouped[0] as { bases?: unknown }).bases,
+      ["Jan Peeters", "Jan Peeters", "Marie Peeters", "Marie Peeters", "Jan Peeters"]);
+    assert.deepEqual(r.people!.map(p => [p.entity, p.name]), [[1, "Jan Peeters"], [2, "Marie Peeters"]]);
+    const [jan, marie] = r.people!.map(p => p.token);
+    assert.equal(restore(r.redactedText, r), text);
+    assert.equal(restore(`Groeten aan ${jan}b en ${marie}b.`, r), "Groeten aan Jan Peeters en Marie Peeters.");
+  });
+
+  await check("without names from the parts no bases are sent", async () => {
+    service = peopleService({ entity: PART_NUMBERS });
+    const r = await tokenized(twoParts());
+    assert.ok(!("bases" in (service.grouped[0] as object)));
+    assert.deepEqual(r.people, []);
+  });
+
   await check("a gateway refusing the parts gets the names alone", async () => {
     service = peopleService({ entity: PART_NUMBERS, partsStatus: 422, people: PEOPLE });
     const text = twoParts();
@@ -444,14 +478,15 @@ const CASES: Case[] = JSON.parse(
   });
 
   interface PeopleCase { id: string; parts: Array<Array<[string, number | null]>>;
-    request: unknown; entity: number[]; numbered: number[][] }
+    names?: Array<Record<string, string>>; request: unknown; entity: number[]; numbered: number[][] }
   const PEOPLE_CASES: PeopleCase[] = JSON.parse(
     readFileSync(new URL("../../../conformance/people_group.json", import.meta.url), "utf8"),
   ).cases;
   for (const c of PEOPLE_CASES) {
     await check(`both SDKs ask for the same people grouping: ${c.id}`, async () => {
       const { peopleRequest, peopleByRow } = await import("../cloud/chunking.js");
-      const body = peopleRequest(c.parts);
+      const names = c.names?.map(d => new Map(Object.entries(d).map(([n, v]) => [Number(n), v])));
+      const body = peopleRequest(c.parts, names);
       assert.deepEqual(body, c.request);
       const numbers = peopleByRow(body, c.entity);
       assert.deepEqual(c.parts.map((spans, i) => spans.map(([n]) => numbers.get(JSON.stringify([i, n])))), c.numbered);

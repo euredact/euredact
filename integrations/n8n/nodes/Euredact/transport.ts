@@ -11,7 +11,8 @@ import {
 	failedJobError,
 	isQuota,
 	jobFailed,
-	peopleNumbers,
+	grouping,
+	type Grouping,
 	SDK_VERSION,
 	toResult,
 } from './core';
@@ -122,14 +123,15 @@ export class N8nTransport implements CloudTransport {
 		return toResult(asPayload(response.body) as WireResult, text);
 	}
 
-	/** With `parts` and `groups`, one row per (part, name), each part's numbering kept (rules-engine#247). */
+	/** With `parts` and `groups`, one row per (part, name), each part's numbering kept (rules-engine#247),
+	 *  and `bases` with them; the answer names the people of the document (rules-engine#248). */
 	async groupPeople(
 		names: string[],
-		options?: { parts: number[]; groups: Array<number | null> },
-	): Promise<number[]> {
-		const body = options ? { names, parts: options.parts, groups: options.groups } : { names };
+		options?: { parts: number[]; groups: Array<number | null>; bases?: Array<string | null> },
+	): Promise<Grouping> {
+		const body = options ? { names, ...options } : { names };
 		const response = await this.send({ method: 'POST', url: '/v1/people/group', body }, null);
-		return peopleNumbers(asPayload(response.body), names.length);
+		return grouping(asPayload(response.body), names.length);
 	}
 
 	/** One request, retried on the statuses the service asks to retry. */

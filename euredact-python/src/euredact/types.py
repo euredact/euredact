@@ -332,6 +332,20 @@ class ChunkInfo:
 
 
 @dataclass(frozen=True)
+class Person:
+    """One person of a tokenized cloud result and the name to restore them by
+    (``RedactResult.people``, rules-engine#248)."""
+
+    entity: int
+    """The person's number, as on :attr:`Detection.entity`."""
+    name: str
+    """The person's full name without titles, as the service decided it."""
+    token: str | None = None
+    """The person's token without a form letter, ``PERSON_NAME_K7Q2``; set
+    by the SDK when it labels the person."""
+
+
+@dataclass(frozen=True)
 class CloudInfo:
     """What the cloud service said about a request, beside its spans
     (rules-engine#89)."""
@@ -418,3 +432,13 @@ class RedactResult:
     Last, after ``tokens``: a field added in a minor release goes at the end,
     so a ``RedactResult`` built positionally against 1.0.0 still binds its
     arguments to the same fields."""
+
+    people: list[Person] = field(default_factory=list)
+    """The people the tokens label and the name to restore each by: the
+    person's full name without titles, as the service decided it. With
+    ``tokenize=True`` and ``group_names=True`` in cloud mode; empty otherwise,
+    and for a person the service named no one. :func:`euredact.restore`
+    given the result writes these names into sentences the reply changed
+    (rules-engine#248). Personal data, as the token mapping is.
+
+    After ``review``, for the reason given there."""

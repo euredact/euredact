@@ -181,6 +181,20 @@ narrative lives. Sections here use that vocabulary
     as for a document sent whole. If that fails too, for instance on a
     gateway without the endpoint, the document's names are labelled by exact
     text, as before, with a warning.
+  - **Restore puts back one name per person, the full name without titles,
+    where the reply changed the sentence** *(rules-engine#248)*.
+    `restore(text, result)` compares the reply with the redacted text
+    sentence by sentence: a sentence it has word for word restores each form
+    exactly, so an unchanged text restores byte for byte; in a changed one
+    every token of a person becomes the person's name. An LLM cannot know
+    which form of a name fits a sentence it wrote itself, and a genitive or a
+    bare first name ended up in signatures. The names are the service's, in
+    the new `result.people` (`{ entity, name, token }`), or the fullest
+    form the document writes when the service sends none. For a document
+    sent in parts, `POST /v1/people/group` gets each row's name from its part
+    (`bases`) and answers the people of the whole document; `groupPeople`
+    now resolves to a `Grouping` (`entity`, `people`). `restore(text, tokens)`
+    with the mapping alone is unchanged.
   - **`groupNames: false`** turns it off: every exact text gets its own token, as
     before. On a blind gold set the service's joins had precision 0.995 and
     recall 0.858 (7 wrong joins against 1,477 same-person pairs); for work

@@ -123,9 +123,9 @@ export class Euredact implements INodeType {
 				type: 'json',
 				default: '={{ $json.tokens }}',
 				required: true,
-				placeholder: "e.g. {{ $('Redact').item.json.tokens }}",
+				placeholder: "e.g. {{ $('Redact').item.json }}",
 				description:
-					"The token mapping from the Redact step ('Replacement' set to 'Reversible Token'). With steps in between, map it from the Redact node by its name.",
+					"The Redact step's whole output, or only its token mapping ('Replacement' set to 'Reversible Token'). With the whole output, a sentence the reply changed gets each person's full name; with the mapping, every value comes back exactly as it was. With steps in between, map it from the Redact node by its name.",
 				displayOptions: { show: { operation: ['restore'] } },
 			},
 			{
@@ -379,7 +379,11 @@ export class Euredact implements INodeType {
 						groupNames: options.groupNames ?? true,
 					});
 					json[field] = result.redactedText;
-					if (replacement === 'token') json[options.mappingField || 'tokens'] = result.tokens;
+					if (replacement === 'token') {
+						json[options.mappingField || 'tokens'] = result.tokens;
+						// Who the person tokens are, by name, for Restore (rules-engine#248).
+						if (result.people) json.people = result.people.map((p) => ({ ...p }));
+					}
 				}
 				out.push({ json, pairedItem: { item: i } });
 			} catch (error) {

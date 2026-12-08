@@ -40,7 +40,8 @@ import {
   failedJobError,
   isQuota,
   jobFailed,
-  peopleNumbers,
+  grouping,
+  type Grouping,
   toResult,
 } from "./wire.js";
 
@@ -123,17 +124,23 @@ export interface GroupPeopleOptions {
   parts?: number[];
   /** Each name's number in its part, null for a name it left on its own. */
   groups?: Array<number | null>;
+  /** With `parts`: each row's person as its part named them, null when it did
+   *  not; the answer then names the people of the whole document (rules-engine#248). */
+  bases?: Array<string | null>;
   fetchImpl?: typeof fetch;
 }
 
 function groupBody(names: string[], options: GroupPeopleOptions): Record<string, unknown> {
-  const { parts, groups } = options;
+  const { parts, groups, bases } = options;
   if ((parts === undefined) !== (groups === undefined)) throw new Error("parts and groups come together");
+  if (bases !== undefined && (parts === undefined || bases.length !== names.length)) {
+    throw new Error("bases come with parts, one entry per name");
+  }
   if (parts === undefined || groups === undefined) return { names };
   if (parts.length !== names.length || groups.length !== names.length) {
     throw new Error("parts and groups need one entry per name");
   }
-  return { names, parts, groups };
+  return bases === undefined ? { names, parts, groups } : { names, parts, groups, bases };
 }
 
 export class CloudClient {
@@ -167,13 +174,15 @@ export class CloudClient {
    * is a row as one part numbered it -- `parts[i]` the part, `groups[i]` that
    * part's number for it, null for a name it left on its own -- and the
    * service keeps each part's grouping and joins the parts
-   * (rules-engine#247); a name may then repeat, once per part. Without them,
+   * (rules-engine#247); a name may then repeat, once per part. `bases`, with
+   * them, is each row's person as its part named them; the answer's `people`
+   * names the people of the whole document (rules-engine#248). Without them,
    * the distinct names are numbered alone. Not billed and pure, so it is
    * retried as reads are and needs no Idempotency-Key. A gateway without the
    * endpoint throws `NotFoundError`; one that refuses `parts` throws
    * `CloudError` with status 422.
    */
-  async groupPeople(names: string[], options: GroupPeopleOptions = {}): Promise<number[]> {
+  async groupPeople(names: string[], options: GroupPeopleOptions = {}): Promise<Grouping> {
     const doFetch = requireFetch(options.fetchImpl);
     const body = JSON.stringify(groupBody(names, options));
     for (let attempt = 0; ; attempt++) {
@@ -192,7 +201,7 @@ export class CloudClient {
         }
       }
       if (response) {
-        if (response.status === 200) return peopleNumbers(payload as Record<string, unknown>, names.length);
+        if (response.status === 200) return grouping(payload as Record<string, unknown>, names.length);
         if (!RETRY_STATUS.has(response.status) || attempt >= this.config.maxRetries) {
           this.raiseFor(response.status, payload);
         }

@@ -6,7 +6,7 @@ import { RuleEngine, validateCustomPattern } from "./rules/engine.js";
 import { DocumentContext } from "./rules/context.js";
 import { weightsToRanking } from "./rules/evidence.js";
 import { registryGeneration } from "./rules/bicRegistry.js";
-import { DetectionSource, EntityType, canonicalType, type CustomPattern, type CustomValidator, type Detection, type Exemption, type RedactResult, type Review } from "./types.js";
+import { DetectionSource, EntityType, canonicalType, type CustomPattern, type CustomValidator, type Detection, type Exemption, type Person, type RedactResult, type Review } from "./types.js";
 import type { ChunkingOptions, PeopleRequest } from "./cloud/chunking.js";
 
 const DATE_TYPES = new Set<EntityType | string>([EntityType.DOB, EntityType.DATE_OF_DEATH]);
@@ -407,6 +407,12 @@ export class TokenMapper {
     }
   }
 
+  /** The token of the person `entity`, without a form letter; undefined for
+   *  a person no span labelled. */
+  personToken(entity: number): string | undefined {
+    return this.personId.get(`${EntityType.PERSON_NAME}\u0000${entity}`);
+  }
+
   /** The token of `value` as a form of the person `det` belongs to. */
   private personForm(det: Detection, value: string): string {
     const label = String(det.entityType);
@@ -475,23 +481,112 @@ export class TokenMapper {
 }
 
 /**
- * Put the original values back into `text`.
- *
- * `tokens` is `RedactResult.tokens` from the `redact(text, { tokenize: true })`
- * call that produced the text this one derives from — typically the reply an
- * LLM wrote to the tokenized prompt. Every occurrence of every token is
- * replaced; a token an LLM glued to other characters (`EMAIL_K7Q2s`) is still
- * restored, since leaving a token behind is the worse failure.
+ * Where `restore` splits a text into sentences (rules-engine#248): at a line
+ * break, and at whitespace after `.`, `!` or `?`. Deterministic rather than
+ * linguistic: it only has to cut the reply and the redacted text alike. ASCII
+ * whitespace only, as the Python SDK splits.
  */
-export function restore(text: string, tokens: Record<string, string>): string {
-  const keys = Object.keys(tokens);
+const SENTENCE_BREAK = /(?<=[.!?])[ \t\n\r\f\v]+|\r\n|\n|\r/g;
+const EDGE_SPACE = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
+const FORM_LETTERS = /[a-z]+$/;
+
+/** `text` cut into sentences and the breaks between them, alternately: joined
+ *  again they are `text`. */
+function sentences(text: string): string[] {
+  const out: string[] = [];
+  let pos = 0;
+  for (const m of text.matchAll(SENTENCE_BREAK)) {
+    out.push(text.slice(pos, m.index), m[0]);
+    pos = m.index! + m[0].length;
+  }
+  out.push(text.slice(pos));
+  return out;
+}
+
+/**
+ * Each person token's name: its person's, from the service, or else the
+ * fullest form the text writes (most words, the first on a tie). A person's
+ * tokens are its id and the id with a form letter; every token of a person
+ * maps to the one name.
+ */
+function personNames(tokens: Record<string, string>, people: Person[] | undefined): Record<string, string> {
+  const ids = new Map<string, string[]>();
+  for (const token of Object.keys(tokens)) {
+    const bare = token.replace(FORM_LETTERS, "");
+    if (bare !== token && bare in tokens) {
+      if (!ids.has(bare)) ids.set(bare, []);
+      ids.get(bare)!.push(token);
+    }
+  }
+  const named = new Map((people ?? []).filter(p => p.token !== undefined && ids.has(p.token)).map(p => [p.token!, p.name]));
+  const out: Record<string, string> = {};
+  const words = (v: string) => v.split(/\s+/).filter(Boolean).length;
+  for (const [bare, forms] of ids) {
+    let name = named.get(bare);
+    if (name === undefined) {
+      for (const v of forms.map(t => tokens[t])) if (name === undefined || words(v) > words(name)) name = v;
+    }
+    for (const t of [bare, ...forms]) out[t] = name!;
+  }
+  return out;
+}
+
+/** What `restore()` needs of a `RedactResult`: a result is one (rules-engine#248). */
+export interface RestoreSource {
+  redactedText: string;
+  tokens: Record<string, string>;
+  people?: Person[];
+}
+
+/**
+ * Put the original values back into `text`: what came back from wherever the
+ * redacted text went, typically the reply an LLM wrote to the tokenized
+ * prompt. Every occurrence of every token is replaced; a token an LLM glued to
+ * other characters (`EMAIL_K7Q2s`) is still restored, since leaving a token
+ * behind is the worse failure.
+ *
+ * The second argument is one of two things:
+ *
+ * - the `RedactResult` of the `redact(text, { tokenize: true })` call the text
+ *   derives from. A sentence of `text` that the redacted text has word for
+ *   word gets each value back exactly as it was. In a sentence the reply
+ *   changed, a person's tokens, whichever form each stood for, all become the
+ *   person's full name (`RedactResult.people`), or, when the service named no
+ *   one, the fullest form the document writes. A model cannot know which form
+ *   of a name fits a sentence it wrote itself (rules-engine#248).
+ * - its `RedactResult.tokens` alone, as stored apart: every token gets its
+ *   exact value back, wherever it stands.
+ *
+ * Sentences are cut at line breaks and after `.`, `!` or `?` followed by
+ * whitespace, in both texts alike, and compared with their surrounding
+ * whitespace trimmed.
+ */
+export function restore(text: string, tokens: Record<string, string> | RestoreSource): string {
+  const source = isRestoreSource(tokens) ? tokens : null;
+  const mapping: Record<string, string> = source ? source.tokens : (tokens as Record<string, string>);
+  const keys = Object.keys(mapping);
   if (keys.length === 0) return text;
   // Longest first so a token that is a prefix of another (custom pattern names
   // allow it) cannot be matched short. The replacement is a function so `$&`
   // and friends in the original values are literal.
   keys.sort((a, b) => b.length - a.length);
   const pattern = new RegExp(keys.map(escapeRegExp).join("|"), "g");
-  return text.replace(pattern, m => tokens[m]);
+  const names = source ? personNames(mapping, source.people) : {};
+  if (Object.keys(names).length === 0) return text.replace(pattern, m => mapping[m]);
+  const kept = new Set(sentences(source!.redactedText).filter((_, i) => i % 2 === 0).map(s => s.replace(EDGE_SPACE, "")));
+  const pieces = sentences(text);
+  for (let i = 0; i < pieces.length; i += 2) {
+    const exact = kept.has(pieces[i].replace(EDGE_SPACE, ""));
+    pieces[i] = pieces[i].replace(pattern, m => (exact ? mapping[m] : names[m] ?? mapping[m]));
+  }
+  return pieces.join("");
+}
+
+/** A result, or anything shaped like one, rather than a bare token mapping. */
+function isRestoreSource(value: unknown): value is RestoreSource {
+  const v = value as Partial<RestoreSource> | null;
+  return typeof v === "object" && v !== null && typeof v.redactedText === "string"
+    && typeof v.tokens === "object" && v.tokens !== null && !Array.isArray(v.tokens);
 }
 
 /**
@@ -874,7 +969,8 @@ const GROUP_MAX_NAME_CHARS = 200;
  * Each part numbers its own people. `body` has a row per (part, name) with the
  * part's number for it (`peopleRequest` in cloud/chunking);
  * `POST /v1/people/group` keeps each part's grouping and joins the parts, and
- * answers one number per row (rules-engine#247). A gateway that refuses the
+ * answers one number per row (rules-engine#247), and the people of the
+ * document by name (rules-engine#248). A gateway that refuses the
  * parts (422), or more rows than the endpoint takes, gets the distinct names
  * alone, numbered as the service numbers a document sent whole
  * (rules-engine#233). When that fails too (a gateway without the endpoint, an
@@ -885,7 +981,7 @@ async function numberPeopleOverParts(
   body: PeopleRequest,
   client: Pick<CloudTransport, "groupPeople">,
   cloudError: new (...args: never[]) => Error,
-): Promise<number[] | null> {
+): Promise<{ entity: number[]; people: Person[] } | null> {
   const rows = body.names;
   const names = [...new Set(rows)];
   let reason: string;
@@ -896,14 +992,16 @@ async function numberPeopleOverParts(
     try {
       if (rows.length <= GROUP_MAX_NAMES) {
         try {
-          return await client.groupPeople(rows, { parts: body.parts, groups: body.groups });
+          return await client.groupPeople(rows, {
+            parts: body.parts, groups: body.groups, ...(body.bases ? { bases: body.bases } : {}),
+          });
         } catch (e) {
           if (!(e instanceof cloudError) || (e as { status?: number }).status !== 422) throw e;
         }
       }
-      const numbers = await client.groupPeople(names);
-      const number = new Map(names.map((n, i) => [n, numbers[i]]));
-      return rows.map(n => number.get(n)!);
+      const got = await client.groupPeople(names);
+      const number = new Map(names.map((n, i) => [n, got.entity[i]]));
+      return { entity: rows.map(n => number.get(n)!), people: got.people };
     } catch (e) {
       if (!(e instanceof cloudError)) throw e;
       reason = e.message;
@@ -988,8 +1086,12 @@ class ReferentialMapper {
  */
 export interface CloudTransport {
   redact(text: string, options: { country: string; idempotencyKey?: string }): Promise<RedactResult>;
-  /** With `parts` and `groups`, one row per (part, name): see `CloudClient.groupPeople`. */
-  groupPeople(names: string[], options?: { parts: number[]; groups: Array<number | null> }): Promise<number[]>;
+  /** With `parts` and `groups`, one row per (part, name), and `bases` with
+   *  them: see `CloudClient.groupPeople`. */
+  groupPeople(
+    names: string[],
+    options?: { parts: number[]; groups: Array<number | null>; bases?: Array<string | null> },
+  ): Promise<{ entity: number[]; people: Person[] }>;
 }
 
 export interface CustomPatternOptions {
@@ -1420,6 +1522,15 @@ export class EuRedact {
         options.groupNames ?? true,
       )
       : null;
+    // The service's name for each person the tokens label, with the person's
+    // token, so a result restores on its own (rules-engine#248).
+    const named: Person[] = [];
+    if (tokenMapper && grouping) {
+      for (const person of remote.people ?? []) {
+        const token = tokenMapper.personToken(person.entity);
+        if (token !== undefined) named.push({ ...person, token });
+      }
+    }
     return {
       ...local,
       redactedText: applyReplacements(text, people, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
@@ -1429,6 +1540,7 @@ export class EuRedact {
       exempted,
       ...(remote.cloud ? { cloud: remote.cloud } : {}),
       review: reviewOntoOriginal(remote.review, masked, text, labels, CloudError),
+      ...(grouping && options.tokenize ? { people: named } : {}),
     };
   }
 
