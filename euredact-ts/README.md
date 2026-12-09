@@ -1377,9 +1377,10 @@ b.addCustomPattern("CASE_REF", "CASE-\\d{8}");
 **Card numbers** (`CREDIT_CARD`) are found in three ways:
 
 - **On their own, by issuer shape and Luhn check:** Visa (16 digits),
-  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
-  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
-  be separated by spaces or dashes.
+  Mastercard (51–55, 16 digits; 2221–2720 only in its printed groups, since a
+  compact one is also any reference starting with a 2023–2027 date), Discover
+  (6011, 644–649, 65; 16 digits), and American Express (34/37, grouped 4-6-5 or
+  4-4-4-3). Groups may be separated by spaces or dashes.
 - **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
   compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
   (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
