@@ -291,14 +291,20 @@ def _span_onto_original(
 
 
 def _review_onto_original(
-    review: Review | None, masked: str, text: str, labels: list[_WireLabel]
+    review: Review | None, masked: str, text: str, labels: list[_WireLabel],
+    keep: Callable[[list[Detection]], list[Detection]] | None = None,
 ) -> Review | None:
     """The service's review block with its uncertain spans in the original's
-    offsets, placed as every other cloud span is (rules-engine#178)."""
+    offsets, placed as every other cloud span is (rules-engine#178). *keep*
+    applies the caller's allowlists and excluded types to them, as to the
+    detections: a reviewer is not asked to look at what the caller said to
+    leave alone (rules-engine#203)."""
     if review is None or not review.uncertain:
         return review
-    return replace(review, uncertain=tuple(
-        _onto_original(list(review.uncertain), masked, text, labels)))
+    spans = _onto_original(list(review.uncertain), masked, text, labels)
+    if keep is not None:
+        spans = keep(spans)
+    return replace(review, uncertain=tuple(spans))
 
 
 class ReferentialMapper:
@@ -1674,7 +1680,11 @@ class EuRedact:
             detections=detections,
             source="cloud",
             cloud=remote.cloud,
-            review=_review_onto_original(remote.review, masked, text, labels),
+            review=_review_onto_original(
+                remote.review, masked, text, labels,
+                keep=lambda spans: _exempt(
+                    text, _cut_allowlisted(text, spans, allowed)[0], allowed, domains,
+                    excluded, patterns)[0]),
             tokens=token_mapper.tokens if token_mapper is not None else {},
             exempted=exempted,
             people=people,

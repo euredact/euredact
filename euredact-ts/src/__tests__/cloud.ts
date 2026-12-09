@@ -621,6 +621,28 @@ testAsync("scores and the review land on the original", () =>
       [LEDGER.indexOf("Nick Bols"), LEDGER.indexOf("Nick Bols") + 9, "Nick Bols", 0.62]);
   }));
 
+// An allowlisted value or an excluded type was still listed as uncertain
+// (rules-engine#203).
+const uncertainNick = (sent: string) => ({
+  score: 0.4, recommended: true, basis: "threshold", flags: [],
+  uncertain: [{ start: sent.indexOf("Nick Bols"), end: sent.indexOf("Nick Bols") + 9, type: "PERSON_NAME", score: 0.62 }],
+});
+for (const o of [{ allowlist: ["Nick Bols"] }, { excludeTypes: ["PERSON_NAME"] }, { allowPatterns: [String.raw`Nick\s\w+`] }]) {
+  testAsync(`the review leaves out what the caller left alone: ${JSON.stringify(o)}`, () =>
+    withWire({ found: { "Nick Bols": "PERSON_NAME" }, review: uncertainNick }, async () => {
+      const r = await new EuRedact().redactAsync(LEDGER, { ...cloudNL, ...o });
+      assert.ok(r.redactedText.includes("Nick Bols"));
+      assert.deepEqual(r.review!.uncertain, []);
+      assert.deepEqual([r.review!.score, r.review!.recommended], [0.4, true]);
+    }));
+}
+
+testAsync("the review keeps what the caller did not leave alone", () =>
+  withWire({ found: { "Nick Bols": "PERSON_NAME" }, review: uncertainNick }, async () => {
+    const r = await new EuRedact().redactAsync(LEDGER, { ...cloudNL, allowlist: ["Someone Else"], excludeTypes: ["EMAIL"] });
+    assert.deepEqual(r.review!.uncertain.map(u => u.text), ["Nick Bols"]);
+  }));
+
 testAsync("a rules result has no review", async () => {
   assert.equal(new EuRedact().redact(LEDGER, { countries: ["NL"] }).review ?? null, null);
 });

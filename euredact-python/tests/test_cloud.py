@@ -823,6 +823,36 @@ def test_scores_and_the_review_land_on_the_original(wire):
         LEDGER.index("Nick Bols"), LEDGER.index("Nick Bols") + 9, "Nick Bols", 0.62)
 
 
+@pytest.mark.parametrize("kw", [{"allowlist": ["Nick Bols"]},
+                                {"exclude_types": ["PERSON_NAME"]},
+                                {"allow_patterns": [r"Nick\s\w+"]}])
+def test_the_review_leaves_out_what_the_caller_left_alone(wire, kw):
+    """An allowlisted value or an excluded type was still listed as uncertain,
+    so a review queue showed what the caller had said to leave alone
+    (rules-engine#203)."""
+    wire.found = {"Nick Bols": "PERSON_NAME"}
+    wire.review = lambda sent: {
+        "score": 0.4, "recommended": True, "basis": "threshold", "flags": [],
+        "uncertain": [{"start": sent.index("Nick Bols"), "end": sent.index("Nick Bols") + 9,
+                       "type": "PERSON_NAME", "score": 0.62}]}
+    result = euredact.EuRedact().redact(LEDGER, countries=["NL"], mode="cloud", **kw)
+    assert "Nick Bols" in result.redacted_text
+    assert result.review.uncertain == ()
+    # The rest of the review is the service's, unchanged.
+    assert (result.review.score, result.review.recommended) == (0.4, True)
+
+
+def test_the_review_keeps_what_the_caller_did_not_leave_alone(wire):
+    wire.found = {"Nick Bols": "PERSON_NAME"}
+    wire.review = lambda sent: {
+        "score": 0.4, "recommended": True, "basis": "threshold", "flags": [],
+        "uncertain": [{"start": sent.index("Nick Bols"), "end": sent.index("Nick Bols") + 9,
+                       "type": "PERSON_NAME", "score": 0.62}]}
+    result = euredact.EuRedact().redact(LEDGER, countries=["NL"], mode="cloud",
+                                        allowlist=["Someone Else"], exclude_types=["EMAIL"])
+    assert [u.text for u in result.review.uncertain] == ["Nick Bols"]
+
+
 def test_a_rules_result_has_no_review(wire):
     assert euredact.EuRedact().redact(LEDGER, countries=["NL"]).review is None
 

@@ -219,6 +219,14 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **The review follows the caller's allowlists and excluded types**
+  *(rules-engine#203)*. In cloud mode `review.uncertain` listed a value the
+  caller had allowlisted (`allowlist`, `allowlist_domains`, `allow_patterns`)
+  or a type they had excluded, so a review queue built on it showed what the
+  caller had said to leave alone. Its spans now go through the same filters
+  as the detections. The rest of the review (score, recommendation, flags)
+  is the service's, unchanged.
+
 - **Two capitals and five digits are a Norwegian plate only in an issued
   series** *(rules-engine#258)*. The plate pattern took any two capitals, so a
   Greek register number (`AM 40217`, Αριθμός Μητρώου) or a record number
