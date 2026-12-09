@@ -235,10 +235,10 @@ def build(mode: str, cred: dict) -> tuple[dict, list[dict]]:
         checks.append({"kind": "error", "node": name, "message": "Local rules cannot find the selected types",
                        "outputs": 2})
     else:
-        name = b.eu("redact two countries", {**base, "countries": ["NL", "BE"], "operation": "redact",
-                                             "replacement": "label", "options": {}},
+        name = b.eu("redact no country", {**base, "countries": [], "operation": "redact",
+                                          "replacement": "label", "options": {}},
                     onError="continueRegularOutput", **extra)
-        checks.append({"kind": "error", "node": name, "message": "Cloud mode needs exactly one of 'Countries'"})
+        checks.append({"kind": "error", "node": name, "message": "Cloud mode needs at least one of 'Countries'"})
     return b.workflow(), checks
 
 

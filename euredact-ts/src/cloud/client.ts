@@ -66,8 +66,26 @@ export {
 export const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const MAX_BACKOFF_MS = 30_000;
 
+/** The most countries one request takes: the gateway's own ceiling. */
+export const MAX_COUNTRIES = 16;
+
+/** `country` and `countries` as one list, upper case, first seen first (rules-engine#209). */
+export function countryList(country?: string, countries?: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const c of [...(country ? [country] : []), ...(countries ?? [])]) {
+    const code = String(c).trim().toUpperCase();
+    if (code && !out.includes(code)) out.push(code);
+  }
+  if (out.length === 0) throw new Error('a cloud request needs a country: { country: "BE" } or { countries: ["NL", "BE"] }');
+  if (out.length > MAX_COUNTRIES) throw new Error(`a cloud request takes at most ${MAX_COUNTRIES} countries, not ${out.length}`);
+  return out;
+}
+
 export interface CloudRedactOptions {
-  country: string;
+  /** One country; or `countries` for a document that spans several: the
+   *  gateway's rules pass runs all of them, at most 16 (rules-engine#209). */
+  country?: string;
+  countries?: readonly string[];
   language?: string;
   priority?: "interactive" | "batch";
   idempotencyKey?: string;
@@ -217,9 +235,13 @@ export class CloudClient {
   async redact(text: string, options: CloudRedactOptions): Promise<RedactResult> {
     const doFetch = requireFetch(options.fetchImpl);
     const key = options.idempotencyKey ?? uuid();
+    // One country goes as `country`, as every gateway has read it; several also
+    // as `countries`, which the gateway merges with it (gateway #9).
+    const codes = countryList(options.country, options.countries);
     const body = JSON.stringify({
       text,
-      country: options.country.toUpperCase(),
+      country: codes[0],
+      ...(codes.length > 1 ? { countries: codes } : {}),
       language: options.language ?? "",
       priority: options.priority ?? "interactive",
     });

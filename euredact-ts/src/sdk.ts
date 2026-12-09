@@ -1090,7 +1090,8 @@ class ReferentialMapper {
  * parsed by `toResult`; `groupPeople` numbers a split document's people.
  */
 export interface CloudTransport {
-  redact(text: string, options: { country: string; idempotencyKey?: string }): Promise<RedactResult>;
+  /** `countries` is set only for a document that spans several (rules-engine#209). */
+  redact(text: string, options: { country: string; countries?: string[]; idempotencyKey?: string }): Promise<RedactResult>;
   /** With `parts` and `groups`, one row per (part, name), and `bases` with
    *  them: see `CloudClient.groupPeople`. */
   groupPeople(
@@ -1444,12 +1445,18 @@ export class EuRedact {
     const { resolveChunking, runChunked } = await import("./cloud/chunking.js");
     const countries = options.countries ?? null;
 
-    if (!countries || countries.length !== 1) {
+    // One country or several: the local pass runs all of them, and the
+    // gateway's rules pass too. The model never sees a country (rules-engine#209).
+    // None is refused until the gateway takes a request without one
+    // (euredact-inference#364).
+    if (!countries || countries.length === 0) {
       throw new Error(
-        'cloud mode needs exactly one country, e.g. { countries: ["BE"] }. The ' +
-        "model is trained and evaluated per country, so a multi-country request " +
-        "has no defined behaviour.",
+        'cloud mode needs at least one country, e.g. { countries: ["BE"] } or ' +
+        '{ countries: ["NL", "BE"] }: the service does not yet take a request without one',
       );
+    }
+    if (new Set(countries.map(c => c.trim().toUpperCase())).size > 16) {
+      throw new Error("cloud mode takes at most 16 countries");
     }
     if (options.countryHint) {
       throw new Error("countryHint is not supported in cloud mode");
@@ -1486,14 +1493,16 @@ export class EuRedact {
     const [masked, labels] = maskForCloud(text, local.detections);
     // The client converts the service's code-point offsets to UTF-16 units of
     // the text it sent, so everything from here on is in one unit.
-    const country = countries[0];
+    const codes = [...new Set(countries.map(c => c.trim().toUpperCase()))];
+    // `countries` only for several, so a transport written for one keeps working.
+    const where = codes.length === 1 ? { country: codes[0] } : { country: codes[0], countries: codes };
     const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
     const remote = split === null
-      ? await client.redact(masked, { country, idempotencyKey: options.idempotencyKey })
+      ? await client.redact(masked, { ...where, idempotencyKey: options.idempotencyKey })
       // Over the input cap, the document is sent in parts and the answers
       // merged, all in the masked text (rules-engine#183).
       : await runChunked(
-        (part, key) => client.redact(part, { country, idempotencyKey: key }),
+        (part, key) => client.redact(part, { ...where, idempotencyKey: key }),
         masked, labels.map(l => [l[0], l[1]] as [number, number]), split, options.idempotencyKey,
         (s, e) => spanOntoOriginal(s, e, masked, text, labels, CloudError),
         TooLargeError,

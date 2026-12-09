@@ -119,10 +119,20 @@ export class N8nTransport implements CloudTransport {
 		this.baseUrl = checkBaseUrl(baseUrl || DEFAULT_BASE_URL);
 	}
 
-	async redact(text: string, options: { country: string; idempotencyKey?: string }): Promise<RedactResult> {
+	async redact(
+		text: string,
+		options: { country: string; countries?: string[]; idempotencyKey?: string },
+	): Promise<RedactResult> {
 		// A retry after a timeout must not create a second job or a second usage row.
 		const key = options.idempotencyKey ?? randomUUID();
-		const body = { text, country: options.country.toUpperCase(), language: '', priority: 'interactive' };
+		// Several countries also go as `countries`, which the gateway merges (rules-engine#209).
+		const body = {
+			text,
+			country: options.country.toUpperCase(),
+			...(options.countries && options.countries.length > 1 ? { countries: options.countries } : {}),
+			language: '',
+			priority: 'interactive',
+		};
 		const response = await this.send({ method: 'POST', url: '/v1/redact', body }, key);
 		if (response.statusCode === 202) {
 			const payload = asPayload(response.body);

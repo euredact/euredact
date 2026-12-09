@@ -473,8 +473,8 @@ testAsync("a retry reuses the idempotency key", async () => {
 
 const sdk = new EuRedact();
 const unsupported: Array<[string, Record<string, unknown>, RegExp]> = [
-  ["no countries", {}, /exactly one country/],
-  ["two countries", { countries: ["BE", "NL"] }, /exactly one country/],
+  ["no countries", {}, /at least one country/],
+  ["seventeen countries", { countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }, /at most 16 countries/],
   ["countryHint", { countries: ["BE"], countryHint: ["NL"] }, /countryHint/],
   ["referentialIntegrity", { countries: ["BE"], referentialIntegrity: true },
    /referentialIntegrity/],
@@ -562,6 +562,42 @@ const PAYMENT = "Joren Janssens needs to pay 50EUR to Nick Bols on NL91 ABNA 041
 const LEDGER = "IBAN NL91 ABNA 0417 1643 00 belongs to Nick Bols, tel +31 6 12345678";
 const VISIT = "Bezoekadres: Kerkstraat 12, 9000 Gent. Contact: jan@example.be";
 const cloudNL = { countries: ["NL"], mode: "cloud" };
+
+// ── Several countries (rules-engine#209) ───────────────────────────────────
+
+testAsync("one country is sent as before", () =>
+  withWire({}, async wire => {
+    await new EuRedact().redactAsync(LEDGER, { countries: ["nl"], mode: "cloud" });
+    assert.equal(wire.sent[0].country, "NL");
+    assert.ok(!("countries" in wire.sent[0]));
+  }));
+
+testAsync("several countries are masked locally and sent", () =>
+  withWire({}, async wire => {
+    const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
+    await new EuRedact().redactAsync(text, { countries: ["NL", "BE", "nl"], mode: "cloud" });
+    assert.deepEqual([wire.sent[0].country, wire.sent[0].countries], ["NL", ["NL", "BE"]]);
+    assert.ok(!wire.text().includes("85.07.30-033.28") && !wire.text().includes("111222333"));
+  }));
+
+testAsync("several countries go with every part of a long document", () =>
+  withWire({}, async wire => {
+    const text = Array.from({ length: 30 }, (_, i) => `Alinea ${i}. ` + "Het dossier werd besproken. ".repeat(30)).join("\n\n");
+    await new EuRedact().redactAsync(text, { countries: ["NL", "BE"], mode: "cloud" });
+    assert.ok(wire.sent.length > 1);
+    assert.ok(wire.sent.every(b => JSON.stringify(b.countries) === '["NL","BE"]'));
+  }));
+
+testAsync("a client takes countries too", async () => {
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const { impl, calls } = scripted([{ status: 200, body: SUCCESS }]);
+  await new CloudClient().redact(DOC, { countries: ["nl", "BE"], fetchImpl: impl });
+  await new CloudClient().redact(DOC, { country: "BE", countries: ["BE"], fetchImpl: impl });
+  const [a, b] = calls.map(c => JSON.parse(c.body!));
+  assert.deepEqual([a.country, a.countries], ["NL", ["NL", "BE"]]);
+  assert.ok(b.country === "BE" && !("countries" in b));
+  await assert.rejects(new CloudClient().redact(DOC, { fetchImpl: impl }), /needs a country/);
+});
 const cloudBE = { countries: ["BE"], mode: "cloud" };
 
 // The claim the documentation makes: identifiers the rules engine can find

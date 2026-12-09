@@ -133,8 +133,8 @@ def test_what_is_sent_is_what_cloud_mode_sends(batches, gateway):
 @pytest.mark.parametrize("docs,message", [
     ([{"custom_id": "a", "text": "x", "countries": ["BE"]}] * 2, "duplicate custom_id"),
     ([{"custom_id": "a" * 65, "text": "x", "countries": ["BE"]}], "custom_id must be 1-64 characters"),
-    ([{"custom_id": "a", "text": "x", "countries": ["BE", "NL"]}], "exactly one country"),
-    ([{"custom_id": "a", "text": "x"}], "exactly one country"),
+    ([{"custom_id": "a", "text": "x"}], "one country or up to 16"),
+    ([{"custom_id": "a", "text": "x", "countries": [f"C{i}" for i in range(17)]}], "one country or up to 16"),
     ([{"text": "x", "countries": ["BE"]}], "custom_id must be 1-64 characters"),
     ([], "at least one document"),
 ])
@@ -142,6 +142,18 @@ def test_limits_are_checked_before_anything_is_sent(batches, gateway, tmp_path, 
     with pytest.raises(BatchError, match=message):
         batches.create(docs)
     assert gateway.raw_bodies == [] and batches.store.list() == []
+
+
+def test_a_document_may_name_several_countries(batches, gateway):
+    """As in cloud mode: the local pass runs all of them, and the line carries
+    them all (rules-engine#209)."""
+    from euredact import EuRedact
+    from euredact.sdk import _mask_for_cloud
+
+    batches.create([{"custom_id": "a", "text": TEXT, "countries": ["be", "NL", "BE"]}])
+    assert gateway.uploaded[0]["countries"] == ["BE", "NL"]
+    local = EuRedact().redact(TEXT, countries=["BE", "NL"], detect_dates=True, cache=False)
+    assert gateway.uploaded[0]["text"] == _mask_for_cloud(TEXT, local.detections)[0]
 
 
 def test_more_than_the_document_limit_is_refused(batches, gateway):

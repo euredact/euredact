@@ -23,7 +23,7 @@ import type { Detection, RedactResult, Review } from "../types.js";
 import { DetectionSource } from "../types.js";
 import { EuRedact, applyReplacements, maskForCloud, ontoOriginal, reviewOntoOriginal } from "../sdk.js";
 import { defaultBatchStore, gzip, sha256Hex } from "../platform.js";
-import { cloudErrorFor, codePointOffsets, isInteger, toCloudInfo, toResult, uuid } from "./client.js";
+import { MAX_COUNTRIES, cloudErrorFor, codePointOffsets, isInteger, toCloudInfo, toResult, uuid } from "./client.js";
 import { SDK_HEADER, SDK_NAME, getConfig, requireSecureBaseUrl, type CloudConfig } from "./config.js";
 import { CloudError, NotConfiguredError } from "./errors.js";
 
@@ -344,9 +344,10 @@ export class Batches {
       }
       seen.add(customId);
       if (typeof doc.text !== "string") throw new BatchError(`document ${number}: text must be a string`);
-      const countries = (doc.countries ?? []).map(c => c.toUpperCase());
-      if (countries.length !== 1) {
-        throw new BatchError(`document ${number}: exactly one country is needed, as in cloud mode`);
+      // One country or several, as in cloud mode (rules-engine#209).
+      const countries = [...new Set((doc.countries ?? []).map(c => String(c).trim().toUpperCase()))];
+      if (countries.length < 1 || countries.length > MAX_COUNTRIES) {
+        throw new BatchError(`document ${number}: one country or up to ${MAX_COUNTRIES} are needed, as in cloud mode`);
       }
       checked.push({ customId, text: doc.text, countries, language: doc.language ?? "" });
     });

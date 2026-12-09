@@ -13,6 +13,7 @@ release is named with it, since detection changes arrive through it.
     without titles, in sentences the reply changed, and every value exactly
     elsewhere; Redact and Check write `people` beside `tokens` in Cloud mode
     *(rules-engine#248)*.
+  - **Cloud mode takes several countries** for a document that spans them, as the SDK does *(rules-engine#209)*.
   - **Local rules** run on the n8n instance and send nothing. **Cloud** runs
     them first and sends only the text they leave to the euRedact service.
   - **Replacements:** label, mask, partial, and reversible tokens, optionally
