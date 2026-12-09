@@ -2219,16 +2219,19 @@ bundler, edge-runtime and Deno compatibility — would buy nothing.
 
 | Package | |
 |---|---:|
-| Tarball | 327 kB |
-| Unpacked | 1.18 MB, 109 files |
+| Tarball | 344 kB |
+| Unpacked | 1.27 MB, 113 files |
 | Runtime dependencies | **0** |
 
-Measured from a clean build, the way the publish workflow makes the package:
-`npm ci && npm run build && npm pack`. Measured that way, 0.8.0 gives 308,170
-bytes, the tarball npm serves for it; an earlier figure here (232 kB) came from
-a stale local build (rules-engine#148). 1.0.0 is larger because the CommonJS
-build now ships its own type declarations. The bundled BIC prefix list
-accounts for about 60 kB of the tarball, shipped in both the ESM and CJS builds.
+The 1.1.0 package as npm serves it: a 344,222-byte tarball, 1,270,105 bytes and
+113 files unpacked (`npm view euredact@1.1.0 dist.unpackedSize dist.fileCount`).
+It is the same as a clean build, the way the publish workflow makes the package:
+`npm ci && npm run build && npm pack`. An earlier figure here (232 kB) came from
+a stale local build (rules-engine#148). 1.0.0 (327 kB, 109 files) was larger
+than 0.8.0 because the CommonJS build ships its own type declarations; 1.1.0
+adds long-document chunking and the structural CPR detector, in both builds
+(rules-engine#201). The bundled BIC prefix list accounts for about 60 kB of the
+tarball, shipped in both the ESM and CJS builds.
 
 ## CommonJS
 
