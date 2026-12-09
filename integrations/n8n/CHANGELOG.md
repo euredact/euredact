@@ -3,7 +3,22 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
-## Unreleased
+## 0.1.1 (2026-12-09)
+
+Bundles euRedact core 1.2.0, as 0.1.0 did. The node is unchanged, except that
+its requests now say `X-Euredact-Client: n8n/0.1.1`.
+
+### Changed
+
+- **Published by the GitHub workflow, with an npm provenance statement**
+  *(rules-engine#269)*. n8n verifies only community nodes published that way;
+  0.1.0 was published by hand, because npm's trusted publisher can be set up
+  only for a package that already exists. This is the version submitted for
+  verification.
+
+## 0.1.0 (2026-12-09)
+
+Bundles euRedact core 1.2.0. Published by hand, without provenance.
 
 ### Added
 
@@ -52,8 +67,8 @@ release is named with it, since detection changes arrive through it.
     named pick-lists, notices on Detect (its output holds the values) and
     Restore (not for agents), and messages that say what happened and how to
     fix it, following n8n's UX guidelines.
-  - Bundles the euRedact core from this repository at the same commit (1.1.0
-    plus the unreleased 1.2.0 changes); no runtime dependencies.
+  - Bundles euRedact core 1.2.0 from this repository at the same commit; no
+    runtime dependencies.
   - **Detect Dates of Birth** is offered with Local Rules only. Cloud mode's
     local pass always masks the dates the rules can place, so the option did
     nothing there; the end-to-end matrix found it.
