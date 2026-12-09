@@ -1,12 +1,12 @@
 {
  "engine": {
   "package": "euredact",
-  "version": "1.1.0",
-  "commit": "e711b0e",
-  "describe": "v1.0.0-35-ge711b0e",
+  "version": "1.2.0",
+  "commit": "7021091",
+  "describe": "v1.1.0-91-g7021091",
   "released": true
  },
- "generated": "2026-11-21",
+ "generated": "2026-12-09",
  "corpus": {
   "files": [
    {
@@ -530,18 +530,18 @@
    },
    "IP_ADDRESS": {
     "support": 10038,
-    "hits": 10033,
-    "mistyped": 4,
+    "hits": 10037,
+    "mistyped": 0,
     "partial": 0,
     "misses": 1,
     "unlocatable": 0,
     "categories": [
      "IP_ADDRESS"
     ],
-    "detections": 10072,
-    "tp": 10033,
+    "detections": 10076,
+    "tp": 10037,
     "fp": 39,
-    "recall": 99.95,
+    "recall": 99.99,
     "precision": 99.61,
     "also_accepts": []
    },
@@ -590,11 +590,11 @@
      "NATIONAL_ID",
      "NATIONAL_ID_CARD"
     ],
-    "detections": 94411,
-    "tp": 94248,
+    "detections": 90809,
+    "tp": 90646,
     "fp": 163,
     "recall": 99.69,
-    "precision": 99.83,
+    "precision": 99.82,
     "also_accepts": [
      "SSN",
      "TAX_ID"
@@ -661,11 +661,11 @@
     "categories": [
      "SECRET"
     ],
-    "detections": 5259,
+    "detections": 5255,
     "tp": 5085,
-    "fp": 174,
+    "fp": 170,
     "recall": 90.63,
-    "precision": 96.69,
+    "precision": 96.76,
     "also_accepts": []
    },
    "SOCIAL_HANDLE": {
@@ -715,8 +715,8 @@
      "TAX_ID",
      "TAX_ID_PERSONAL"
     ],
-    "detections": 14969,
-    "tp": 14969,
+    "detections": 18571,
+    "tp": 18571,
     "fp": 0,
     "recall": 100.0,
     "precision": 100.0,
@@ -956,18 +956,18 @@
    },
    "IP_ADDRESS": {
     "support": 10038,
-    "hits": 10033,
-    "mistyped": 4,
+    "hits": 10037,
+    "mistyped": 0,
     "partial": 0,
     "misses": 1,
     "unlocatable": 0,
     "categories": [
      "IP_ADDRESS"
     ],
-    "detections": 10072,
-    "tp": 10033,
+    "detections": 10076,
+    "tp": 10037,
     "fp": 39,
-    "recall": 99.95,
+    "recall": 99.99,
     "precision": 99.61,
     "also_accepts": []
    },
@@ -1016,11 +1016,11 @@
      "NATIONAL_ID",
      "NATIONAL_ID_CARD"
     ],
-    "detections": 94728,
-    "tp": 93986,
+    "detections": 91131,
+    "tp": 90389,
     "fp": 742,
     "recall": 99.57,
-    "precision": 99.22,
+    "precision": 99.19,
     "also_accepts": [
      "SSN",
      "TAX_ID"
@@ -1087,11 +1087,11 @@
     "categories": [
      "SECRET"
     ],
-    "detections": 5259,
+    "detections": 5255,
     "tp": 5085,
-    "fp": 174,
+    "fp": 170,
     "recall": 90.63,
-    "precision": 96.69,
+    "precision": 96.76,
     "also_accepts": []
    },
    "SOCIAL_HANDLE": {
@@ -1113,8 +1113,8 @@
    },
    "SSN": {
     "support": 1288,
-    "hits": 1283,
-    "mistyped": 5,
+    "hits": 1288,
+    "mistyped": 0,
     "partial": 0,
     "misses": 0,
     "unlocatable": 0,
@@ -1124,7 +1124,7 @@
     "detections": 14598,
     "tp": 14512,
     "fp": 86,
-    "recall": 99.61,
+    "recall": 100.0,
     "precision": 99.41,
     "also_accepts": [
      "NATIONAL_ID"
@@ -1141,11 +1141,11 @@
      "TAX_ID",
      "TAX_ID_PERSONAL"
     ],
-    "detections": 15171,
-    "tp": 15069,
-    "fp": 102,
+    "detections": 18768,
+    "tp": 18671,
+    "fp": 97,
     "recall": 99.46,
-    "precision": 99.33,
+    "precision": 99.48,
     "also_accepts": []
    },
    "UUID": {
@@ -1216,7 +1216,7 @@
   ]
  },
  "regressions": {
-  "records": 858,
+  "records": 966,
   "failures": 0
  }
 }

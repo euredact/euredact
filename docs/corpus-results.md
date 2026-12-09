@@ -1,6 +1,6 @@
-# Corpus results — euredact 1.1.0 (`e711b0e`)
+# Corpus results — euredact 1.2.0 (`7021091`)
 
-Generated 2026-11-21 by `make eval` from `corpus-results.json`, which carries the same figures. Per entity type, under the names the API returns. No aggregate figure is given: each row stands with the conditions below (rules-engine#109).
+Generated 2026-12-09 by `make eval` from `corpus-results.json`, which carries the same figures. Per entity type, under the names the API returns. No aggregate figure is given: each row stands with the conditions below (rules-engine#109).
 
 ## Conditions
 
@@ -28,17 +28,17 @@ Generated 2026-11-21 by `make eval` from `corpus-results.json`, which carries th
 | `HEALTH_INSURANCE` | 1,185 | 1,185 | 0 | 0 | 0 | 100.00% | 1,076 | 0 | 100.00% | HEALTH_ID, HEALTH_INSURANCE (also accepts NATIONAL_ID) |
 | `IMEI` | 2,443 | 2,443 | 0 | 0 | 0 | 100.00% | 2,443 | 0 | 100.00% | IMEI |
 | `IPV6_ADDRESS` | 636 | 636 | 0 | 0 | 0 | 100.00% | 636 | 0 | 100.00% | IP_ADDRESS_V6 |
-| `IP_ADDRESS` | 10,038 | 10,033 | 4 | 0 | 1 | 99.95% | 10,072 | 39 | 99.61% | IP_ADDRESS |
+| `IP_ADDRESS` | 10,038 | 10,037 | 0 | 0 | 1 | 99.99% | 10,076 | 39 | 99.61% | IP_ADDRESS |
 | `LICENSE_PLATE` | 6,445 | 6,438 | 0 | 2 | 5 | 99.89% | 6,438 | 0 | 100.00% | LICENSE_PLATE |
 | `MAC_ADDRESS` | 3,546 | 3,546 | 0 | 0 | 0 | 100.00% | 3,546 | 0 | 100.00% | MAC_ADDRESS |
-| `NATIONAL_ID` | 118,582 | 118,212 | 0 | 0 | 370 | 99.69% | 94,411 | 163 | 99.83% | NATIONAL_ID, NATIONAL_ID_CARD (also accepts SSN, TAX_ID) |
+| `NATIONAL_ID` | 118,582 | 118,212 | 0 | 0 | 370 | 99.69% | 90,809 | 163 | 99.82% | NATIONAL_ID, NATIONAL_ID_CARD (also accepts SSN, TAX_ID) |
 | `PASSPORT` | 1,072 | 879 | 0 | 0 | 193 | 82.00% | 879 | 0 | 100.00% | PASSPORT |
 | `PHONE` | 123,151 | 122,934 | 164 | 51 | 2 | 99.82% | 122,988 | 3 | 100.00% | PHONE |
 | `POSTAL_CODE` | 53,914 | 53,897 | 10 | 0 | 7 | 99.97% | 53,925 | 28 | 99.95% | POSTAL_CODE |
-| `SECRET` | 5,798 | 5,255 | 77 | 174 | 153 | 90.63% | 5,259 | 174 | 96.69% | SECRET |
+| `SECRET` | 5,798 | 5,255 | 77 | 174 | 153 | 90.63% | 5,255 | 170 | 96.76% | SECRET |
 | `SOCIAL_HANDLE` | 2,267 | 2,267 | 0 | 0 | 0 | 100.00% | 2,267 | 0 | 100.00% | SOCIAL_HANDLE |
 | `SSN` | 1,288 | 1,288 | 0 | 0 | 0 | 100.00% | 14,511 | 1 | 99.99% | SOCIAL_SECURITY (also accepts NATIONAL_ID) |
-| `TAX_ID` | 3,729 | 3,729 | 0 | 0 | 0 | 100.00% | 14,969 | 0 | 100.00% | TAX_ID, TAX_ID_PERSONAL |
+| `TAX_ID` | 3,729 | 3,729 | 0 | 0 | 0 | 100.00% | 18,571 | 0 | 100.00% | TAX_ID, TAX_ID_PERSONAL |
 | `UUID` | 4,890 | 4,890 | 0 | 0 | 0 | 100.00% | 4,960 | 70 | 98.59% | UUID |
 | `VAT` | 20,525 | 20,525 | 0 | 0 | 0 | 100.00% | 19,543 | 0 | 100.00% | TAX_ID_BUSINESS, VAT_NUMBER (also accepts CHAMBER_OF_COMMERCE, TAX_ID) |
 | `VIN` | 9,701 | 9,701 | 0 | 0 | 0 | 100.00% | 9,701 | 0 | 100.00% | VIN |
@@ -58,17 +58,17 @@ Optional: `DOB` — support 89,805, recall 100.00%, detections 89,805, FP 0, pre
 | `HEALTH_INSURANCE` | 1,185 | 1,185 | 0 | 0 | 0 | 100.00% | 1,076 | 0 | 100.00% | HEALTH_ID, HEALTH_INSURANCE (also accepts NATIONAL_ID) |
 | `IMEI` | 2,443 | 2,443 | 0 | 0 | 0 | 100.00% | 2,485 | 42 | 98.31% | IMEI |
 | `IPV6_ADDRESS` | 636 | 636 | 0 | 0 | 0 | 100.00% | 636 | 0 | 100.00% | IP_ADDRESS_V6 |
-| `IP_ADDRESS` | 10,038 | 10,033 | 4 | 0 | 1 | 99.95% | 10,072 | 39 | 99.61% | IP_ADDRESS |
+| `IP_ADDRESS` | 10,038 | 10,037 | 0 | 0 | 1 | 99.99% | 10,076 | 39 | 99.61% | IP_ADDRESS |
 | `LICENSE_PLATE` | 6,445 | 6,438 | 0 | 2 | 5 | 99.89% | 6,438 | 0 | 100.00% | LICENSE_PLATE |
 | `MAC_ADDRESS` | 3,546 | 3,546 | 0 | 0 | 0 | 100.00% | 3,546 | 0 | 100.00% | MAC_ADDRESS |
-| `NATIONAL_ID` | 118,582 | 118,077 | 135 | 0 | 370 | 99.57% | 94,728 | 742 | 99.22% | NATIONAL_ID, NATIONAL_ID_CARD (also accepts SSN, TAX_ID) |
+| `NATIONAL_ID` | 118,582 | 118,077 | 135 | 0 | 370 | 99.57% | 91,131 | 742 | 99.19% | NATIONAL_ID, NATIONAL_ID_CARD (also accepts SSN, TAX_ID) |
 | `PASSPORT` | 1,072 | 879 | 0 | 0 | 193 | 82.00% | 879 | 0 | 100.00% | PASSPORT |
 | `PHONE` | 123,151 | 122,169 | 929 | 51 | 2 | 99.20% | 122,334 | 114 | 99.91% | PHONE |
 | `POSTAL_CODE` | 53,914 | 53,897 | 10 | 0 | 7 | 99.97% | 53,925 | 28 | 99.95% | POSTAL_CODE |
-| `SECRET` | 5,798 | 5,255 | 77 | 174 | 153 | 90.63% | 5,259 | 174 | 96.69% | SECRET |
+| `SECRET` | 5,798 | 5,255 | 77 | 174 | 153 | 90.63% | 5,255 | 170 | 96.76% | SECRET |
 | `SOCIAL_HANDLE` | 2,267 | 2,267 | 0 | 0 | 0 | 100.00% | 2,267 | 0 | 100.00% | SOCIAL_HANDLE |
-| `SSN` | 1,288 | 1,283 | 5 | 0 | 0 | 99.61% | 14,598 | 86 | 99.41% | SOCIAL_SECURITY (also accepts NATIONAL_ID) |
-| `TAX_ID` | 3,729 | 3,709 | 20 | 0 | 0 | 99.46% | 15,171 | 102 | 99.33% | TAX_ID, TAX_ID_PERSONAL |
+| `SSN` | 1,288 | 1,288 | 0 | 0 | 0 | 100.00% | 14,598 | 86 | 99.41% | SOCIAL_SECURITY (also accepts NATIONAL_ID) |
+| `TAX_ID` | 3,729 | 3,709 | 20 | 0 | 0 | 99.46% | 18,768 | 97 | 99.48% | TAX_ID, TAX_ID_PERSONAL |
 | `UUID` | 4,890 | 4,890 | 0 | 0 | 0 | 100.00% | 4,960 | 70 | 98.59% | UUID |
 | `VAT` | 20,525 | 20,525 | 0 | 0 | 0 | 100.00% | 19,543 | 0 | 100.00% | TAX_ID_BUSINESS, VAT_NUMBER (also accepts CHAMBER_OF_COMMERCE, TAX_ID) |
 | `VIN` | 9,701 | 9,701 | 0 | 0 | 0 | 100.00% | 9,701 | 0 | 100.00% | VIN |
@@ -136,4 +136,4 @@ Labels per category: `EMAIL` 152,938, `IBAN` 126,428, `PHONE` 123,151, `NATIONAL
 
 ## Regression records
 
-858 records from `tests/regression_corpus.py`, 0 failures, checked in both modes.
+966 records from `tests/regression_corpus.py`, 0 failures, checked in both modes.
