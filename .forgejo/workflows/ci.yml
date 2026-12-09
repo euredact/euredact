@@ -7,8 +7,8 @@
 # this file makes Forgejo ignore them — including `publish.yml`, which must
 # only ever run on GitHub because PyPI and npm trusted publishing issue OIDC
 # tokens to GitHub Actions alone. GitHub receives every push through the
-# Forgejo push mirror and runs the version matrix (Python 3.10-3.13, Node
-# 18/20/22) there; this file runs the same checks once, on whatever the forge
+# Forgejo push mirror and runs the version matrix (Python 3.11-3.14, Node
+# 22/24/26) there; this file runs the same checks once, on whatever the forge
 # box has installed.
 #
 # The runner is the one on the forge box, in host mode: Python, Node and npm

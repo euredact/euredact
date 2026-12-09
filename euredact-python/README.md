@@ -16,6 +16,9 @@ dependencies, is thread-safe, and produces immutable detection objects.
 pip install euredact
 ```
 
+It supports the Python versions still maintained, 3.11 to 3.14
+(`requires-python` is `>=3.11`); 3.10 reached its end of life in October 2026.
+
 ```python
 import euredact
 

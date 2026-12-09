@@ -42,6 +42,7 @@ which both test suites run.
 
 ### Changed
 
+- Python SDK: requires Python 3.11 or later; 3.10 reached its end of life in October 2026. On 3.10, pip keeps installing 1.1.x. *(rules-engine#208)*
 - The bundled BIC list follows GLEIF's November 2026 mapping: 10,362 prefixes, 19 added and 37 removed. Letters-only codes GLEIF dropped are masked behind a `BIC`/`SWIFT` label only, like any unlisted bank. *(rules-engine#228)*
 
 ### Fixed
