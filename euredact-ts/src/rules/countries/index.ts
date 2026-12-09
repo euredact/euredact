@@ -247,7 +247,9 @@ const SHARED: CountryConfig = {
     // space is allowed, so a match cannot span a line break.
     p(EntityType.BIC, String.raw`\b[A-Z]{4} [A-Z]{2} [A-Z0-9]{2}(?: [A-Z0-9]{3})?\b`, "bic", "BIC/SWIFT code (space-separated groups)"),
     // Discover, Mastercard's 2-series and an Amex printed 4-4-4-3 (rules-engine#213).
-    p(EntityType.CREDIT_CARD, String.raw`\b(?:4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|6(?:011|4[4-9][0-9]|5[0-9]{2})[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}|3[47][0-9]{2}[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{3})\b`, "luhn", "Credit card number (Visa, Mastercard, Amex, Discover) with Luhn"),
+    // Mastercard's 2-series only in its printed groups: compact, it is also every
+    // reference starting with a 2023-2027 YYMMDD date (rules-engine#237).
+    p(EntityType.CREDIT_CARD, String.raw`\b(?:4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{4}|6(?:011|4[4-9][0-9]|5[0-9]{2})[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}|3[47][0-9]{2}[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{3})\b`, "luhn", "Credit card number (Visa, Mastercard, Amex, Discover) with Luhn"),
     p(EntityType.VIN, String.raw`\b[A-HJ-NPR-Z0-9]{17}\b`, "vin", "Vehicle Identification Number (ISO 3779)"),
     // Behind its label: any case, or in its three sections 3-6-8 (rules-engine#110).
     p(EntityType.VIN, String.raw`\b[A-HJ-NPR-Za-hj-npr-z0-9]{13}\d{4}\b`, "vin", "VIN — any case, behind its label", ["VIN", "FIN:", "FIN-Nr", "FIN-Nummer", "Fahrgestellnummer", "Fahrzeug-Identifizierungsnummer", "Fahrzeugidentifizierungsnummer", "châssis", "chassis", "chassisnummer", "chasisnummer", "numéro de série", "vehicle identification", "numero di telaio", "telaio", "bastidor", "número de bastidor", "VIN-code", "VIN-kod"], true),
@@ -534,7 +536,13 @@ const NO: CountryConfig = {
     p(EntityType.CHAMBER_OF_COMMERCE, String.raw`\b[89]\d{8}\b`, "norwegian_org", "Norwegian organisasjonsnummer — 9 digits (starts 8/9)"),
     p(EntityType.PHONE, String.raw`\b[2-9]\d\s?\d{2}\s?\d{2}\s?\d{2}\b`, null, "Norwegian phone — 8 digits"),
     p(EntityType.PHONE, String.raw`\+47\s?\d{2}\s?\d{2}\s?\d{2}\s?\d{2}`, null, "Norwegian international phone — +47"),
-    p(EntityType.LICENSE_PLATE, String.raw`\b[A-Z]{2}\s?\d{5}\b`, null, "Norwegian license plate — AA XXXXX"),
+    // Only the letters Norway issues (no I, M, O or Q); behind a plate label any
+    // two capitals (rules-engine#258).
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-HJ-LNPR-Z]{2}\s?\d{5}\b`, null, "Norwegian license plate — AA XXXXX"),
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-Z]{2}\s?\d{5}\b`, null, "Norwegian license plate — AA XXXXX, behind its label", ["kjennemerke", "registreringsnummer", "reg.nr", "regnr", "skilt", "nummerplate", "kjennetegn"], true),
+    // The rest of that shape is still masked, as a reference: "AM 40217" (a
+    // Greek register number), "ID 40217".
+    p(EntityType.INTERNAL_ID, String.raw`\b(?:[IMOQ][A-Z]|[A-Z][IMOQ])\s?\d{5}\b`, null, "Two capitals and five digits outside Norway's plate series — a reference"),
     p(EntityType.POSTAL_CODE, String.raw`\b\d{4}\b`, null, "Norwegian postal code — 4 digits", ["postnummer", "poststed", "postnr", "adresse", "bostedsadresse", "gate", "vei", "veien", "gata", "plass", "stien", "allé", "Postal:", "Address:"], true),
   ],
 };
@@ -604,7 +612,8 @@ const ES: CountryConfig = {
     // A single space, not \s: \s matched a line break, so a year ending one
     // line and a label starting the next ("2002\nCPR") read as one
     // registration — 310 times across the corpus.
-    p(EntityType.LICENSE_PLATE, String.raw`\b\d{4}[ ]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b`, null, "Spanish license plate — 4 digits + 3 letters"),
+    // Any space but a line break between digits and letters (rules-engine#257).
+    p(EntityType.LICENSE_PLATE, String.raw`\b\d{4}[^\S\r\n]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b`, null, "Spanish license plate — 4 digits + 3 letters"),
     p(EntityType.POSTAL_CODE, String.raw`\b(?:0[1-9]|[1-4]\d|5[0-2])\d{3}\b`, null, "Spanish postal code — 5 digits (01000-52999)", ["código postal", "C.P.", "CP", "dirección", "domicilio", "calle", "avenida", "plaza", "paseo", "camino", "Postal:"], true),
   ],
 };

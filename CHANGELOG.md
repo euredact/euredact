@@ -29,6 +29,7 @@ which both test suites run.
 
 ### Added
 
+- Cloud mode takes several countries (`countries=["NL", "BE"]`, at most 16): masked locally for all of them and sent as `countries`; batch documents too. It needed exactly one. *(rules-engine#209)*
 - `EuRedact(cloud_client=...)` / `new EuRedact({ cloudClient })`: cloud mode sends through the instance's own client instead of the one `configure()` set, so one process can serve several accounts. *(rules-engine#242)*
 - `configure(client=...)` / `configure({ client })`, or `EUREDACT_CLIENT`: names the integration calling the cloud service and its version (`n8n/0.1.0`; names for euredact's own integrations are reserved in the READMEs), sent as the `X-Euredact-Client` header. Every cloud request also names the SDK and its version in `X-Euredact-SDK` (`euredact-python/1.2.0`, `euredact-js/1.2.0`). *(rules-engine#235)*
 - Keyed tokens: `tokenize=True` with a secret `token_key` (`tokenKey`) gives the same token for the same value in every call and in both SDKs (`TYPE_` plus 12 characters, HMAC-SHA256); without a key tokens stay random per call. *(rules-engine#210)*
@@ -47,6 +48,12 @@ which both test suites run.
 
 ### Fixed
 
+- Cloud mode's `review.uncertain` leaves out allowlisted values and excluded types, as the detections do. *(rules-engine#203)*
+
+- Two capitals and five digits outside Norway's issued plate series (`AM 40217`, `ID 40217`) are INTERNAL_ID, not LICENSE_PLATE; behind a plate label they remain a plate. *(rules-engine#258)*
+
+- A Spanish plate with a no-break space, narrow no-break space or tab between its digits and letters is masked; it was left in clear. *(rules-engine#257)*
+- A cloud answer without its list of entities (an empty object, an HTML page answered with 200, a truncated body) raises `CloudError` instead of counting as nothing found; a batch document with such a result is a `malformed_result` error. *(rules-engine#246)*
 - TypeScript only: the same detections as the Python SDK next to non-ASCII letters. Its ASCII-only `\b` found word boundaries inside words (a VIN in `VERLÄNGERUNGSVERFAHREN`, a plate in `DOWÓDCA 114`) and missed labels starting with one (`Ärendenummer`, `Částka`); an ordinary non-Latin-1 word after `=` was a SECRET. *(rules-engine#224)*
 
 - Greek and Cypriot identifiers behind their labels are masked: the Greek identity card, plates in Greek capitals, passport, driving licence, ΕΦΚΑ/ΙΚΑ number and a postal code behind `ΤΚ`; the Cypriot identity card and social-insurance number. An AMKA with a failing check digit behind its label is NATIONAL_ID, and a Cypriot TIC behind `TIC:` is TAX_ID under `countries=["CY"]`. *(rules-engine#236)*
@@ -54,7 +61,7 @@ which both test suites run.
 - A Greek landline written with a five-digit area code and a space (`26510 74219`) is masked as PHONE; it was left in clear, or only its second half masked as a postal code. *(rules-engine#239)*
 - Greek and Cypriot documents: a mobile grouped 4+6 is PHONE (was SSN); the Cypriot TIC behind its tax label is TAX_ID; customer codes, employer register, unemployment card, asset and bar numbers behind their Greek labels are INTERNAL_ID; drug and lab values before a unit, doses in IU, Windows event numbers and ticket numbers are no longer masked; an IP address on an auth log line is IP_ADDRESS, not SECRET. *(rules-engine#238)*
 - The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*
-- Card numbers in shapes the pattern did not know are masked: Discover (`6011 4511 5447 9629`), Mastercard's 2-series, an Amex printed 4-4-4-3 (`3707-2435-1841-108`), and a 12–19-digit number that passes Luhn behind a card label (`Kartennummer: 3714496359590`, `PAN … 4539148802195`). A number after `Carte Vitale`, `e-card`, a loyalty or SIM card, or with an account or order word in between is not a card. A label still does not rescue a failed check digit. *(rules-engine#213)*
+- Card numbers in shapes the pattern did not know are masked: Discover (`6011 4511 5447 9629`), Mastercard's 2-series in its printed groups (compact, it is also every reference starting with a 2023–2027 date, so it needs a card label; rules-engine#237), an Amex printed 4-4-4-3 (`3707-2435-1841-108`), and a 12–19-digit number that passes Luhn behind a card label (`Kartennummer: 3714496359590`, `PAN … 4539148802195`). A number after `Carte Vitale`, `e-card`, a loyalty or SIM card, or with an account or order word in between is not a card. A label still does not rescue a failed check digit. *(rules-engine#213)*
 - UK licence plates (`GU92 KPD`; the compact `GU92KPD` behind a label) and Irish plates (`211-D-34872`, `08-KY-1234`) are masked; neither country had a plate pattern. *(rules-engine#214)*
 
 ## [1.1.0] - 2026-11-21

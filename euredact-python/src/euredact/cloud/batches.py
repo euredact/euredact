@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Iterable, Protocol
 
 from euredact.cloud.client import (
+    MAX_COUNTRIES,
     CloudError,
     _BaseClient,
     _cloud_info,
@@ -205,7 +206,9 @@ class DocumentOutcome:
     """``None`` on success. Otherwise a code: the gateway's (``too_long``, …),
     ``expired``, ``cancelled``, or one of the SDK's own:
     ``local_mismatch`` -- the local file does not match what was sent;
-    ``missing_local_entry`` -- no local entry for this ``custom_id``."""
+    ``missing_local_entry`` -- no local entry for this ``custom_id``;
+    ``malformed_result`` -- a succeeded document without its list of entities
+    (rules-engine#246)."""
     message: str = ""
 
     @property
@@ -410,7 +413,8 @@ class Batches(_BaseClient):
         """Mask every document here, upload only the masked text, keep the rest.
 
         Each document is ``{"custom_id", "text", "countries", "language"?}``
-        with exactly one country, as in cloud mode. The document count,
+        with one country or several (at most 16), as in cloud mode
+        (rules-engine#209). The document count,
         ``custom_id``s, countries and body size are checked before anything is
         uploaded or written. The 5,000-token limit per document is **not**: it
         is counted by the model's tokenizer on the gateway, which the SDK does
@@ -447,11 +451,12 @@ class Batches(_BaseClient):
             text = doc.get("text")
             if not isinstance(text, str):
                 raise BatchError(f"document {number}: text must be a string")
-            countries = [c.upper() for c in (doc.get("countries") or [])]
-            if len(countries) != 1:
+            countries = list(dict.fromkeys(
+                str(c).strip().upper() for c in (doc.get("countries") or [])))
+            if not 1 <= len(countries) <= MAX_COUNTRIES:
                 raise BatchError(
-                    f"document {number}: exactly one country is needed, "
-                    "as in cloud mode"
+                    f"document {number}: one country or up to {MAX_COUNTRIES} are "
+                    "needed, as in cloud mode"
                 )
             checked.append((custom_id, text, countries, doc.get("language") or ""))
 
@@ -720,8 +725,14 @@ class Batches(_BaseClient):
                 error="local_mismatch",
                 message="the local batch file does not match what was sent",
             )
-        remote = _to_result({"entities": result.get("entities", []),
-                             "review": result.get("review")}, text=masked)
+        try:
+            # No default: a result without entities is not "nothing found"
+            # (rules-engine#246).
+            remote = _to_result({"entities": result.get("entities"),
+                                 "review": result.get("review")}, text=masked)
+        except CloudError as exc:
+            return DocumentOutcome(custom_id, error="malformed_result",
+                                   message=str(exc))
         try:
             placed = _onto_original(remote.detections, masked, text, labels)
             review = _review_onto_original(remote.review, masked, text, labels)

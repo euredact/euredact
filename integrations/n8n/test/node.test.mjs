@@ -151,7 +151,7 @@ test("every item is processed, in order, and a bad one fails alone with continue
   const texts = ["mail a@example.nl", "Bas Verhoeven belt", "mail c@example.nl"];
   const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: "cloud", countries: i === 1 ? "" : "NL", replacement: "label", options: {} }), { continueOnFail: true });
   const [out] = await run(c);
-  assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Cloud mode needs exactly one of 'Countries'", "mail [EMAIL]"]);
+  assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Cloud mode needs at least one of 'Countries'", "mail [EMAIL]"]);
   assert.deepEqual(out.map((o) => o.pairedItem.item), [0, 1, 2]);
 });
 
@@ -375,4 +375,14 @@ test("Check with tokens writes people beside the mapping, as Redact does", async
   assert.deepEqual(found.json.people.map((p) => [p.entity, p.name]), [[1, "Bas Verhoeven"]]);
   const [[back]] = await run(context([{}], { operation: "restore", text: `Groeten, ${found.json.people[0].token}.`, tokens: found.json, options: {} }));
   assert.equal(back.json.restored, "Groeten, Bas Verhoeven.");
+});
+
+test("cloud mode takes several countries: masked locally for all, and all sent", async () => {
+  // A document that spans two jurisdictions (rules-engine#209).
+  const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
+  const c = context([{}], { operation: "redact", text, mode: "cloud", countries: ["NL", "BE"], replacement: "label", options: {} });
+  await run(c);
+  const [sent] = c.svc.calls.filter((call) => call.url.endsWith("/v1/redact")).map((call) => call.body);
+  assert.deepEqual([sent.country, sent.countries], ["NL", ["NL", "BE"]]);
+  assert.ok(!sent.text.includes("85.07.30-033.28") && !sent.text.includes("111222333"));
 });

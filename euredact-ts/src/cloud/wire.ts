@@ -257,9 +257,27 @@ export function toReview(raw: unknown, text: string): Review | null {
   };
 }
 
+/** A placed entity: an object with whole-number offsets, start <= end. */
+function isSpan(span: unknown): boolean {
+  if (span === null || typeof span !== "object") return false;
+  const { start, end } = span as { start?: unknown; end?: unknown };
+  return Number.isInteger(start) && Number.isInteger(end) && 0 <= (start as number) && (start as number) <= (end as number);
+}
+
+/**
+ * The service's answer in the library's own types. An answer without a list
+ * of placed entities throws: an empty object, a proxy's or captive portal's
+ * HTML page answered with 200 (`readJson` makes it `{}`), a truncated body.
+ * Read as "nothing found", it left every name the model is there to find in
+ * clear (rules-engine#246).
+ */
 export function toResult(payload: WireResult, text: string): RedactResult {
   const offset = codePointOffsets(text);
-  const detections: Detection[] = (payload.entities ?? []).map(span => ({
+  const entities: unknown = payload.entities;
+  if (!Array.isArray(entities) || !entities.every(isSpan)) {
+    throw new CloudError("malformed answer from the euRedact service: no list of placed entities, so what it found is unknown");
+  }
+  const detections: Detection[] = (entities as WireSpan[]).map(span => ({
     entityType: toEntityType(span.type),
     start: offset(span.start),
     end: offset(span.end),

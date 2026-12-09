@@ -164,7 +164,7 @@ keyword-only.
 | Parameter | Default | Description |
 |---|---|---|
 | `text` | — | Input text to scan. Longer than `max_input_length` raises `ValueError`. |
-| `countries` | `None` | ISO 3166-1 alpha-2 codes that define **scope** (e.g. `["NL", "BE"]`). `None` loads all 31. This never gates what is looked for: a detection attributed elsewhere is flagged `out_of_scope`, never dropped. Passing a bare string raises `TypeError`. `mode="cloud"` needs exactly one country and raises `ValueError` otherwise. See [Country codes](#country-codes). |
+| `countries` | `None` | ISO 3166-1 alpha-2 codes that define **scope** (e.g. `["NL", "BE"]`). `None` loads all 31. This never gates what is looked for: a detection attributed elsewhere is flagged `out_of_scope`, never dropped. Passing a bare string raises `TypeError`. `mode="cloud"` needs at least one, and takes several (at most 16) for a document that spans them: the local pass and the service's rules run all of them; none raises `ValueError`. See [Country codes](#country-codes). |
 | `country_hint` | `None` | A **prior only**. Helps resolve an ambiguous value without narrowing scope or flagging anything out of scope. See [Country Hints](#country-hints). |
 | `detect_dates` | `False` | Include `DOB` and `DATE_OF_DEATH`. Off by default: a bare date without keyword or structural context is deferred to the cloud tier. When on, the engine applies keyword and JSON/CSV-header checks. |
 
@@ -1239,9 +1239,9 @@ subclass `RateLimitedError` (429 from the rate limit, after retries);
 `TooLargeError` (413, oversized input with `chunking="off"`); `NotFoundError` (404); `ResultExpiredError` (410); and `CloudError` for
 the rest, with `status` and `detail`.
 
-Options the service cannot honour raise rather than being ignored: multiple
-`countries` (cloud mode needs exactly one), `country_hint`, `context`/`chunk_offset`
-and `referential_integrity`. `tokenize`, `allowlist` and `allowlist_domains` are honoured: the SDK applies them to
+Options the service cannot honour raise rather than being ignored: no
+`countries` (cloud mode needs at least one; several are fine, rules-engine#209),
+`country_hint`, `context`/`chunk_offset` and `referential_integrity`. `tokenize`, `allowlist` and `allowlist_domains` are honoured: the SDK applies them to
 the spans the service returns and rebuilds the text from those.
 
 ### Batches
@@ -1310,7 +1310,9 @@ except CloudError as exc:
   and must match the hash the gateway reports before a span is placed. An
   edited file, a missing entry or no file at all (another machine, a purged
   batch) is an error for that document (`local_mismatch`,
-  `missing_local_entry`) — never the masked text passed off as a result.
+  `missing_local_entry`) — never the masked text passed off as a result. So is
+  a succeeded document whose result has no list of entities
+  (`malformed_result`): it is not read as "nothing found".
 - **`pending()`** lists batches whose local file still waits to be mapped, so
   a restarted worker can resume. `retrieve(id)` and `cancel(id)` talk to the
   gateway; cancelling keeps the file until the finished documents are mapped.
@@ -1329,8 +1331,8 @@ except CloudError as exc:
   off the event loop.
 - **Limits** checked before anything is masked or uploaded: at most 5,000
   documents, unique `custom_id`s of 1-64 characters from `A-Z a-z 0-9 _ . : -`
-  (the gateway's rule, `euredact.cloud.batches.CUSTOM_ID`), one country per
-  document, and a 128 MB body. The 5,000-token limit per document is **not** checked by the
+  (the gateway's rule, `euredact.cloud.batches.CUSTOM_ID`), one to 16 countries
+  per document, and a 128 MB body. The 5,000-token limit per document is **not** checked by the
   SDK: it is counted by the model's tokenizer on the gateway, which the SDK does
   not have, and no character count decides it reliably. A document over it
   comes back as an error with code `too_long`, whose message says so; split

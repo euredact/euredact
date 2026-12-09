@@ -314,8 +314,8 @@ def test_a_retry_reuses_the_idempotency_key():
 # -- options the service cannot honour --------------------------------------
 
 @pytest.mark.parametrize("kwargs,match", [
-    ({"countries": None}, "exactly one country"),
-    ({"countries": ["BE", "NL"]}, "exactly one country"),
+    ({"countries": None}, "at least one country"),
+    ({"countries": [f"C{i}" for i in range(17)]}, "at most 16 countries"),
     ({"countries": ["BE"], "country_hint": ["NL"]}, "country_hint"),
     ({"countries": ["BE"], "referential_integrity": True}, "referential_integrity"),
 ])
@@ -458,6 +458,46 @@ def wire(monkeypatch):
 
 
 PAYMENT = "Joren Janssens needs to pay 50EUR to Nick Bols on NL91 ABNA 0417 1643 00"
+
+
+# -- several countries (rules-engine#209) ------------------------------------
+
+def test_one_country_is_sent_as_before(wire):
+    euredact.EuRedact().redact(DOC, countries=["be"], mode="cloud")
+    assert wire.sent[0]["country"] == "BE" and "countries" not in wire.sent[0]
+
+
+def test_several_countries_are_masked_locally_and_sent(wire):
+    """A document spanning two jurisdictions: both countries' patterns run
+    locally, and the gateway's rules pass gets both. The model never sees a
+    country, so cloud mode needs no single one."""
+    text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333."
+    euredact.EuRedact().redact(text, countries=["NL", "BE", "nl"], mode="cloud")
+    [body] = wire.sent
+    assert (body["country"], body["countries"]) == ("NL", ["NL", "BE"])
+    assert "85.07.30-033.28" not in body["text"] and "111222333" not in body["text"]
+
+
+def test_several_countries_go_with_every_part_of_a_long_document(wire):
+    text = "\n\n".join(f"Alinea {i}. " + "Het dossier werd besproken. " * 30 for i in range(30))
+    euredact.EuRedact().redact(text, countries=["NL", "BE"], mode="cloud")
+    assert len(wire.sent) > 1
+    assert all(b["countries"] == ["NL", "BE"] for b in wire.sent)
+
+
+def test_a_client_takes_countries_too():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return _response(200, SUCCESS)
+    with _client(handler) as client:
+        client.redact(DOC, countries=["nl", "BE"])
+        client.redact(DOC, country="BE", countries=["BE"])
+    assert (seen[0]["country"], seen[0]["countries"]) == ("NL", ["NL", "BE"])
+    assert seen[1]["country"] == "BE" and "countries" not in seen[1]
+    with _client(handler) as client, pytest.raises(ValueError, match="needs a country"):
+        client.redact(DOC)
 LEDGER = "IBAN NL91 ABNA 0417 1643 00 belongs to Nick Bols, tel +31 6 12345678"
 VISIT = "Bezoekadres: Kerkstraat 12, 9000 Gent. Contact: jan@example.be"
 
@@ -823,6 +863,36 @@ def test_scores_and_the_review_land_on_the_original(wire):
         LEDGER.index("Nick Bols"), LEDGER.index("Nick Bols") + 9, "Nick Bols", 0.62)
 
 
+@pytest.mark.parametrize("kw", [{"allowlist": ["Nick Bols"]},
+                                {"exclude_types": ["PERSON_NAME"]},
+                                {"allow_patterns": [r"Nick\s\w+"]}])
+def test_the_review_leaves_out_what_the_caller_left_alone(wire, kw):
+    """An allowlisted value or an excluded type was still listed as uncertain,
+    so a review queue showed what the caller had said to leave alone
+    (rules-engine#203)."""
+    wire.found = {"Nick Bols": "PERSON_NAME"}
+    wire.review = lambda sent: {
+        "score": 0.4, "recommended": True, "basis": "threshold", "flags": [],
+        "uncertain": [{"start": sent.index("Nick Bols"), "end": sent.index("Nick Bols") + 9,
+                       "type": "PERSON_NAME", "score": 0.62}]}
+    result = euredact.EuRedact().redact(LEDGER, countries=["NL"], mode="cloud", **kw)
+    assert "Nick Bols" in result.redacted_text
+    assert result.review.uncertain == ()
+    # The rest of the review is the service's, unchanged.
+    assert (result.review.score, result.review.recommended) == (0.4, True)
+
+
+def test_the_review_keeps_what_the_caller_did_not_leave_alone(wire):
+    wire.found = {"Nick Bols": "PERSON_NAME"}
+    wire.review = lambda sent: {
+        "score": 0.4, "recommended": True, "basis": "threshold", "flags": [],
+        "uncertain": [{"start": sent.index("Nick Bols"), "end": sent.index("Nick Bols") + 9,
+                       "type": "PERSON_NAME", "score": 0.62}]}
+    result = euredact.EuRedact().redact(LEDGER, countries=["NL"], mode="cloud",
+                                        allowlist=["Someone Else"], exclude_types=["EMAIL"])
+    assert [u.text for u in result.review.uncertain] == ["Nick Bols"]
+
+
 def test_a_rules_result_has_no_review(wire):
     assert euredact.EuRedact().redact(LEDGER, countries=["NL"]).review is None
 
@@ -874,3 +944,26 @@ def test_any_client_with_redact_and_group_people_will_do():
     assert calls == ["BE"]
     assert "Bas Verhoeven" not in r.redacted_text
     assert euredact.restore(r.redacted_text, r.tokens) == DOC
+
+
+# ── An answer without its entities (rules-engine#246) ───────────────────────
+
+@pytest.mark.parametrize("answer", [
+    lambda r: httpx.Response(200, json={}),
+    lambda r: httpx.Response(200, text="<html><body>Please log in</body></html>",
+                             headers={"Content-Type": "text/html"}),
+    lambda r: httpx.Response(200, text='{"job_id": "job-1", "status": "succ'),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": None}),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": [{"type": "PERSON_NAME", "text": "Bas"}]}),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": [{**SUCCESS["entities"][0], "start": "8"}]}),
+], ids=["empty-object", "html-page", "truncated", "entities-null", "span-without-offsets",
+        "offset-as-text"])
+def test_an_answer_without_its_entities_raises_rather_than_finding_nothing(answer):
+    """It read as "nothing found" and left every name in clear."""
+    with _client(answer) as client, pytest.raises(CloudError, match="malformed answer"):
+        client.redact(DOC, country="BE")
+
+
+def test_an_answer_with_no_entities_found_is_still_a_result():
+    with _client(lambda r: _response(200, {**SUCCESS, "entities": []})) as client:
+        assert client.redact(DOC, country="BE").detections == []

@@ -291,14 +291,20 @@ def _span_onto_original(
 
 
 def _review_onto_original(
-    review: Review | None, masked: str, text: str, labels: list[_WireLabel]
+    review: Review | None, masked: str, text: str, labels: list[_WireLabel],
+    keep: Callable[[list[Detection]], list[Detection]] | None = None,
 ) -> Review | None:
     """The service's review block with its uncertain spans in the original's
-    offsets, placed as every other cloud span is (rules-engine#178)."""
+    offsets, placed as every other cloud span is (rules-engine#178). *keep*
+    applies the caller's allowlists and excluded types to them, as to the
+    detections: a reviewer is not asked to look at what the caller said to
+    leave alone (rules-engine#203)."""
     if review is None or not review.uncertain:
         return review
-    return replace(review, uncertain=tuple(
-        _onto_original(list(review.uncertain), masked, text, labels)))
+    spans = _onto_original(list(review.uncertain), masked, text, labels)
+    if keep is not None:
+        spans = keep(spans)
+    return replace(review, uncertain=tuple(spans))
 
 
 class ReferentialMapper:
@@ -1587,13 +1593,21 @@ class EuRedact:
         """
         from euredact.cloud.chunking import resolve as resolve_chunking
         from euredact.cloud.chunking import run as run_chunked
-        from euredact.cloud.client import CloudClient, TooLargeError
+        from euredact.cloud.client import MAX_COUNTRIES, CloudClient, TooLargeError
 
-        if not countries or len(countries) != 1:
+        # One country or several: the local pass runs all of them, and the
+        # gateway's rules pass too. The model never sees a country, so a
+        # document that spans two jurisdictions needs no single one
+        # (rules-engine#209). None is refused until the gateway takes a
+        # request without one (euredact-inference#364).
+
+        if not countries:
             raise ValueError(
-                "cloud mode needs exactly one country, e.g. countries=['BE']. "
-                "The model is trained and evaluated per country, so a "
-                "multi-country request has no defined behaviour.")
+                "cloud mode needs at least one country, e.g. countries=['BE'] or "
+                "countries=['NL', 'BE']: the service does not yet take a request "
+                "without one")
+        if len({c.strip().upper() for c in countries}) > MAX_COUNTRIES:
+            raise ValueError(f"cloud mode takes at most {MAX_COUNTRIES} countries")
         if country_hint:
             raise ValueError("country_hint is not supported in cloud mode")
         if context is not None or chunk_offset:
@@ -1624,16 +1638,18 @@ class EuRedact:
                 allowed={}, domains={}, detect_dates=True, cache=cache,
             )
             masked, labels = _mask_for_cloud(text, local.detections)
-            country = countries[0].upper()
+            codes = list(dict.fromkeys(c.strip().upper() for c in countries))
+            # `countries=` only for several, so a client written for one
+            # country keeps working.
+            where = ({"country": codes[0]} if len(codes) == 1
+                     else {"country": codes[0], "countries": codes})
             if split is None:
-                remote = client.redact(masked, country=country,
-                                       idempotency_key=idempotency_key)
+                remote = client.redact(masked, idempotency_key=idempotency_key, **where)
             else:
                 # Over the input cap, the document is sent in parts and the
                 # answers merged, all in the masked text (rules-engine#183).
                 remote = run_chunked(
-                    lambda part, key: client.redact(part, country=country,
-                                                    idempotency_key=key),
+                    lambda part, key: client.redact(part, idempotency_key=key, **where),
                     masked, [(label[0], label[1]) for label in labels], split,
                     key=idempotency_key,
                     to_original=lambda s, e: _span_onto_original(s, e, masked, text, labels),
@@ -1674,7 +1690,11 @@ class EuRedact:
             detections=detections,
             source="cloud",
             cloud=remote.cloud,
-            review=_review_onto_original(remote.review, masked, text, labels),
+            review=_review_onto_original(
+                remote.review, masked, text, labels,
+                keep=lambda spans: _exempt(
+                    text, _cut_allowlisted(text, spans, allowed)[0], allowed, domains,
+                    excluded, patterns)[0]),
             tokens=token_mapper.tokens if token_mapper is not None else {},
             exempted=exempted,
             people=people,

@@ -15,6 +15,16 @@ narrative lives. Sections here use that vocabulary
 
 ### Added
 
+- **Cloud mode takes several countries** *(rules-engine#209)*. A document
+  that spans two jurisdictions (a Dutch employer with Belgian staff) can go to
+  the cloud with both: `countries: ["NL", "BE"]`. The local pass masks every
+  country's identifiers before sending, and the request carries them all as
+  `countries` (the gateway's rules pass runs all of them; at most 16). One
+  country is sent as before. The refusal's reason did not hold: the model
+  never sees a country. No country is still refused, until the service takes
+  a request without one. `CloudClient.redact` takes `countries`, and batch
+  documents may name several too.
+
 - **A cloud client per instance** *(rules-engine#242)*. `new EuRedact({ cloudClient: new CloudClient(config) })`: cloud
   mode sends through that client instead of one built from `configure()`, so
   one process can serve several accounts, each instance with its own key and
@@ -222,6 +232,37 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **The review follows the caller's allowlists and excluded types**
+  *(rules-engine#203)*. In cloud mode `review.uncertain` listed a value the
+  caller had allowlisted (`allowlist`, `allowlistDomains`, `allowPatterns`)
+  or a type they had excluded, so a review queue built on it showed what the
+  caller had said to leave alone. Its spans now go through the same filters
+  as the detections. The rest of the review (score, recommendation, flags)
+  is the service's, unchanged.
+
+- **Two capitals and five digits are a Norwegian plate only in an issued
+  series** *(rules-engine#258)*. The plate pattern took any two capitals, so a
+  Greek register number (`AM 40217`, Αριθμός Μητρώου) or a record number
+  (`ID 40217`) was a LICENSE_PLATE in every document. Statens vegvesen issues
+  no series with I, M, O or Q; such a value is now an INTERNAL_ID, still
+  masked. Behind a plate label (`kjennemerke`, `registreringsnummer`,
+  `skilt`, …) any two capitals remain a plate.
+
+- **Spanish plates with a no-break space** *(rules-engine#257)*. A plate
+  whose digits and letters were separated by a no-break space, a narrow
+  no-break space or a tab (`2297 BCD` as a word processor writes it) was
+  left in clear: the pattern took only an ordinary space. Any space but a line
+  break now joins them, as for the Polish account number (rules-engine#202).
+
+- **A cloud answer without its entities raises** *(rules-engine#246)*. A 200
+  answer with no list of placed entities (an empty object, a proxy's or
+  captive portal's HTML page, a truncated body, a span without offsets) was
+  read as "nothing found": no model detections and no error, so every name
+  the model is there to find stayed in clear. It now raises `CloudError`
+  ("malformed answer from the euRedact service"). In a batch, such a document
+  is an error of its own, `malformed_result`, instead of a result without
+  the model's half. An answer with an empty list is still a result.
+
 - **The same detections as the Python SDK next to non-ASCII letters**
   *(rules-engine#224)*. JavaScript's `\b` is ASCII-only, so this SDK saw a
   word boundary inside a word at every non-ASCII letter: a VIN in
@@ -339,7 +380,13 @@ narrative lives. Sections here use that vocabulary
   The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
   these were left in clear:
   - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
-    which are now in the pattern;
+    which are now in the pattern. The 2-series only in its printed groups
+    (`2223 0000 4841 0010`): compact, its range is also every reference that
+    starts with a date from 2023 to 2027 (YYMMDD plus a serial), and one in
+    ten passes Luhn, so `Αρ. παραπεμπτικού: 2611270418552390` and `Order ref:
+    2611270418552390` were masked as cards (208 of 2,000 such references).
+    A compact one behind a card label is found by the label rule below
+    *(rules-engine#237)*;
   - an Amex printed 4-4-4-3 (`3707-2435-1841-108`), also in the pattern;
   - a 12–19-digit number behind a card label, in a shape no issuer pattern
     covers (`Kartennummer: 3714496359590`, `full PAN as held on file

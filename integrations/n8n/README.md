@@ -40,7 +40,7 @@ Each output item keeps the input item's fields and adds the result. The
 |---|---|---|
 | **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. |
 | **Mode** | Check, Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
-| **Countries** | Check, Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs exactly one. |
+| **Countries** | Check, Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs at least one, and takes several for a document that spans them (at most 16). |
 | **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
 | **Types** | Check, Detect | With Selected Types: the types that count. |
 | **Replacement** | Check, Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
@@ -152,7 +152,7 @@ request itself. Local rules need no credential.
   nodes do: "The euRedact API key was not accepted [item 0]", with "Check the
   'API Key' in the euRedact credential…" below it. The same goes for a used-up
   quota, no credit, a text too long for one request, an empty 'Tokens' field,
-  and cloud mode without exactly one country. A document that takes longer than the
+  and cloud mode without a country. A document that takes longer than the
   service's synchronous window is polled until it is done.
 - **What leaves your instance.** In cloud mode, the request carries the text
   the local rules left, with every value they found already replaced by its

@@ -271,6 +271,30 @@ test("an unconfigured CloudClient throws NotConfiguredError", () => {
   assert.throws(() => new CloudClient(), NotConfiguredError);
 });
 
+// ── An answer without its entities (rules-engine#246) ─────────────────────
+
+for (const [name, step] of [
+  ["an empty object", { status: 200, body: {} }],
+  ["an HTML page", { status: 200, text: "<html><body>Please log in</body></html>" }],
+  ["a truncated body", { status: 200, text: '{"job_id": "job-1", "status": "succ' }],
+  ["entities null", { status: 200, body: { ...SUCCESS, entities: null } }],
+  ["a span without offsets", { status: 200, body: { ...SUCCESS, entities: [{ type: "PERSON_NAME", text: "Bas" }] } }],
+  ["an offset as text", { status: 200, body: { ...SUCCESS, entities: [{ ...SUCCESS.entities[0], start: "8" }] } }],
+] as const) {
+  testAsync(`an answer without its entities throws rather than finding nothing: ${name}`, async () => {
+    configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+    const { impl } = scripted([step as never]);
+    await assert.rejects(new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl }),
+      (e: unknown) => e instanceof CloudError && /malformed answer/.test(e.message));
+  });
+}
+
+testAsync("an answer with no entities found is still a result", async () => {
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const { impl } = scripted([{ status: 200, body: { ...SUCCESS, entities: [] } }]);
+  assert.deepEqual((await new CloudClient().redact(DOC, { country: "BE", fetchImpl: impl })).detections, []);
+});
+
 // ── The happy path ─────────────────────────────────────────────────────────
 
 testAsync("redact returns cloud detections", async () => {
@@ -449,8 +473,8 @@ testAsync("a retry reuses the idempotency key", async () => {
 
 const sdk = new EuRedact();
 const unsupported: Array<[string, Record<string, unknown>, RegExp]> = [
-  ["no countries", {}, /exactly one country/],
-  ["two countries", { countries: ["BE", "NL"] }, /exactly one country/],
+  ["no countries", {}, /at least one country/],
+  ["seventeen countries", { countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }, /at most 16 countries/],
   ["countryHint", { countries: ["BE"], countryHint: ["NL"] }, /countryHint/],
   ["referentialIntegrity", { countries: ["BE"], referentialIntegrity: true },
    /referentialIntegrity/],
@@ -538,6 +562,42 @@ const PAYMENT = "Joren Janssens needs to pay 50EUR to Nick Bols on NL91 ABNA 041
 const LEDGER = "IBAN NL91 ABNA 0417 1643 00 belongs to Nick Bols, tel +31 6 12345678";
 const VISIT = "Bezoekadres: Kerkstraat 12, 9000 Gent. Contact: jan@example.be";
 const cloudNL = { countries: ["NL"], mode: "cloud" };
+
+// ── Several countries (rules-engine#209) ───────────────────────────────────
+
+testAsync("one country is sent as before", () =>
+  withWire({}, async wire => {
+    await new EuRedact().redactAsync(LEDGER, { countries: ["nl"], mode: "cloud" });
+    assert.equal(wire.sent[0].country, "NL");
+    assert.ok(!("countries" in wire.sent[0]));
+  }));
+
+testAsync("several countries are masked locally and sent", () =>
+  withWire({}, async wire => {
+    const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
+    await new EuRedact().redactAsync(text, { countries: ["NL", "BE", "nl"], mode: "cloud" });
+    assert.deepEqual([wire.sent[0].country, wire.sent[0].countries], ["NL", ["NL", "BE"]]);
+    assert.ok(!wire.text().includes("85.07.30-033.28") && !wire.text().includes("111222333"));
+  }));
+
+testAsync("several countries go with every part of a long document", () =>
+  withWire({}, async wire => {
+    const text = Array.from({ length: 30 }, (_, i) => `Alinea ${i}. ` + "Het dossier werd besproken. ".repeat(30)).join("\n\n");
+    await new EuRedact().redactAsync(text, { countries: ["NL", "BE"], mode: "cloud" });
+    assert.ok(wire.sent.length > 1);
+    assert.ok(wire.sent.every(b => JSON.stringify(b.countries) === '["NL","BE"]'));
+  }));
+
+testAsync("a client takes countries too", async () => {
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const { impl, calls } = scripted([{ status: 200, body: SUCCESS }]);
+  await new CloudClient().redact(DOC, { countries: ["nl", "BE"], fetchImpl: impl });
+  await new CloudClient().redact(DOC, { country: "BE", countries: ["BE"], fetchImpl: impl });
+  const [a, b] = calls.map(c => JSON.parse(c.body!));
+  assert.deepEqual([a.country, a.countries], ["NL", ["NL", "BE"]]);
+  assert.ok(b.country === "BE" && !("countries" in b));
+  await assert.rejects(new CloudClient().redact(DOC, { fetchImpl: impl }), /needs a country/);
+});
 const cloudBE = { countries: ["BE"], mode: "cloud" };
 
 // The claim the documentation makes: identifiers the rules engine can find
@@ -595,6 +655,28 @@ testAsync("scores and the review land on the original", () =>
     const u = r.review!.uncertain[0];
     assert.deepEqual([u.start, u.end, u.text, u.score],
       [LEDGER.indexOf("Nick Bols"), LEDGER.indexOf("Nick Bols") + 9, "Nick Bols", 0.62]);
+  }));
+
+// An allowlisted value or an excluded type was still listed as uncertain
+// (rules-engine#203).
+const uncertainNick = (sent: string) => ({
+  score: 0.4, recommended: true, basis: "threshold", flags: [],
+  uncertain: [{ start: sent.indexOf("Nick Bols"), end: sent.indexOf("Nick Bols") + 9, type: "PERSON_NAME", score: 0.62 }],
+});
+for (const o of [{ allowlist: ["Nick Bols"] }, { excludeTypes: ["PERSON_NAME"] }, { allowPatterns: [String.raw`Nick\s\w+`] }]) {
+  testAsync(`the review leaves out what the caller left alone: ${JSON.stringify(o)}`, () =>
+    withWire({ found: { "Nick Bols": "PERSON_NAME" }, review: uncertainNick }, async () => {
+      const r = await new EuRedact().redactAsync(LEDGER, { ...cloudNL, ...o });
+      assert.ok(r.redactedText.includes("Nick Bols"));
+      assert.deepEqual(r.review!.uncertain, []);
+      assert.deepEqual([r.review!.score, r.review!.recommended], [0.4, true]);
+    }));
+}
+
+testAsync("the review keeps what the caller did not leave alone", () =>
+  withWire({ found: { "Nick Bols": "PERSON_NAME" }, review: uncertainNick }, async () => {
+    const r = await new EuRedact().redactAsync(LEDGER, { ...cloudNL, allowlist: ["Someone Else"], excludeTypes: ["EMAIL"] });
+    assert.deepEqual(r.review!.uncertain.map(u => u.text), ["Nick Bols"]);
   }));
 
 testAsync("a rules result has no review", async () => {
