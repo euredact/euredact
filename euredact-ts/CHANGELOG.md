@@ -222,6 +222,14 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Two capitals and five digits are a Norwegian plate only in an issued
+  series** *(rules-engine#258)*. The plate pattern took any two capitals, so a
+  Greek register number (`AM 40217`, Αριθμός Μητρώου) or a record number
+  (`ID 40217`) was a LICENSE_PLATE in every document. Statens vegvesen issues
+  no series with I, M, O or Q; such a value is now an INTERNAL_ID, still
+  masked. Behind a plate label (`kjennemerke`, `registreringsnummer`,
+  `skilt`, …) any two capitals remain a plate.
+
 - **The same detections as the Python SDK next to non-ASCII letters**
   *(rules-engine#224)*. JavaScript's `\b` is ASCII-only, so this SDK saw a
   word boundary inside a word at every non-ASCII letter: a VIN in

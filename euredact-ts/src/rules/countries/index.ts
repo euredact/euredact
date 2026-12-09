@@ -534,7 +534,13 @@ const NO: CountryConfig = {
     p(EntityType.CHAMBER_OF_COMMERCE, String.raw`\b[89]\d{8}\b`, "norwegian_org", "Norwegian organisasjonsnummer — 9 digits (starts 8/9)"),
     p(EntityType.PHONE, String.raw`\b[2-9]\d\s?\d{2}\s?\d{2}\s?\d{2}\b`, null, "Norwegian phone — 8 digits"),
     p(EntityType.PHONE, String.raw`\+47\s?\d{2}\s?\d{2}\s?\d{2}\s?\d{2}`, null, "Norwegian international phone — +47"),
-    p(EntityType.LICENSE_PLATE, String.raw`\b[A-Z]{2}\s?\d{5}\b`, null, "Norwegian license plate — AA XXXXX"),
+    // Only the letters Norway issues (no I, M, O or Q); behind a plate label any
+    // two capitals (rules-engine#258).
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-HJ-LNPR-Z]{2}\s?\d{5}\b`, null, "Norwegian license plate — AA XXXXX"),
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-Z]{2}\s?\d{5}\b`, null, "Norwegian license plate — AA XXXXX, behind its label", ["kjennemerke", "registreringsnummer", "reg.nr", "regnr", "skilt", "nummerplate", "kjennetegn"], true),
+    // The rest of that shape is still masked, as a reference: "AM 40217" (a
+    // Greek register number), "ID 40217".
+    p(EntityType.INTERNAL_ID, String.raw`\b(?:[IMOQ][A-Z]|[A-Z][IMOQ])\s?\d{5}\b`, null, "Two capitals and five digits outside Norway's plate series — a reference"),
     p(EntityType.POSTAL_CODE, String.raw`\b\d{4}\b`, null, "Norwegian postal code — 4 digits", ["postnummer", "poststed", "postnr", "adresse", "bostedsadresse", "gate", "vei", "veien", "gata", "plass", "stien", "allé", "Postal:", "Address:"], true),
   ],
 };
