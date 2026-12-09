@@ -280,8 +280,7 @@ narrative lives. Sections here use that vocabulary
   - Greek: the identity card behind `ΑΔΤ` or `Δελτίου Ταυτότητας` (`ΑΗ 527194`,
     NATIONAL_ID), a plate in Greek capitals behind `αρ. κυκλοφορίας` or
     `πινακίδα` (`ΙΚΗ-4521`, LICENSE_PLATE), the passport behind `Διαβατηρίου`
-    (`AN4829153`, PASSPORT), the driving licence behind `Άδεια οδήγησης`
-    (nine digits, DRIVERS_LICENSE), the social-insurance number behind
+    (`AN4829153`, PASSPORT), the social-insurance number behind
     `ΑΜ ΕΦΚΑ` or `AM IKA` (seven digits, SSN), and a postal code behind `ΤΚ`
     written without its dots.
   - Cypriot: the identity card behind `Αρ. Ταυτότητας` (seven digits,
@@ -290,7 +289,9 @@ narrative lives. Sections here use that vocabulary
 
   None has a checksum, and each shape is too common to mask bare (three
   capitals and four digits is also a ministerial decision number), so each
-  pattern needs its label. Two types are corrected too: an AMKA whose Luhn
+  pattern needs its label. The driving licence behind `Άδεια οδήγησης`
+  (nine digits) was masked, but as a PHONE; it is now DRIVERS_LICENSE. Two
+  more types are corrected: an AMKA whose Luhn
   digit fails, behind `ΑΜΚΑ` or `Α.Μ.Κ.Α.`, is NATIONAL_ID (it was PHONE or
   TAX_ID), and a Cypriot TIC behind the bare `TIC:` is TAX_ID under
   `countries=["CY"]` (it was NATIONAL_ID).
@@ -299,7 +300,7 @@ narrative lives. Sections here use that vocabulary
   An NRB (`79 2949 4537 1102 9111 4039 3962`) whose groups were joined by a
   no-break space, a narrow no-break space, a tab, a vertical tab or a figure
   space, as PDFs and word processors write it, did not match its pattern,
-  which took only an ordinary space: two groups were masked as a phone and 20
+  which took only an ordinary space: two groups were masked as a phone and 18
   of the 26 digits stayed readable. Any space but a line break now joins the
   groups, so the number is one BANK_ACCOUNT. Since 1.0.0.
 
@@ -378,9 +379,10 @@ narrative lives. Sections here use that vocabulary
 
 - **Card numbers in shapes the pattern did not know** *(rules-engine#213)*.
   The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
-  these were left in clear:
-  - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
-    which are now in the pattern. The 2-series only in its printed groups
+  these were left in clear, in whole or in part:
+  - Discover (`6011 4511 5447 9629`, masked as two phone numbers) and
+    Mastercard's 2-series (2221–2720, its last group left in clear), which are
+    now in the pattern. The 2-series only in its printed groups
     (`2223 0000 4841 0010`): compact, its range is also every reference that
     starts with a date from 2023 to 2027 (YYMMDD plus a serial), and one in
     ten passes Luhn, so `Αρ. παραπεμπτικού: 2611270418552390` and `Order ref:
