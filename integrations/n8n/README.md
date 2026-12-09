@@ -32,7 +32,9 @@ In n8n: **Settings → Community Nodes → Install**, and enter
 | **Restore** | Puts the original values back in place of the tokens a Redact step wrote. | `restored`: the text |
 
 Each output item keeps the input item's fields and adds the result. The
-**Output Field** option renames the field.
+**Output Field** option renames the field. A failed item under Continue On
+Fail is the exception: it is `{ error }` alone (see *Items, limits and
+errors*).
 
 ### Parameters
 
@@ -57,7 +59,7 @@ Options:
 | **Ignore Types** | Entity types never reported or replaced, listed by name (Bank Account, Date of Birth, …). A type a later release adds is redacted until you add it here; that is deliberate. |
 | **Mapping Field** | Where Redact writes the token mapping. Default `tokens`. |
 | **Mask Character** | The character Mask and Partial write. Default `*`. |
-| **Output Field** | Where the result goes. Default `detections`, `redacted` or `restored`. |
+| **Output Field** | Where the result goes. Default `personalData` (Check), `detections`, `redacted` or `restored`. Check writes its redacted text to `redacted` whatever this says. |
 
 ## Check: route items by what they contain
 
@@ -143,8 +145,9 @@ request itself. Local rules need no credential.
 ## Items, limits and errors
 
 - **Items.** Every input item is processed in order, and each output item is
-  paired to its input. With **Continue On Fail**, a failed item gets an
-  `error` field and the rest carry on.
+  paired to its input. With **Continue On Fail**, a failed item is output as
+  `{ error }` alone, without the input item's fields or binary data, and the
+  rest carry on.
 - **Rate limits.** Cloud requests are retried on rate limits and server
   errors, up to three times, and honour `Retry-After`. A daily quota that runs
   out stops the item at once.
@@ -181,7 +184,9 @@ npm run e2e     # the node in a real n8n (Docker), against a local fake gateway
 `npm test` runs, on the built bundle:
 
 - **`conformance.test.mjs`:** every shared conformance vector the node can
-  express (771 of 783), through Detect and Redact. This shows the bundled
+  express, through Detect and Redact; it skips only those that need custom
+  patterns, allowed patterns or allowlisted domains, which the node has no
+  field for, and prints the count. This shows the bundled
   core, with its build-time substitutes, gives the SDKs' results.
 - **`transport.test.mjs`:** retries, polling, refusals, malformed answers,
   base URLs, what each request carries, long documents sent in parts, and
