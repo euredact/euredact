@@ -152,7 +152,7 @@ interface RedactOptions {
 | Parameter | Default | Description |
 |---|---|---|
 | `text` | — | Input text to scan. Longer than `maxInputLength` throws. |
-| `countries` | `null` | ISO 3166-1 alpha-2 codes that define **scope**. `null` loads all 31. This never gates what is looked for: a detection attributed elsewhere is flagged `outOfScope`, never dropped. A bare string throws `TypeError`. See [Country codes](#country-codes). |
+| `countries` | `null` | ISO 3166-1 alpha-2 codes that define **scope**. `null` loads all 31. This never gates what is looked for: a detection attributed elsewhere is flagged `outOfScope`, never dropped. A bare string throws `TypeError`. `mode: "cloud"` needs at least one, and takes several (at most 16) for a document that spans them: the local pass and the service's rules run all of them. See [Country codes](#country-codes). |
 | `countryHint` | `null` | A **prior only**. Resolves an ambiguous value without narrowing scope. See [Country Hints](#country-hints). |
 | `detectDates` | `false` | Include `DOB` and `DATE_OF_DEATH`. Off by default: a bare date without keyword or structural context is deferred to the cloud tier. |
 
@@ -714,8 +714,9 @@ says "she" or a surname has less to go on than the whole letter; how much that
 costs has not been measured yet. Cut at your document's real boundaries with
 `splitter` where it has them.
 
-Options the service cannot honour reject rather than being ignored: multiple
-`countries`, `countryHint`, `context`/`chunkOffset` and `referentialIntegrity`.
+Options the service cannot honour reject rather than being ignored: no
+`countries` (cloud mode needs at least one; several are fine, rules-engine#209),
+`countryHint`, `context`/`chunkOffset` and `referentialIntegrity`.
 `tokenize`, `allowlist` and `allowlistDomains` are honoured: the SDK applies
 them locally, after the response, to its own spans and the service's.
 
@@ -1238,7 +1239,7 @@ try {
   key you hold.
 - **Limits** checked before anything is masked or uploaded: 5,000 documents,
   unique `customId`s of 1-64 characters from `A-Z a-z 0-9 _ . : -` (the
-  gateway's rule, exported as `CUSTOM_ID`), one country each, a 128 MB body. The 5,000-token limit
+  gateway's rule, exported as `CUSTOM_ID`), one to 16 countries each, a 128 MB body. The 5,000-token limit
   per document is **not** checked by the SDK: it is counted by the model's
   tokenizer on the gateway. A document over it comes back as `too_long`, whose
   message says so; split it and submit the parts.

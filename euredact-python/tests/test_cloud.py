@@ -314,8 +314,8 @@ def test_a_retry_reuses_the_idempotency_key():
 # -- options the service cannot honour --------------------------------------
 
 @pytest.mark.parametrize("kwargs,match", [
-    ({"countries": None}, "exactly one country"),
-    ({"countries": ["BE", "NL"]}, "exactly one country"),
+    ({"countries": None}, "at least one country"),
+    ({"countries": [f"C{i}" for i in range(17)]}, "at most 16 countries"),
     ({"countries": ["BE"], "country_hint": ["NL"]}, "country_hint"),
     ({"countries": ["BE"], "referential_integrity": True}, "referential_integrity"),
 ])
@@ -458,6 +458,46 @@ def wire(monkeypatch):
 
 
 PAYMENT = "Joren Janssens needs to pay 50EUR to Nick Bols on NL91 ABNA 0417 1643 00"
+
+
+# -- several countries (rules-engine#209) ------------------------------------
+
+def test_one_country_is_sent_as_before(wire):
+    euredact.EuRedact().redact(DOC, countries=["be"], mode="cloud")
+    assert wire.sent[0]["country"] == "BE" and "countries" not in wire.sent[0]
+
+
+def test_several_countries_are_masked_locally_and_sent(wire):
+    """A document spanning two jurisdictions: both countries' patterns run
+    locally, and the gateway's rules pass gets both. The model never sees a
+    country, so cloud mode needs no single one."""
+    text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333."
+    euredact.EuRedact().redact(text, countries=["NL", "BE", "nl"], mode="cloud")
+    [body] = wire.sent
+    assert (body["country"], body["countries"]) == ("NL", ["NL", "BE"])
+    assert "85.07.30-033.28" not in body["text"] and "111222333" not in body["text"]
+
+
+def test_several_countries_go_with_every_part_of_a_long_document(wire):
+    text = "\n\n".join(f"Alinea {i}. " + "Het dossier werd besproken. " * 30 for i in range(30))
+    euredact.EuRedact().redact(text, countries=["NL", "BE"], mode="cloud")
+    assert len(wire.sent) > 1
+    assert all(b["countries"] == ["NL", "BE"] for b in wire.sent)
+
+
+def test_a_client_takes_countries_too():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return _response(200, SUCCESS)
+    with _client(handler) as client:
+        client.redact(DOC, countries=["nl", "BE"])
+        client.redact(DOC, country="BE", countries=["BE"])
+    assert (seen[0]["country"], seen[0]["countries"]) == ("NL", ["NL", "BE"])
+    assert seen[1]["country"] == "BE" and "countries" not in seen[1]
+    with _client(handler) as client, pytest.raises(ValueError, match="needs a country"):
+        client.redact(DOC)
 LEDGER = "IBAN NL91 ABNA 0417 1643 00 belongs to Nick Bols, tel +31 6 12345678"
 VISIT = "Bezoekadres: Kerkstraat 12, 9000 Gent. Contact: jan@example.be"
 

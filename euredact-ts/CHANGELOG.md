@@ -15,6 +15,16 @@ narrative lives. Sections here use that vocabulary
 
 ### Added
 
+- **Cloud mode takes several countries** *(rules-engine#209)*. A document
+  that spans two jurisdictions (a Dutch employer with Belgian staff) can go to
+  the cloud with both: `countries: ["NL", "BE"]`. The local pass masks every
+  country's identifiers before sending, and the request carries them all as
+  `countries` (the gateway's rules pass runs all of them; at most 16). One
+  country is sent as before. The refusal's reason did not hold: the model
+  never sees a country. No country is still refused, until the service takes
+  a request without one. `CloudClient.redact` takes `countries`, and batch
+  documents may name several too.
+
 - **A cloud client per instance** *(rules-engine#242)*. `new EuRedact({ cloudClient: new CloudClient(config) })`: cloud
   mode sends through that client instead of one built from `configure()`, so
   one process can serve several accounts, each instance with its own key and

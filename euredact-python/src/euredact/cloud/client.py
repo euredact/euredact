@@ -28,6 +28,7 @@ from __future__ import annotations
 import random
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -382,6 +383,26 @@ def _is_quota(payload: dict) -> bool:
     return isinstance(detail, dict) and "limit" in detail and "used" in detail
 
 
+#: The most countries one request takes: the gateway's own ceiling.
+MAX_COUNTRIES = 16
+
+
+def _country_list(country: str | None, countries: Sequence[str] | None) -> list[str]:
+    """*country* and *countries* as one list, upper case, first seen first."""
+    out: list[str] = []
+    for c in [*([country] if country else []), *(countries or [])]:
+        code = str(c).strip().upper()
+        if code and code not in out:
+            out.append(code)
+    if not out:
+        raise ValueError("a cloud request needs a country: country='BE' "
+                         "or countries=['NL', 'BE']")
+    if len(out) > MAX_COUNTRIES:
+        raise ValueError(f"a cloud request takes at most {MAX_COUNTRIES} countries, "
+                         f"not {len(out)}")
+    return out
+
+
 def _to_result(payload: dict, *, text: str) -> RedactResult:
     """Translate the wire response into the library's own types."""
     detections: list[Detection] = []
@@ -443,9 +464,16 @@ class _BaseClient:
             headers["Idempotency-Key"] = idempotency_key
         return {**headers, **self.config.headers}
 
-    def _body(self, text: str, country: str, language: str, priority: str) -> dict:
-        return {"text": text, "country": country, "language": language,
+    def _body(self, text: str, countries: list[str], language: str,
+              priority: str) -> dict:
+        # One country goes as `country`, as every gateway has read it; several
+        # also as `countries`, which the gateway merges with it (gateway #9,
+        # rules-engine#209).
+        body = {"text": text, "country": countries[0], "language": language,
                 "priority": priority}
+        if len(countries) > 1:
+            body["countries"] = countries
+        return body
 
     def _raise_failed(self, url: str, payload: dict) -> None:
         """A polled job that failed, with the id its URL names."""
@@ -512,11 +540,16 @@ class CloudClient(_BaseClient):
     def __exit__(self, *exc) -> None:
         self.close()
 
-    def redact(self, text: str, *, country: str, language: str = "",
+    def redact(self, text: str, *, country: str | None = None, language: str = "",
                priority: str = "interactive",
-               idempotency_key: str | None = None) -> RedactResult:
+               idempotency_key: str | None = None,
+               countries: Sequence[str] | None = None) -> RedactResult:
+        """One cloud request. *country*, or *countries* for a document that
+        spans several: the gateway's rules pass runs all of them, at most
+        :data:`MAX_COUNTRIES` (rules-engine#209)."""
         key = idempotency_key or str(uuid.uuid4())
-        payload = self._submit(text, country, language, priority, key)
+        payload = self._submit(text, _country_list(country, countries), language,
+                               priority, key)
         if payload.get("_accepted"):
             payload = self._poll(payload["location"], key)
         return _to_result(payload, text=text)
@@ -572,10 +605,10 @@ class CloudClient(_BaseClient):
             attempt.attempt += 1
             time.sleep(attempt.backoff(_retry_after_seconds(headers)))
 
-    def _submit(self, text, country, language, priority, key) -> dict:
+    def _submit(self, text, countries, language, priority, key) -> dict:
         attempt = _Attempt(self.config.max_retries)
         url = f"{self.config.base_url}/v1/redact"
-        body = self._body(text, country, language, priority)
+        body = self._body(text, countries, language, priority)
         while True:
             status, data, headers = None, {}, None
             try:
@@ -662,15 +695,16 @@ class AsyncCloudClient(_BaseClient):
     async def __aexit__(self, *exc) -> None:
         await self.aclose()
 
-    async def redact(self, text: str, *, country: str, language: str = "",
+    async def redact(self, text: str, *, country: str | None = None, language: str = "",
                      priority: str = "interactive",
-                     idempotency_key: str | None = None) -> RedactResult:
+                     idempotency_key: str | None = None,
+                     countries: Sequence[str] | None = None) -> RedactResult:
         import asyncio
 
         key = idempotency_key or str(uuid.uuid4())
         attempt = _Attempt(self.config.max_retries)
         url = f"{self.config.base_url}/v1/redact"
-        body = self._body(text, country, language, priority)
+        body = self._body(text, _country_list(country, countries), language, priority)
 
         payload: dict | None = None
         while payload is None:
