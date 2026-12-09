@@ -154,7 +154,8 @@ test("works without a global crypto, as on Node 18 (rules-engine#196)", async ()
 for (const [name, input, message] of [
   ["duplicate", [{ customId: "a", text: "x", countries: ["BE"] }, { customId: "a", text: "x", countries: ["BE"] }], /duplicate customId/],
   ["long id", [{ customId: "a".repeat(65), text: "x", countries: ["BE"] }], /customId must be 1-64 characters/],
-  ["two countries", [{ customId: "a", text: "x", countries: ["BE", "NL"] }], /exactly one country/],
+  ["no country", [{ customId: "a", text: "x" }], /one country or up to 16/],
+  ["seventeen countries", [{ customId: "a", text: "x", countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }], /one country or up to 16/],
   ["empty", [], /at least one document/],
 ] as const) {
   test(`limits are checked before anything is sent: ${name}`, async () => {
@@ -164,6 +165,13 @@ for (const [name, input, message] of [
     assert.deepEqual(await batches.store.list(), []);
   });
 }
+
+test("a document may name several countries", async () => {
+  // As in cloud mode: the line carries them all (rules-engine#209).
+  const { gateway, batches } = setup();
+  await batches.create([{ customId: "a", text: TEXT, countries: ["be", "NL", "BE"] }]);
+  assert.deepEqual(gateway.uploaded[0].countries, ["BE", "NL"]);
+});
 
 test("more than the document limit is refused", async () => {
   const { gateway, batches } = setup();
@@ -240,6 +248,22 @@ test("a changed local file is an error, not a wrong mapping", async () => {
   assert.equal(doc.error, "local_mismatch");
   assert.equal(doc.result, null);
 });
+
+for (const entities of [null, "missing", [{ type: "PERSON_NAME" }]] as const) {
+  test(`a result without its entities is an error, not nothing found: ${JSON.stringify(entities)}`, async () => {
+    // It was mapped as if the model found nothing (rules-engine#246).
+    const { gateway, batches } = setup();
+    const batch = await batches.create(docs());
+    gateway.status = "ended";
+    const line = FakeGateway.succeeded(gateway.uploaded[0].text as string) as Record<string, unknown>;
+    if (entities === "missing") delete line.entities;
+    else line.entities = entities;
+    gateway.override["doc-0"] = line;
+    const doc = (await batches.results(batch.id)).documents["doc-0"];
+    assert.equal(doc.error, "malformed_result");
+    assert.equal(doc.result, null);
+  });
+}
 
 test("a hash the gateway disagrees with is an error", async () => {
   const { gateway, batches } = setup();

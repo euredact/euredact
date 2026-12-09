@@ -22,7 +22,7 @@ build-backend = "hatchling.build"
 name = "euredact"
 version = "1.1.0"
 description = "euRedact Core: European PII redaction SDK for 31 countries"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 readme = "README.md"
 authors = [
@@ -38,7 +38,6 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -93,10 +92,10 @@ pythonpath = ["src"]
 
 [tool.mypy]
 strict = true
-python_version = "3.10"
+python_version = "3.11"
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]

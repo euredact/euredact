@@ -227,7 +227,7 @@ export class Euredact implements INodeType {
 				options: COUNTRY_OPTIONS,
 				default: [],
 				description:
-					'The countries the text belongs to. Optional for local rules, where it improves ranking; cloud mode needs exactly one.',
+					'The countries the text belongs to. Optional for local rules, where it improves ranking; cloud mode needs at least one, and takes several for a document that spans them.',
 				displayOptions: { show: { operation: ['check', 'detect', 'redact'] } },
 			},
 			{
@@ -445,11 +445,11 @@ export class Euredact implements INodeType {
 
 				const mode = this.getNodeParameter('mode', i) as Mode;
 				const countries = countryCodes(this.getNodeParameter('countries', i, []));
-				if (mode === 'cloud' && countries.length !== 1) {
-					throw new NodeOperationError(this.getNode(), "Cloud mode needs exactly one of 'Countries'", {
+				if (mode === 'cloud' && countries.length === 0) {
+					throw new NodeOperationError(this.getNode(), "Cloud mode needs at least one of 'Countries'", {
 						itemIndex: i,
 						description:
-							'Select the one country the text belongs to. The cloud model reads one country at a time; local rules accept several, or none.',
+							'Select the country the text belongs to, or several for a document that spans them (at most 16). Local rules accept none.',
 					});
 				}
 				let sdk = engines[mode];
