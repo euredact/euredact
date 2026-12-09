@@ -392,14 +392,14 @@ bundler, edge-runtime and Deno compatibility for nothing.
 
 ### Accuracy
 
-Full corpus, 152,300 documents and 667,268 labelled entities, measured on 1.1.0.
+Full corpus, 152,300 documents and 667,268 labelled entities, measured on 1.2.0.
 Span match plus type match, so a value masked under the wrong label counts as
 both a miss and a false positive. The figures are the totals of
 [`docs/corpus-results.json`](docs/corpus-results.json), which
 `make eval RESULTS=docs/corpus-results` writes.
 `euredact-python/tests/metrics.py` scores the same tree differently: overlap
 matching, and a second detection of an already-matched label counts as a false
-positive (771 with hints, 1,696 blind). Over its 667,129 labels it gives
+positive (767 with hints, 1,687 blind). Over its 667,129 labels it gives
 precision 99.88% and recall 99.85% with hints, and 99.75% and 99.71% blind.
 
 | | precision | recall | F1 |
@@ -408,9 +408,9 @@ precision 99.88% and recall 99.85% with hints, and 99.75% and 99.71% blind.
 | Blind (no `countries` passed) | 99.8% | 99.7% | **99.7%** |
 
 Blind detection is within 0.14 points of hinted on every measure, so on this
-generated corpus the engine did not need to be told the country. False positives: 720 with hints, 1,645
+generated corpus the engine did not need to be told the country. False positives: 716 with hints, 1,636
 blind. The whole of the blind recall gap is values masked under another type
-(1,180 against 255 with hints): blind
+(1,171 against 251 with hints): blind
 detection hides as many values as hinted, and these count as misses here
 because their type is wrong.
 
@@ -507,6 +507,13 @@ country) is not breaking. Both SDKs always carry the same version number.
   | default | `[TYPE]` | `[EMAIL]` |
   | `referential_integrity` | `TYPE_N`, *N* a positive integer; one value keeps its *N* on an instance until `clear()` | `EMAIL_1` |
   | `tokenize` | `TYPE_XXXX`: four characters from `BCDFGHJKLMNPQRSTVWXZ23456789`, random per call; what `restore()` reads | `EMAIL_K7Q2` |
+  | `tokenize` with `token_key` (from 1.2.0) | `TYPE_` and twelve characters from the same alphabet, derived from the key, the type and the value: the same in every call and in both SDKs | `EMAIL_FCZ9BQ2F7F2H` |
+  | `tokenize`, a person in cloud mode (from 1.2.0) | the person's token in either form above, then lower-case letters, one set per written form of the name: `a`, `b`, … `z`, `aa`, …; with a key, five letters derived from the form. `result.tokens` also maps the bare token. `group_names=False` turns the letters off | `PERSON_NAME_K7Q2a` |
+
+  The two 1.2.0 rows extend the `tokenize` format: code that parses tokens
+  must accept twelve characters after the type and trailing lower-case
+  letters. `restore()` reads all three. A person's letters appear only when
+  the cloud service numbers the people of a document (rules-engine#233).
 
   *TYPE* is the entity type, or a custom pattern's name. Cloud mode sends the
   service `[TYPE]` placeholders whatever the output format; that is the syntax
@@ -543,9 +550,10 @@ Releases follow a quarterly rhythm:
 
 | Version | Status | Receives |
 |---|---|---|
-| 1.1.x | current, from 2026-11-21 | every fix |
-| 1.0.x | previous minor, until 2027-02-21 | fixes for values left unredacted (`sev:leak`); then nothing |
-| 0.x | unsupported from 1.0.0 | nothing; upgrade to 1.1 |
+| 1.2.x | current, from 2026-12-09 | every fix |
+| 1.1.x | previous minor, until 2027-03-09 | fixes for values left unredacted (`sev:leak`); then nothing |
+| 1.0.x | until 2027-02-21, as announced with 1.1.0 | fixes for values left unredacted (`sev:leak`); then nothing |
+| 0.x | unsupported from 1.0.0 | nothing; upgrade to 1.2 |
 
 The latest minor release receives every fix. When the next one ships, the
 previous minor receives fixes for values left unredacted (`sev:leak`) for three

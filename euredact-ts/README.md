@@ -1613,9 +1613,10 @@ b.addCustomPattern("CASE_REF", "CASE-\\d{8}");
 **Card numbers** (`CREDIT_CARD`) are found in three ways:
 
 - **On their own, by issuer shape and Luhn check:** Visa (16 digits),
-  Mastercard (51–55 and 2221–2720, 16 digits), Discover (6011, 644–649, 65;
-  16 digits), and American Express (34/37, grouped 4-6-5 or 4-4-4-3). Groups may
-  be separated by spaces or dashes.
+  Mastercard (51–55, 16 digits; 2221–2720 only in its printed groups, since a
+  compact one is also any reference starting with a 2023–2027 date), Discover
+  (6011, 644–649, 65; 16 digits), and American Express (34/37, grouped 4-6-5 or
+  4-4-4-3). Groups may be separated by spaces or dashes.
 - **Behind a card label, in any other shape:** 12–19 digits that pass Luhn,
   compact or in groups of 3–6 (`Kartennummer: 3714496359590`). The label
   (`card`, `carte`, `Karte`, `kaart`, `carta`, `tarjeta`, `kort`, `Visa`,
@@ -2273,8 +2274,9 @@ fix or a changed type is a detection change, never breaking: new detection
 ships in a minor release (quarterly: February, May, August, November), a leak
 fix in a patch release whenever needed.
 
-**Supported versions:** 1.1.x is current and receives every fix; 1.0.x
-receives fixes for values left unredacted until 2027-02-21; 0.x is unsupported.
+**Supported versions:** 1.2.x is current and receives every fix; 1.1.x
+receives fixes for values left unredacted until 2027-03-09, and 1.0.x until
+2027-02-21; 0.x is unsupported.
 When the next minor ships, the previous one receives leak fixes for three more
 months. Details:
 [Versioning](https://github.com/euredact/euredact#versioning).

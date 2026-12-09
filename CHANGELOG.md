@@ -27,6 +27,8 @@ which both test suites run.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09
+
 ### Added
 
 - Cloud mode takes several countries (`countries=["NL", "BE"]`, at most 16): masked locally for all of them and sent as `countries`; batch documents too. It needed exactly one. *(rules-engine#209)*
@@ -49,13 +51,10 @@ which both test suites run.
 ### Fixed
 
 - Cloud mode's `review.uncertain` leaves out allowlisted values and excluded types, as the detections do. *(rules-engine#203)*
-
 - Two capitals and five digits outside Norway's issued plate series (`AM 40217`, `ID 40217`) are INTERNAL_ID, not LICENSE_PLATE; behind a plate label they remain a plate. *(rules-engine#258)*
-
 - A Spanish plate with a no-break space, narrow no-break space or tab between its digits and letters is masked; it was left in clear. *(rules-engine#257)*
 - A cloud answer without its list of entities (an empty object, an HTML page answered with 200, a truncated body) raises `CloudError` instead of counting as nothing found; a batch document with such a result is a `malformed_result` error. *(rules-engine#246)*
 - TypeScript only: the same detections as the Python SDK next to non-ASCII letters. Its ASCII-only `\b` found word boundaries inside words (a VIN in `VERLÄNGERUNGSVERFAHREN`, a plate in `DOWÓDCA 114`) and missed labels starting with one (`Ärendenummer`, `Částka`); an ordinary non-Latin-1 word after `=` was a SECRET. *(rules-engine#224)*
-
 - Greek and Cypriot identifiers behind their labels are masked: the Greek identity card, plates in Greek capitals, passport, driving licence, ΕΦΚΑ/ΙΚΑ number and a postal code behind `ΤΚ`; the Cypriot identity card and social-insurance number. An AMKA with a failing check digit behind its label is NATIONAL_ID, and a Cypriot TIC behind `TIC:` is TAX_ID under `countries=["CY"]`. *(rules-engine#236)*
 - A Polish account number (NRB) grouped with no-break spaces, narrow no-break spaces, tabs or other spaces but a line break is one BANK_ACCOUNT; two of its groups were masked as a phone and the rest left readable. *(rules-engine#202)*
 - A Greek landline written with a five-digit area code and a space (`26510 74219`) is masked as PHONE; it was left in clear, or only its second half masked as a postal code. *(rules-engine#239)*
@@ -541,7 +540,8 @@ which both test suites run.
 
 - First release. *(Python only)* 31 countries, 20+ PII entity types, checksum validation, two-pass detection, context-aware detection, batch processing, true async, referential integrity, Aho-Corasick acceleration, and zero required dependencies.
 
-[Unreleased]: https://git.euredact.dev/euredact/rules-engine/compare/v1.1.0...main
+[Unreleased]: https://git.euredact.dev/euredact/rules-engine/compare/v1.2.0...main
+[1.2.0]: https://git.euredact.dev/euredact/rules-engine/compare/v1.1.0...v1.2.0
 [1.1.0]: https://git.euredact.dev/euredact/rules-engine/compare/v1.0.0...v1.1.0
 [1.0.0]: https://git.euredact.dev/euredact/rules-engine/compare/v0.8.0...v1.0.0
 [0.8.0]: https://git.euredact.dev/euredact/rules-engine/compare/v0.7.1...v0.8.0
