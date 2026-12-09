@@ -606,7 +606,8 @@ const ES: CountryConfig = {
     // A single space, not \s: \s matched a line break, so a year ending one
     // line and a label starting the next ("2002\nCPR") read as one
     // registration — 310 times across the corpus.
-    p(EntityType.LICENSE_PLATE, String.raw`\b\d{4}[ ]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b`, null, "Spanish license plate — 4 digits + 3 letters"),
+    // Any space but a line break between digits and letters (rules-engine#257).
+    p(EntityType.LICENSE_PLATE, String.raw`\b\d{4}[^\S\r\n]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b`, null, "Spanish license plate — 4 digits + 3 letters"),
     p(EntityType.POSTAL_CODE, String.raw`\b(?:0[1-9]|[1-4]\d|5[0-2])\d{3}\b`, null, "Spanish postal code — 5 digits (01000-52999)", ["código postal", "C.P.", "CP", "dirección", "domicilio", "calle", "avenida", "plaza", "paseo", "camino", "Postal:"], true),
   ],
 };
