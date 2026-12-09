@@ -615,8 +615,12 @@
   "CHAMBER_OF_COMMERCE": [
    "Norwegian organisasjonsnummer — 9 digits (starts 8/9)"
   ],
+  "INTERNAL_ID": [
+   "Two capitals and five digits outside Norway's plate series — a reference"
+  ],
   "LICENSE_PLATE": [
-   "Norwegian license plate — AA XXXXX"
+   "Norwegian license plate — AA XXXXX",
+   "Norwegian license plate — AA XXXXX, behind its label"
   ],
   "NATIONAL_ID": [
    "Norwegian fødselsnummer — 11 digits compact",

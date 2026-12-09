@@ -904,3 +904,26 @@ def test_any_client_with_redact_and_group_people_will_do():
     assert calls == ["BE"]
     assert "Bas Verhoeven" not in r.redacted_text
     assert euredact.restore(r.redacted_text, r.tokens) == DOC
+
+
+# ── An answer without its entities (rules-engine#246) ───────────────────────
+
+@pytest.mark.parametrize("answer", [
+    lambda r: httpx.Response(200, json={}),
+    lambda r: httpx.Response(200, text="<html><body>Please log in</body></html>",
+                             headers={"Content-Type": "text/html"}),
+    lambda r: httpx.Response(200, text='{"job_id": "job-1", "status": "succ'),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": None}),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": [{"type": "PERSON_NAME", "text": "Bas"}]}),
+    lambda r: httpx.Response(200, json={**SUCCESS, "entities": [{**SUCCESS["entities"][0], "start": "8"}]}),
+], ids=["empty-object", "html-page", "truncated", "entities-null", "span-without-offsets",
+        "offset-as-text"])
+def test_an_answer_without_its_entities_raises_rather_than_finding_nothing(answer):
+    """It read as "nothing found" and left every name in clear."""
+    with _client(answer) as client, pytest.raises(CloudError, match="malformed answer"):
+        client.redact(DOC, country="BE")
+
+
+def test_an_answer_with_no_entities_found_is_still_a_result():
+    with _client(lambda r: _response(200, {**SUCCESS, "entities": []})) as client:
+        assert client.redact(DOC, country="BE").detections == []
