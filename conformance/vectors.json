@@ -15,6 +15,59 @@
   },
   "cases": [
     {
+      "id": "es-plate-with-a-no-break-space",
+      "text": "Matricula: 2297\u00a0BCD",
+      "countries": [
+        "ES"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "2297\u00a0BCD"
+        ]
+      },
+      "expectRedactedText": "Matricula: [LICENSE_PLATE]",
+      "notes": "rules-engine#257: the plate pattern took only an ordinary space and left this in clear."
+    },
+    {
+      "id": "es-plate-with-a-narrow-no-break-space",
+      "text": "Matricula: 2297\u202fBCD",
+      "countries": [
+        "ES"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "2297\u202fBCD"
+        ]
+      },
+      "expectRedactedText": "Matricula: [LICENSE_PLATE]",
+      "notes": "rules-engine#257: the plate pattern took only an ordinary space and left this in clear."
+    },
+    {
+      "id": "es-plate-with-a-tab",
+      "text": "Matricula: 2297\tBCD",
+      "countries": [
+        "ES"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "2297\tBCD"
+        ]
+      },
+      "expectRedactedText": "Matricula: [LICENSE_PLATE]",
+      "notes": "rules-engine#257: the plate pattern took only an ordinary space and left this in clear."
+    },
+    {
+      "id": "es-plate-not-across-a-line-break",
+      "text": "Ano de compra 2002\nCPR 12345",
+      "countries": [
+        "ES"
+      ],
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#257: guard; a year ending a line and a label starting the next are no plate."
+    },
+    {
       "id": "no-vin-inside-a-word-after-a-non-ascii-capital",
       "text": "KYC-Status: ABGESCHLOSSEN \u2013 VERL\u00c4NGERUNGSVERFAHREN ANSTEHEND",
       "countries": null,

@@ -219,6 +219,12 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Spanish plates with a no-break space** *(rules-engine#257)*. A plate
+  whose digits and letters were separated by a no-break space, a narrow
+  no-break space or a tab (`2297 BCD` as a word processor writes it) was
+  left in clear: the pattern took only an ordinary space. Any space but a line
+  break now joins them, as for the Polish account number (rules-engine#202).
+
 - **Greek and Cypriot identifiers behind their labels** *(rules-engine#236)*.
   Each of these was left in clear, even well-formed:
   - Greek: the identity card behind `ΑΔΤ` or `Δελτίου Ταυτότητας` (`ΑΗ 527194`,

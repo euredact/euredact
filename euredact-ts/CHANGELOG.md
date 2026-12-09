@@ -222,6 +222,12 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Spanish plates with a no-break space** *(rules-engine#257)*. A plate
+  whose digits and letters were separated by a no-break space, a narrow
+  no-break space or a tab (`2297 BCD` as a word processor writes it) was
+  left in clear: the pattern took only an ordinary space. Any space but a line
+  break now joins them, as for the Polish account number (rules-engine#202).
+
 - **The same detections as the Python SDK next to non-ASCII letters**
   *(rules-engine#224)*. JavaScript's `\b` is ASCII-only, so this SDK saw a
   word boundary inside a word at every non-ASCII letter: a VIN in
