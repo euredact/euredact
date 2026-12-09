@@ -3,6 +3,19 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
+## Unreleased
+
+### Fixed
+
+- **README** *(rules-engine#271)*:
+  - Under Continue On Fail, a failed item is `{ error }` alone, without the
+    input's fields; the README said it kept them.
+  - Check's default output field is `personalData`.
+  - The conformance count is no longer quoted.
+
+  The 0.1.1 entry below said "submitted for verification"; it is the version
+  to submit, not yet submitted.
+
 ## 0.1.1 (2026-12-09)
 
 Bundles euRedact core 1.2.0, as 0.1.0 did. The node is unchanged, except that
@@ -13,7 +26,7 @@ its requests now say `X-Euredact-Client: n8n/0.1.1`.
 - **Published by the GitHub workflow, with an npm provenance statement**
   *(rules-engine#269)*. n8n verifies only community nodes published that way;
   0.1.0 was published by hand, because npm's trusted publisher can be set up
-  only for a package that already exists. This is the version submitted for
+  only for a package that already exists. This is the version to submit for
   verification.
 
 ## 0.1.0 (2026-12-09)
