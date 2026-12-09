@@ -334,7 +334,13 @@ narrative lives. Sections here use that vocabulary
   The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
   these were left in clear:
   - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
-    which are now in the pattern;
+    which are now in the pattern. The 2-series only in its printed groups
+    (`2223 0000 4841 0010`): compact, its range is also every reference that
+    starts with a date from 2023 to 2027 (YYMMDD plus a serial), and one in
+    ten passes Luhn, so `Αρ. παραπεμπτικού: 2611270418552390` and `Order ref:
+    2611270418552390` were masked as cards (208 of 2,000 such references).
+    A compact one behind a card label is found by the label rule below
+    *(rules-engine#237)*;
   - an Amex printed 4-4-4-3 (`3707-2435-1841-108`), also in the pattern;
   - a 12–19-digit number behind a card label, in a shape no issuer pattern
     covers (`Kartennummer: 3714496359590`, `full PAN as held on file
