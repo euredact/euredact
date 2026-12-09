@@ -215,6 +215,12 @@ narrative lives. Sections here use that vocabulary
 
 ### Changed
 
+- **Python 3.11 or later** *(rules-engine#208)*. Python 3.10 reached its end
+  of life in October 2026, so `requires-python` is now `>=3.11`, as the
+  TypeScript SDK supports only maintained Node.js lines (rules-engine#172).
+  pip on 3.10 keeps installing 1.1.x, which receives leak fixes until its
+  support ends. CI tests 3.11 to 3.14.
+
 - **Bundled BIC list: GLEIF's November 2026 mapping** *(rules-engine#228)*,
   refreshed from October 2026 before 1.2.0, as before every minor release.
   - **Prefixes:** 10,380 → 10,362; 19 added and 37 removed. Of these, 4 and
