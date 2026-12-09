@@ -63,11 +63,35 @@ class NOConfig(CountryConfig):
                 description="Norwegian international phone — +47",
             ),
             # --- License Plate (AA XXXXX) ---
+            # Only the letters Norway issues: Statens vegvesen's series use
+            # none of I, M, O and Q, in either place. With any two capitals
+            # "AM 40217", an employee number, and "ID 40217" were plates in
+            # every document (rules-engine#258).
+            PatternDef(
+                entity_type=EntityType.LICENSE_PLATE,
+                pattern=r"\b[A-HJ-LNPR-Z]{2}\s?\d{5}\b",
+                validator=None,
+                description="Norwegian license plate — AA XXXXX",
+            ),
+            # Behind its label, any two capitals: what the document calls a
+            # plate is one, issued series or not.
             PatternDef(
                 entity_type=EntityType.LICENSE_PLATE,
                 pattern=r"\b[A-Z]{2}\s?\d{5}\b",
                 validator=None,
-                description="Norwegian license plate — AA XXXXX",
+                description="Norwegian license plate — AA XXXXX, behind its label",
+                context_keywords=["kjennemerke", "registreringsnummer", "reg.nr", "regnr",
+                                  "skilt", "nummerplate", "kjennetegn"],
+                requires_context=True,
+            ),
+            # The rest of that shape is still masked, as a reference: "AM
+            # 40217" is a Greek register number (Αριθμός Μητρώου), "ID 40217"
+            # a record. Narrowing the plate alone left them in clear.
+            PatternDef(
+                entity_type=EntityType.INTERNAL_ID,
+                pattern=r"\b(?:[IMOQ][A-Z]|[A-Z][IMOQ])\s?\d{5}\b",
+                validator=None,
+                description="Two capitals and five digits outside Norway's plate series — a reference",
             ),
             # --- Postal Code (4 digits) ---
             PatternDef(

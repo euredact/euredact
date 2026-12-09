@@ -249,6 +249,22 @@ test("a changed local file is an error, not a wrong mapping", async () => {
   assert.equal(doc.result, null);
 });
 
+for (const entities of [null, "missing", [{ type: "PERSON_NAME" }]] as const) {
+  test(`a result without its entities is an error, not nothing found: ${JSON.stringify(entities)}`, async () => {
+    // It was mapped as if the model found nothing (rules-engine#246).
+    const { gateway, batches } = setup();
+    const batch = await batches.create(docs());
+    gateway.status = "ended";
+    const line = FakeGateway.succeeded(gateway.uploaded[0].text as string) as Record<string, unknown>;
+    if (entities === "missing") delete line.entities;
+    else line.entities = entities;
+    gateway.override["doc-0"] = line;
+    const doc = (await batches.results(batch.id)).documents["doc-0"];
+    assert.equal(doc.error, "malformed_result");
+    assert.equal(doc.result, null);
+  });
+}
+
 test("a hash the gateway disagrees with is an error", async () => {
   const { gateway, batches } = setup();
   const batch = await batches.create(docs());

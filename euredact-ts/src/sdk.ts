@@ -231,10 +231,15 @@ export function reviewOntoOriginal(
   text: string,
   labels: WireLabel[],
   Unplaceable: new (message: string) => Error,
+  // The caller's allowlists and excluded types, applied as to the detections:
+  // a reviewer is not asked to look at what the caller said to leave alone
+  // (rules-engine#203).
+  keep?: (spans: Detection[]) => Detection[],
 ): Review | null {
   if (!review) return null;
   if (review.uncertain.length === 0) return review;
-  return { ...review, uncertain: ontoOriginal(review.uncertain, masked, text, labels, Unplaceable) };
+  const spans = ontoOriginal(review.uncertain, masked, text, labels, Unplaceable);
+  return { ...review, uncertain: keep ? keep(spans) : spans };
 }
 
 /**
@@ -1548,7 +1553,9 @@ export class EuRedact {
       tokens: tokenMapper ? tokenMapper.tokens : {},
       exempted,
       ...(remote.cloud ? { cloud: remote.cloud } : {}),
-      review: reviewOntoOriginal(remote.review, masked, text, labels, CloudError),
+      review: reviewOntoOriginal(remote.review, masked, text, labels, CloudError,
+        spans => exempt(text, cutAllowlisted(text, spans, allowed)[0], allowed, domains, excluded,
+          this.patternsFor(options))[0]),
       ...(grouping && options.tokenize ? { people: named } : {}),
     };
   }

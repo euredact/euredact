@@ -1229,7 +1229,9 @@ try {
 - **Integrity.** Each masked text is rebuilt from the file and must match the
   hash the gateway reports before a span is placed. An edited file, a missing
   entry or no file is an error for that document (`local_mismatch`,
-  `missing_local_entry`), never the masked text passed off as a result.
+  `missing_local_entry`), never the masked text passed off as a result. So is
+  a succeeded document whose result has no list of entities
+  (`malformed_result`): it is not read as "nothing found".
 - **`pending()`**, **`retrieve(id)`**, **`cancel(id)`** (the file stays until
   the finished documents are mapped) and **`purge(id)`**. Receipts and
   unmapped files are cleaned up once the gateway's results expire.

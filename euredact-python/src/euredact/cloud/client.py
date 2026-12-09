@@ -403,10 +403,29 @@ def _country_list(country: str | None, countries: Sequence[str] | None) -> list[
     return out
 
 
+def _is_span(span: object) -> bool:
+    """A placed entity: an object with whole-number offsets, start <= end."""
+    if not isinstance(span, dict):
+        return False
+    start, end = span.get("start"), span.get("end")
+    whole = all(isinstance(v, int) and not isinstance(v, bool) for v in (start, end))
+    return whole and 0 <= start <= end
+
+
 def _to_result(payload: dict, *, text: str) -> RedactResult:
-    """Translate the wire response into the library's own types."""
+    """Translate the wire response into the library's own types.
+
+    An answer without a list of placed entities raises: an empty object, a
+    proxy's or captive portal's HTML page answered with 200, a truncated body.
+    Read as "nothing found", it left every name the model is there to find in
+    clear (rules-engine#246).
+    """
+    entities = payload.get("entities")
+    if not isinstance(entities, list) or not all(_is_span(s) for s in entities):
+        raise CloudError("malformed answer from the euRedact service: no list of "
+                         "placed entities, so what it found is unknown")
     detections: list[Detection] = []
-    for span in payload.get("entities", []):
+    for span in entities:
         source = (DetectionSource.CLOUD if span.get("source") == "model"
                   else DetectionSource.RULES)
         detections.append(Detection(
