@@ -222,6 +222,15 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **A cloud answer without its entities raises** *(rules-engine#246)*. A 200
+  answer with no list of placed entities (an empty object, a proxy's or
+  captive portal's HTML page, a truncated body, a span without offsets) was
+  read as "nothing found": no model detections and no error, so every name
+  the model is there to find stayed in clear. It now raises `CloudError`
+  ("malformed answer from the euRedact service"). In a batch, such a document
+  is an error of its own, `malformed_result`, instead of a result without
+  the model's half. An answer with an empty list is still a result.
+
 - **The same detections as the Python SDK next to non-ASCII letters**
   *(rules-engine#224)*. JavaScript's `\b` is ASCII-only, so this SDK saw a
   word boundary inside a word at every non-ASCII letter: a VIN in

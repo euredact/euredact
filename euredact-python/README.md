@@ -1307,7 +1307,9 @@ except CloudError as exc:
   and must match the hash the gateway reports before a span is placed. An
   edited file, a missing entry or no file at all (another machine, a purged
   batch) is an error for that document (`local_mismatch`,
-  `missing_local_entry`) — never the masked text passed off as a result.
+  `missing_local_entry`) — never the masked text passed off as a result. So is
+  a succeeded document whose result has no list of entities
+  (`malformed_result`): it is not read as "nothing found".
 - **`pending()`** lists batches whose local file still waits to be mapped, so
   a restarted worker can resume. `retrieve(id)` and `cancel(id)` talk to the
   gateway; cancelling keeps the file until the finished documents are mapped.
