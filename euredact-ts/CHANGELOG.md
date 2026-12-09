@@ -13,22 +13,11 @@ narrative lives. Sections here use that vocabulary
 
 ## Unreleased
 
+Leak fixes backported from 1.2.0 to the 1.1.x line (rules-engine#229). The
+measurements these entries quote were made on 1.2.0's engine; 1.1.1's own
+corpus figures are in `docs/corpus-results.md`.
+
 ### Fixed
-
-- **Polish account numbers grouped with no-break spaces** *(rules-engine#202)*.
-  An NRB (`79 2949 4537 1102 9111 4039 3962`) whose groups were joined by a
-  no-break space, a narrow no-break space, a tab, a vertical tab or a figure
-  space, as PDFs and word processors write it, did not match its pattern,
-  which took only an ordinary space: two groups were masked as a phone and 20
-  of the 26 digits stayed readable. Any space but a line break now joins the
-  groups, so the number is one BANK_ACCOUNT. Since 1.0.0.
-
-- **Greek landlines with a five-digit area code** *(rules-engine#239)*. A
-  provincial landline written as its area code and a space, `26510 74219` or
-  `Τηλ. κλινικής: 27213 63210`, matched no pattern and stayed in clear; in
-  some documents only its second half was masked, as a postal code. In 1,365
-  Greek documents, all 34 such numbers leaked. A new pattern,
-  "Greek landline — 5-digit area code, 2XXXX XXXXX", masks them as PHONE.
 
 - **Partial VINs and card numbers behind their label** *(rules-engine#212)*.
   The end of a VIN or card number that a document prints instead of the whole
@@ -68,9 +57,10 @@ narrative lives. Sections here use that vocabulary
 
 - **Card numbers in shapes the pattern did not know** *(rules-engine#213)*.
   The card pattern knew Visa, Mastercard 51–55 and Amex in 4-6-5 groups, so
-  these were left in clear:
-  - Discover (`6011 4511 5447 9629`) and Mastercard's 2-series (2221–2720),
-    which are now in the pattern. The 2-series only in its printed groups
+  these were left in clear, in whole or in part:
+  - Discover (`6011 4511 5447 9629`, masked as two phone numbers) and
+    Mastercard's 2-series (2221–2720, its last group left in clear), which are
+    now in the pattern. The 2-series only in its printed groups
     (`2223 0000 4841 0010`): compact, its range is also every reference that
     starts with a date from 2023 to 2027 (YYMMDD plus a serial), and one in
     ten passes Luhn, so `Αρ. παραπεμπτικού: 2611270418552390` and `Order ref:
@@ -118,6 +108,36 @@ narrative lives. Sections here use that vocabulary
   plates. Most of the rest are format examples in documentation
   (`e.g. AB12 CDE`). The evaluation corpus has no UK or Irish plates; one
   detection there, a real plate.
+
+- **Greek landlines with a five-digit area code** *(rules-engine#239)*. A
+  provincial landline written as its area code and a space, `26510 74219` or
+  `Τηλ. κλινικής: 27213 63210`, matched no pattern and stayed in clear; in
+  some documents only its second half was masked, as a postal code. In 1,365
+  Greek documents, all 34 such numbers leaked. A new pattern,
+  "Greek landline — 5-digit area code, 2XXXX XXXXX", masks them as PHONE.
+
+- **Polish account numbers grouped with no-break spaces** *(rules-engine#202)*.
+  An NRB (`79 2949 4537 1102 9111 4039 3962`) whose groups were joined by a
+  no-break space, a narrow no-break space, a tab, a vertical tab or a figure
+  space, as PDFs and word processors write it, did not match its pattern,
+  which took only an ordinary space: two groups were masked as a phone and 18
+  of the 26 digits stayed readable. Any space but a line break now joins the
+  groups, so the number is one BANK_ACCOUNT. Since 1.0.0.
+
+- **A cloud answer without its entities raises** *(rules-engine#246)*. A 200
+  answer with no list of placed entities (an empty object, a proxy's or
+  captive portal's HTML page, a truncated body, a span without offsets) was
+  read as "nothing found": no model detections and no error, so every name
+  the model is there to find stayed in clear. It now raises `CloudError`
+  ("malformed answer from the euRedact service"). In a batch, such a document
+  is an error of its own, `malformed_result`, instead of a result without
+  the model's half. An answer with an empty list is still a result.
+
+- **Spanish plates with a no-break space** *(rules-engine#257)*. A plate
+  whose digits and letters were separated by a no-break space, a narrow
+  no-break space or a tab (`2297 BCD` as a word processor writes it) was
+  left in clear: the pattern took only an ordinary space. Any space but a line
+  break now joins them, as for the Polish account number (rules-engine#202).
 
 ## 1.1.0 (2026-11-21)
 
