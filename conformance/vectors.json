@@ -68,6 +68,61 @@
       "notes": "rules-engine#257: guard; a year ending a line and a label starting the next are no plate."
     },
     {
+      "id": "a-date-prefixed-referral-number-is-no-card",
+      "text": "\u0391\u03c1. \u03c0\u03b1\u03c1\u03b1\u03c0\u03b5\u03bc\u03c0\u03c4\u03b9\u03ba\u03bf\u03cd: 2611270418552390",
+      "countries": [
+        "EL"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#237: YYMMDD plus a serial falls in Mastercard's 2-series range for every date from 2023 to 2027 and passes Luhn one time in ten; 1.1.0 left it alone, main masked it."
+    },
+    {
+      "id": "a-date-prefixed-order-reference-is-no-card",
+      "text": "Order ref: 2611270418552390",
+      "countries": [
+        "DE"
+      ],
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#237: the same behind an order label."
+    },
+    {
+      "id": "a-bare-compact-2-series-number-is-no-card",
+      "text": "Vorgang 2611270418552390 abgeschlossen.",
+      "countries": null,
+      "mustNotDetect": [
+        "CREDIT_CARD"
+      ],
+      "notes": "rules-engine#237: compact and without a card label it is a reference."
+    },
+    {
+      "id": "a-2-series-card-in-its-printed-groups-is-a-card",
+      "text": "Mastercard 2223 0000 4841 0010, exp. 09/28",
+      "countries": null,
+      "mustDetect": {
+        "CREDIT_CARD": [
+          "2223 0000 4841 0010"
+        ]
+      },
+      "notes": "rules-engine#237: the 2-series as printed on the card is still found without a label (rules-engine#213)."
+    },
+    {
+      "id": "a-compact-2-series-card-behind-its-label-is-a-card",
+      "text": "Kartennummer: 2223000048410010",
+      "countries": [
+        "DE"
+      ],
+      "mustDetect": {
+        "CREDIT_CARD": [
+          "2223000048410010"
+        ]
+      },
+      "notes": "rules-engine#237: compact behind a card label: the labelled-card detector finds it."
+    },
+    {
       "id": "no-vin-inside-a-word-after-a-non-ascii-capital",
       "text": "KYC-Status: ABGESCHLOSSEN \u2013 VERL\u00c4NGERUNGSVERFAHREN ANSTEHEND",
       "countries": null,
