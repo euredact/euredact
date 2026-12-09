@@ -46,6 +46,8 @@ which both test suites run.
 
 ### Fixed
 
+- Two capitals and five digits outside Norway's issued plate series (`AM 40217`, `ID 40217`) are INTERNAL_ID, not LICENSE_PLATE; behind a plate label they remain a plate. *(rules-engine#258)*
+
 - A Spanish plate with a no-break space, narrow no-break space or tab between its digits and letters is masked; it was left in clear. *(rules-engine#257)*
 - A cloud answer without its list of entities (an empty object, an HTML page answered with 200, a truncated body) raises `CloudError` instead of counting as nothing found; a batch document with such a result is a `malformed_result` error. *(rules-engine#246)*
 - TypeScript only: the same detections as the Python SDK next to non-ASCII letters. Its ASCII-only `\b` found word boundaries inside words (a VIN in `VERLÄNGERUNGSVERFAHREN`, a plate in `DOWÓDCA 114`) and missed labels starting with one (`Ärendenummer`, `Částka`); an ordinary non-Latin-1 word after `=` was a SECRET. *(rules-engine#224)*

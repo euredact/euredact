@@ -15,6 +15,60 @@
   },
   "cases": [
     {
+      "id": "a-greek-register-number-is-no-norwegian-plate",
+      "text": "\u03a5\u03c0\u03ac\u03bb\u03bb\u03b7\u03bb\u03bf\u03c2 AM 40217, \u03c4\u03bc\u03ae\u03bc\u03b1 \u03bb\u03bf\u03b3\u03b9\u03c3\u03c4\u03b7\u03c1\u03af\u03bf\u03c5",
+      "countries": [
+        "EL"
+      ],
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "AM 40217"
+        ]
+      },
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#258: Norway issues no plate series with I, M, O or Q; the value is still masked, as a reference."
+    },
+    {
+      "id": "an-id-and-five-digits-is-no-norwegian-plate",
+      "text": "Kunde ID 40217 angelegt",
+      "countries": null,
+      "mustDetect": {
+        "INTERNAL_ID": [
+          "ID 40217"
+        ]
+      },
+      "mustNotDetect": [
+        "LICENSE_PLATE"
+      ],
+      "notes": "rules-engine#258: the same for a record id."
+    },
+    {
+      "id": "a-norwegian-plate-in-an-issued-series-is-a-plate",
+      "text": "Bilen AB 12345 sto parkert.",
+      "countries": null,
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "AB 12345"
+        ]
+      },
+      "notes": "rules-engine#258: guard; an issued series needs no label."
+    },
+    {
+      "id": "a-norwegian-plate-behind-kjennemerke-is-a-plate-whatever-its-letters",
+      "text": "Kjennemerke: MA 38406",
+      "countries": [
+        "NO"
+      ],
+      "mustDetect": {
+        "LICENSE_PLATE": [
+          "MA 38406"
+        ]
+      },
+      "notes": "rules-engine#258: guard; what the document labels a plate is one."
+    },
+    {
       "id": "es-plate-with-a-no-break-space",
       "text": "Matricula: 2297\u00a0BCD",
       "countries": [

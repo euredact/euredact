@@ -219,6 +219,14 @@ narrative lives. Sections here use that vocabulary
 
 ### Fixed
 
+- **Two capitals and five digits are a Norwegian plate only in an issued
+  series** *(rules-engine#258)*. The plate pattern took any two capitals, so a
+  Greek register number (`AM 40217`, Αριθμός Μητρώου) or a record number
+  (`ID 40217`) was a LICENSE_PLATE in every document. Statens vegvesen issues
+  no series with I, M, O or Q; such a value is now an INTERNAL_ID, still
+  masked. Behind a plate label (`kjennemerke`, `registreringsnummer`,
+  `skilt`, …) any two capitals remain a plate.
+
 - **Spanish plates with a no-break space** *(rules-engine#257)*. A plate
   whose digits and letters were separated by a no-break space, a narrow
   no-break space or a tab (`2297 BCD` as a word processor writes it) was
