@@ -205,7 +205,9 @@ class DocumentOutcome:
     """``None`` on success. Otherwise a code: the gateway's (``too_long``, …),
     ``expired``, ``cancelled``, or one of the SDK's own:
     ``local_mismatch`` -- the local file does not match what was sent;
-    ``missing_local_entry`` -- no local entry for this ``custom_id``."""
+    ``missing_local_entry`` -- no local entry for this ``custom_id``;
+    ``malformed_result`` -- a succeeded document without its list of entities
+    (rules-engine#246)."""
     message: str = ""
 
     @property
@@ -720,8 +722,14 @@ class Batches(_BaseClient):
                 error="local_mismatch",
                 message="the local batch file does not match what was sent",
             )
-        remote = _to_result({"entities": result.get("entities", []),
-                             "review": result.get("review")}, text=masked)
+        try:
+            # No default: a result without entities is not "nothing found"
+            # (rules-engine#246).
+            remote = _to_result({"entities": result.get("entities"),
+                                 "review": result.get("review")}, text=masked)
+        except CloudError as exc:
+            return DocumentOutcome(custom_id, error="malformed_result",
+                                   message=str(exc))
         try:
             placed = _onto_original(remote.detections, masked, text, labels)
             review = _review_onto_original(remote.review, masked, text, labels)

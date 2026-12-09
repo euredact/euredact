@@ -80,10 +80,12 @@ class ESConfig(CountryConfig):
             # --- License Plate (XXXX AAA) ---
             PatternDef(
                 entity_type=EntityType.LICENSE_PLATE,
-                pattern=r"\b\d{4}[ ]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b",
-                # A single space, not \s: \s matched a line break, so a year
-                # ending one line and a label starting the next ("2002\nCPR")
-                # read as one registration — 310 times across the corpus.,
+                pattern=r"\b\d{4}[^\S\r\n]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b",
+                # Any space but a line break, not \s: \s matched a line break,
+                # so a year ending one line and a label starting the next
+                # ("2002\nCPR") read as one registration — 310 times across the
+                # corpus. Only a literal space left a plate written with a
+                # no-break space in clear (rules-engine#257).
                 validator=None,
                 description="Spanish license plate — 4 digits + 3 letters",
             ),

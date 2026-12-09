@@ -364,6 +364,12 @@ class SharedConfig(CountryConfig):
             # Discover, Mastercard's 2-series and an Amex printed 4-4-4-3 were
             # left in clear (rules-engine#213): "6011 4511 5447 9629",
             # "3707-2435-1841-108".
+            # The 2-series only in its printed groups. Compact, its range
+            # 2221-2720 is also every reference that starts with a date from
+            # 2023-01 to 2027-12, YYMMDD plus a serial, and one in ten passes
+            # Luhn: "Αρ. παραπεμπτικού: 2611270418552390" was a card
+            # (rules-engine#237). A compact one behind a card label is still
+            # found, by structural.detect_labelled_card_numbers.
             PatternDef(
                 entity_type=EntityType.CREDIT_CARD,
                 pattern=(
@@ -371,7 +377,7 @@ class SharedConfig(CountryConfig):
                     r"4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # Visa
                     r"|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # MC
                     r"|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)"
-                    r"[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # MC 2-series
+                    r"[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{4}"  # MC 2-series, grouped
                     r"|6(?:011|4[4-9][0-9]|5[0-9]{2})"
                     r"[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # Discover
                     r"|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}"  # Amex
