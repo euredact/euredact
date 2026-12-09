@@ -46,6 +46,7 @@ which both test suites run.
 
 ### Fixed
 
+- A cloud answer without its list of entities (an empty object, an HTML page answered with 200, a truncated body) raises `CloudError` instead of counting as nothing found; a batch document with such a result is a `malformed_result` error. *(rules-engine#246)*
 - TypeScript only: the same detections as the Python SDK next to non-ASCII letters. Its ASCII-only `\b` found word boundaries inside words (a VIN in `VERLÄNGERUNGSVERFAHREN`, a plate in `DOWÓDCA 114`) and missed labels starting with one (`Ärendenummer`, `Částka`); an ordinary non-Latin-1 word after `=` was a SECRET. *(rules-engine#224)*
 
 - Greek and Cypriot identifiers behind their labels are masked: the Greek identity card, plates in Greek capitals, passport, driving licence, ΕΦΚΑ/ΙΚΑ number and a postal code behind `ΤΚ`; the Cypriot identity card and social-insurance number. An AMKA with a failing check digit behind its label is NATIONAL_ID, and a Cypriot TIC behind `TIC:` is TAX_ID under `countries=["CY"]`. *(rules-engine#236)*
