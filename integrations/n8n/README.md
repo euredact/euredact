@@ -139,8 +139,24 @@ request itself. Local rules need no credential.
 - **Detect** shows a notice: its output lists each value found, in clear, so
   it must not be passed on to a model or an agent.
 - **Restore** shows a notice: an AI agent given Restore as a tool could
-  un-mask the data. Give agents Redact only.
+  un-mask the data. As a tool, Restore refuses to run.
 - Restore has no credential field; it never calls the service.
+
+## As an AI Agent tool
+
+Attached to an AI Agent's **Tool** input, the node returns only the call's own
+result, because that output is what the agent sends the model:
+
+| Operation | The model receives |
+|---|---|
+| **Check** | `personalData` and `redacted`. Both found and not found come back as the tool's answer; there is no routing. |
+| **Detect** | `detections`. These are values from the text the model passed in. |
+| **Redact** | `redacted`. With Reversible Token, the tokens, but never `tokens` or `people`: the mapping would undo the redaction. With Same Token in Every Item, a Restore step after the agent can still restore the reply with a mapping from a Redact step on the canvas. |
+| **Restore** | Nothing. It refuses, as an error the agent sees. Restore the agent's answer in a Restore step after the agent. |
+
+The item entering the agent, with the fields of every step before it such as
+an earlier Redact's mapping or Restore's `restored`, is not passed through, and
+neither is binary data. On the canvas the node behaves as described above.
 
 ## Items, limits and errors
 

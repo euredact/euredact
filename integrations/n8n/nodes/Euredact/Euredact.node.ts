@@ -398,6 +398,12 @@ export class Euredact implements INodeType {
 		// holds those with ('Found').
 		const clean: INodeExecutionData[] = [];
 		const checking = this.getNodeParameter('operation', 0) === 'check';
+		// As an AI Agent's tool ("…euredactTool", as n8n names the converted
+		// node), the input item is the agent's own, with every field of the
+		// steps before it, and the output is what the model reads. So the
+		// output is the call's result only: no input field, no binary, no token
+		// mapping, which would undo the redaction (rules-engine#273).
+		const asTool = this.getNode().type.endsWith('Tool');
 		// One SDK instance per mode and execution: its cache never outlives it,
 		// and an expression can give items different modes.
 		const engines: Partial<Record<Mode, EuRedact>> = {};
@@ -426,9 +432,17 @@ export class Euredact implements INodeType {
 					throw new NodeOperationError(this.getNode(), 'Text must be a string', { itemIndex: i });
 				}
 				const field = options.outputField || DEFAULT_FIELD[operation];
-				const json: IDataObject = { ...items[i].json };
+				const json: IDataObject = asTool ? {} : { ...items[i].json };
+				const output = (item: INodeExecutionData) => (asTool ? item : withBinary(item, items[i]));
 
 				if (operation === 'restore') {
+					if (asTool) {
+						throw new NodeOperationError(this.getNode(), 'Restore is not available as an AI agent tool', {
+							itemIndex: i,
+							description:
+								'It puts the original values back, so the model would read them. Give the agent Redact, Check or Detect, and restore its answer in a Restore step after the agent.',
+						});
+					}
 					const raw = this.getNodeParameter('tokens', i, null);
 					if (raw === null || raw === undefined || raw === '') {
 						throw new NodeOperationError(this.getNode(), "'Tokens' is empty", {
@@ -439,7 +453,7 @@ export class Euredact implements INodeType {
 					}
 					const tokens = parseTokens(raw);
 					json[field] = restoreText(text, tokens);
-					out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
+					out.push(output({ json, pairedItem: { item: i } }));
 					continue;
 				}
 
@@ -508,8 +522,10 @@ export class Euredact implements INodeType {
 						types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
 					};
 					json.redacted = result.redactedText;
-					if (tokens) writeTokens(json, tokens, people, options);
-					(found.length > 0 ? out : clean).push(withBinary({ json, pairedItem: { item: i } }, items[i]));
+					if (tokens && !asTool) writeTokens(json, tokens, people, options);
+					// The agent reads the first output only: as a tool, every
+					// item goes there, its summary saying what was found.
+					(found.length > 0 || asTool ? out : clean).push(output({ json, pairedItem: { item: i } }));
 					continue;
 				}
 				if (operation === 'detect') {
@@ -520,9 +536,9 @@ export class Euredact implements INodeType {
 				} else {
 					const { result, tokens, people } = await redactText();
 					json[field] = result.redactedText;
-					if (tokens) writeTokens(json, tokens, people, options);
+					if (tokens && !asTool) writeTokens(json, tokens, people, options);
 				}
-				out.push(withBinary({ json, pairedItem: { item: i } }, items[i]));
+				out.push(output({ json, pairedItem: { item: i } }));
 			} catch (error) {
 				const explained = error instanceof CloudError ? explainCloudError(error) : null;
 				if (this.continueOnFail()) {

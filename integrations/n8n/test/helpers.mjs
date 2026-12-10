@@ -53,7 +53,7 @@ export function service({ script = [], answer = (text) => answerFor(text), group
 }
 
 /** An n8n execute() context for `items`, with `params` (or a function of the item index). */
-export function context(items, params, { credentials = CREDENTIALS, svc = service(), continueOnFail = false } = {}) {
+export function context(items, params, { credentials = CREDENTIALS, svc = service(), continueOnFail = false, nodeType = "n8n-nodes-euredact.euredact" } = {}) {
   return {
     svc,
     ctx: {
@@ -68,7 +68,8 @@ export function context(items, params, { credentials = CREDENTIALS, svc = servic
         return credentials;
       },
       continueOnFail: () => continueOnFail,
-      getNode: () => ({ id: "1", name: "euRedact", type: "n8n-nodes-euredact.euredact", typeVersion: 1, position: [0, 0], parameters: {} }),
+      // As an AI Agent's tool, n8n runs the node under the type "…euredactTool".
+      getNode: () => ({ id: "1", name: "euRedact", type: nodeType, typeVersion: 1, position: [0, 0], parameters: {} }),
       helpers: { httpRequestWithAuthentication: svc.handler },
     },
   };
