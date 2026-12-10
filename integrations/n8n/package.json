@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-euredact",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Detect, redact and restore personal data (PII) in n8n workflows with euRedact. Rules run on your n8n instance; the optional cloud tier finds names and other free-text PII.",
   "license": "MIT",
   "homepage": "https://euredact.dev",

@@ -3,7 +3,9 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
-## Unreleased
+## 0.1.2 (2026-12-10)
+
+Bundles euRedact core 1.2.0, as 0.1.1 did.
 
 ### Fixed
 
