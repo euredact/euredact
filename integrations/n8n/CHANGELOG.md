@@ -7,6 +7,23 @@ release is named with it, since detection changes arrive through it.
 
 ### Fixed
 
+- **As an AI Agent tool, only the call's result reaches the model**
+  *(rules-engine#273)*. n8n hands a tool the agent's input item, with the
+  fields of every step before it, and sends the model the node's first output.
+  The node copied that item into its output, so after a Redact (Reversible
+  Token) and a Restore upstream, the model received the token mapping, the
+  people and the restored text in clear.
+  - As a tool, the output is now only the result: `personalData` and
+    `redacted`, `detections`, or `redacted`. Never `tokens` or `people`, no
+    input field, no binary.
+  - A Check that finds nothing now answers on the output the agent reads. It
+    went to Not Found, so the model got an empty result.
+  - Restore refuses to run as a tool.
+  - On the canvas nothing changes.
+
+  Verified in n8n 2.50.7 with an AI Agent and a stand-in model that logs the
+  tool result it receives.
+
 - **README** *(rules-engine#271)*:
   - Under Continue On Fail, a failed item is `{ error }` alone, without the
     input's fields; the README said it kept them.
