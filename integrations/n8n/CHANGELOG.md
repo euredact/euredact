@@ -3,6 +3,21 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
+## Unreleased
+
+### Changed
+
+- **Countries is an option** *(rules-engine#277)*. It is under **Options** in
+  every mode, not a field of its own, as n8n's linter asks of any field that is
+  not required. Cloud mode still needs a country at run time until the service
+  accepts a request without one, and its message now says where to add it.
+  - **Existing workflows:** Countries set as a field is no longer read. Add it
+    again under Options.
+  - **Required fields:** Look For, Replacement and Same Token in Every Item are
+    marked required. They always hold a value, so nothing changes in use.
+- **Scanner pin:** `npm run scan` runs `@n8n/scan-community-package` 1.6.1,
+  the version n8n's review uses.
+
 ## 0.1.2 (2026-12-10)
 
 Bundles euRedact core 1.2.0, as 0.1.1 did.

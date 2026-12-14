@@ -38,6 +38,7 @@ interface Options {
 	detectDates?: boolean;
 	maskChar?: string;
 	groupNames?: boolean;
+	countries?: string[] | string;
 }
 
 /** Every entity type, by readable name, with its code beneath. */
@@ -221,16 +222,6 @@ export class Euredact implements INodeType {
 				displayOptions: { show: { operation: ['check', 'detect', 'redact'] } },
 			},
 			{
-				displayName: 'Countries',
-				name: 'countries',
-				type: 'multiOptions',
-				options: COUNTRY_OPTIONS,
-				default: [],
-				description:
-					'The countries the text belongs to. Optional for local rules, where it improves ranking; cloud mode needs at least one, and takes several for a document that spans them.',
-				displayOptions: { show: { operation: ['check', 'detect', 'redact'] } },
-			},
-			{
 				displayName: 'Look For',
 				name: 'lookFor',
 				type: 'options',
@@ -253,6 +244,7 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'all',
+				required: true,
 				description: 'Which personal data counts. Redact always replaces every type, except those under Ignore Types.',
 				displayOptions: { show: { operation: ['check', 'detect'] } },
 			},
@@ -302,6 +294,7 @@ export class Euredact implements INodeType {
 					},
 				],
 				default: 'label',
+				required: true,
 				description: 'What Redact writes in place of each value. Check writes it too, from the same detection.',
 				displayOptions: { show: { operation: ['check', 'redact'] } },
 			},
@@ -310,6 +303,7 @@ export class Euredact implements INodeType {
 				name: 'stableTokens',
 				type: 'boolean',
 				default: false,
+				required: true,
 				description:
 					'Whether one value gets the same token in every item and every execution, from the token key in the euRedact credential. Lets mappings from several items or chat turns be merged.',
 				displayOptions: { show: { operation: ['check', 'redact'], replacement: ['token'] } },
@@ -328,6 +322,18 @@ export class Euredact implements INodeType {
 						default: '',
 						placeholder: 'e.g. Acme Ltd, info@acme.example',
 						description: 'Comma-separated values never to redact, matched whole and case-insensitively',
+						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
+					},
+					{
+						// An option, not a field of its own: n8n's linter wants every field
+						// outside a collection required, and local rules need no country.
+						displayName: 'Countries',
+						name: 'countries',
+						type: 'multiOptions',
+						options: COUNTRY_OPTIONS,
+						default: [],
+						description:
+							'The countries the text belongs to. Local rules: improves ranking. Cloud mode: the service needs at least one for now, and takes several for a document that spans them (at most 16).',
 						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
 					},
 					{
@@ -458,12 +464,12 @@ export class Euredact implements INodeType {
 				}
 
 				const mode = this.getNodeParameter('mode', i) as Mode;
-				const countries = countryCodes(this.getNodeParameter('countries', i, []));
+				const countries = countryCodes(options.countries ?? []);
 				if (mode === 'cloud' && countries.length === 0) {
 					throw new NodeOperationError(this.getNode(), "Cloud mode needs at least one of 'Countries'", {
 						itemIndex: i,
 						description:
-							'Select the country the text belongs to, or several for a document that spans them (at most 16). Local rules accept none.',
+							"Add 'Countries' under Options: the country the text belongs to, or several for a document that spans them (at most 16). Local rules accept none.",
 					});
 				}
 				let sdk = engines[mode];

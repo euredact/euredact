@@ -42,7 +42,6 @@ errors*).
 |---|---|---|
 | **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. |
 | **Mode** | Check, Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
-| **Countries** | Check, Detect, Redact | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional for local rules, where it improves ranking. Cloud mode needs at least one, and takes several for a document that spans them (at most 16). |
 | **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
 | **Types** | Check, Detect | With Selected Types: the types that count. |
 | **Replacement** | Check, Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
@@ -54,6 +53,7 @@ Options:
 | Option | Description |
 |---|---|
 | **Allowlist** | Comma-separated values never to redact, such as your own company name. |
+| **Countries** | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Local rules: optional, it improves ranking. Cloud mode: the service needs at least one for now, and takes several for a document that spans them (at most 16). |
 | **Detect Dates of Birth** | Local rules only. Off by default: most dates in business text are not birth dates. Cloud mode always masks the dates the rules can place before sending, as its model was trained on. |
 | **Group Name Forms** | Cloud and tokens only. The forms of one person's name share one token with a letter each (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). Turn it off for one token per exact text. |
 | **Ignore Types** | Entity types never reported or replaced, listed by name (Bank Account, Date of Birth, …). A type a later release adds is redacted until you add it here; that is deliberate. |
