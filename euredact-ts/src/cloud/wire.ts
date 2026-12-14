@@ -299,7 +299,7 @@ export function toResult(payload: WireResult, text: string): RedactResult {
     detections,
     source: "cloud",
     degraded: false,
-    inferredCountries: [],
+    inferredCountries: toInferredCountries((payload as Record<string, unknown>).inferred_countries),
     evidence: [],
     detectionMode: "declared",
     tokens: {},
@@ -315,6 +315,20 @@ export function toResult(payload: WireResult, text: string): RedactResult {
  * it cannot read is left out: that person is restored by the fullest form the
  * text writes instead.
  */
+/**
+ * The countries the service inferred for a request sent without one, strongest
+ * first, as `[code, score]` pairs like the local engine's (rules-engine#279,
+ * euredact-inference#469). Absent when the request named countries; a pair it
+ * cannot read is left out.
+ */
+export function toInferredCountries(value: unknown): Array<[string, number]> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((pair): Array<[string, number]> =>
+    Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && pair[0].trim() !== ""
+      && typeof pair[1] === "number" && Number.isFinite(pair[1])
+      ? [[pair[0].trim().toUpperCase(), pair[1]]] : []);
+}
+
 export function toPeople(value: unknown): Person[] {
   if (!Array.isArray(value)) return [];
   const out: Person[] = [];

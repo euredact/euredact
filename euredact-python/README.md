@@ -1242,7 +1242,11 @@ the rest, with `status` and `detail`.
 `countries` takes one country, several (at most 16, rules-engine#209), or none.
 With none, the local pass runs every country's patterns, as local mode does,
 and the request carries no country: the service infers them
-(rules-engine#279).
+(rules-engine#279). The result's `inferred_countries` is the SDK's own inference,
+made on the original text, identifiers included. The service infers from the
+masked text it receives; `CloudClient` results carry that as
+`inferred_countries`, `[code, score]` pairs strongest first, for a request sent without
+a country.
 
 Options the service cannot honour raise rather than being ignored:
 `country_hint`, `context`/`chunk_offset` and `referential_integrity`. `tokenize`, `allowlist` and `allowlist_domains` are honoured: the SDK applies them to

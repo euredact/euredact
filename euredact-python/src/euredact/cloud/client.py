@@ -25,6 +25,7 @@ Three things it hides from the caller:
 
 from __future__ import annotations
 
+import math
 import random
 import time
 import uuid
@@ -265,6 +266,23 @@ def _entity_id(value: object) -> int | None:
     return value
 
 
+def _inferred_countries(value: object) -> tuple[tuple[str, float], ...]:
+    """The countries the service inferred for a request sent without one,
+    strongest first, as ``(code, score)`` pairs like the local engine's
+    (rules-engine#279, euredact-inference#469). Absent when the request named
+    countries; a pair it cannot read is left out."""
+    if not isinstance(value, list):
+        return ()
+    out = []
+    for pair in value:
+        if (isinstance(pair, (list, tuple)) and len(pair) == 2
+                and isinstance(pair[0], str) and pair[0].strip()
+                and isinstance(pair[1], (int, float)) and not isinstance(pair[1], bool)
+                and math.isfinite(pair[1])):
+            out.append((pair[0].strip().upper(), float(pair[1])))
+    return tuple(out)
+
+
 def _people(value: object) -> list[Person]:
     """The service's name for each person it numbered (rules-engine#248). An
     entry it cannot read is left out: that person is restored by the fullest
@@ -455,6 +473,7 @@ def _to_result(payload: dict, *, text: str) -> RedactResult:
         cloud=_cloud_info(payload),
         review=_review(payload, text),
         people=_people(payload.get("people")),
+        inferred_countries=_inferred_countries(payload.get("inferred_countries")),
     )
 
 

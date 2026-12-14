@@ -22,7 +22,10 @@ narrative lives. Sections here use that vocabulary
     countries;
   - the request carries neither `country` nor `countries`, and the service
     infers them, as local mode does (euredact-inference#469);
-  - one to 16 countries behave as before, and 17 still raise.
+  - one to 16 countries behave as before, and 17 still raise;
+  - the result's inferred countries are the SDK's own, made on the original
+    text. A `CloudClient` result carries the service's, read from the
+    answer's `inferred_countries`.
 
   Before, cloud mode refused a missing country before sending anything ("the
   service does not yet take a request without one"). Until the gateway change

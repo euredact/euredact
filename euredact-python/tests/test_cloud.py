@@ -993,3 +993,29 @@ def test_an_answer_without_its_entities_raises_rather_than_finding_nothing(answe
 def test_an_answer_with_no_entities_found_is_still_a_result():
     with _client(lambda r: _response(200, {**SUCCESS, "entities": []})) as client:
         assert client.redact(DOC, country="BE").detections == []
+
+
+def test_a_client_reads_the_countries_the_service_inferred():
+    """Sent without a country, the answer carries `inferred_countries`, as
+    `[code, score]` pairs strongest first (euredact-inference#469). A pair it
+    cannot read is left out; without the field there are none."""
+    answers = [{**SUCCESS, "inferred_countries": [["be", 0.874], ["NL", 0.12], ["", 1.0], ["X"],
+                                                  "junk", ["DE", "high"], ["AT", True]]},
+               SUCCESS]
+    with _client(lambda request: _response(200, answers.pop(0))) as client:
+        assert client.redact(DOC).inferred_countries == (("BE", 0.874), ("NL", 0.12))
+        assert client.redact(DOC).inferred_countries == ()
+
+
+def test_cloud_mode_reports_the_inference_from_the_original_text():
+    """The service infers from the masked text it was sent; the SDK's own pass
+    saw the original, identifiers included, so its inference is the one kept."""
+    text = "IBAN BE68 5390 0754 7034, tel +32 470 12 34 56, rijksregisternummer 85.07.30-033.28"
+
+    def handler(request):
+        return _response(200, {**SUCCESS, "entities": [], "inferred_countries": [["NL", 0.9]]})
+    with _client(handler) as client:
+        result = euredact.EuRedact(cloud_client=client).redact(text, mode="cloud")
+    local = euredact.EuRedact().redact(text, detect_dates=True, cache=False)
+    assert result.inferred_countries == local.inferred_countries
+    assert result.inferred_countries and result.inferred_countries[0][0] == "BE"

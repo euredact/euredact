@@ -589,6 +589,36 @@ testAsync("without a country the local pass runs every country", () =>
     assert.equal(wire.sent[0].text, maskForCloud(text, local.detections)[0]);
   }));
 
+testAsync("a client reads the countries the service inferred", async () => {
+  // Sent without a country, the answer carries `inferred_countries`, `[code,
+  // score]` pairs strongest first (euredact-inference#469). A pair it cannot
+  // read is left out; without the field there are none.
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const { impl } = scripted([
+    { status: 200, body: { ...SUCCESS, inferred_countries: [["be", 0.874], ["NL", 0.12], ["", 1], ["X"], "junk", ["DE", "high"], ["AT", true]] } },
+    { status: 200, body: SUCCESS },
+  ]);
+  assert.deepEqual((await new CloudClient().redact(DOC, { fetchImpl: impl })).inferredCountries, [["BE", 0.874], ["NL", 0.12]]);
+  assert.deepEqual((await new CloudClient().redact(DOC, { fetchImpl: impl })).inferredCountries, []);
+});
+
+testAsync("cloud mode reports the inference from the original text", async () => {
+  // The service infers from the masked text it was sent; the SDK's own pass
+  // saw the original, identifiers included, so its inference is the one kept.
+  const text = "IBAN BE68 5390 0754 7034, tel +32 470 12 34 56, rijksregisternummer 85.07.30-033.28";
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const client = new CloudClient();
+  const impl: typeof fetch = async (_input, init) => new Response(JSON.stringify({
+    ...SUCCESS, redacted_text: JSON.parse(String(init?.body)).text, entities: [], inferred_countries: [["NL", 0.9]],
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const result = await new EuRedact({
+    cloudClient: { redact: (t: string, o: { country?: string; idempotencyKey?: string }) => client.redact(t, { ...o, fetchImpl: impl }) },
+  }).redactAsync(text, { mode: "cloud", cache: false });
+  const local = new EuRedact().redact(text, { detectDates: true, cache: false });
+  assert.deepEqual(result.inferredCountries, local.inferredCountries);
+  assert.equal(result.inferredCountries[0]?.[0], "BE");
+});
+
 testAsync("several countries are masked locally and sent", () =>
   withWire({}, async wire => {
     const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
