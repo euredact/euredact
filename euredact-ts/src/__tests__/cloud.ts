@@ -11,7 +11,7 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, restore } from "../sdk.js";
+import { EuRedact, maskForCloud, restore } from "../sdk.js";
 import { redact, redactAsync } from "../index.js";
 import { CloudClient } from "../cloud/client.js";
 import { configure, reset, requireSecureBaseUrl } from "../cloud/config.js";
@@ -473,7 +473,6 @@ testAsync("a retry reuses the idempotency key", async () => {
 
 const sdk = new EuRedact();
 const unsupported: Array<[string, Record<string, unknown>, RegExp]> = [
-  ["no countries", {}, /at least one country/],
   ["seventeen countries", { countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }, /at most 16 countries/],
   ["countryHint", { countries: ["BE"], countryHint: ["NL"] }, /countryHint/],
   ["referentialIntegrity", { countries: ["BE"], referentialIntegrity: true },
@@ -572,6 +571,24 @@ testAsync("one country is sent as before", () =>
     assert.ok(!("countries" in wire.sent[0]));
   }));
 
+// ── No country: the service infers them (rules-engine#279) ──────────────────
+
+for (const countries of [undefined, []]) {
+  testAsync(`cloud mode without a country sends none: ${JSON.stringify(countries)}`, () =>
+    withWire({}, async wire => {
+      await new EuRedact().redactAsync(LEDGER, { countries, mode: "cloud" });
+      assert.ok(!("country" in wire.sent[0]) && !("countries" in wire.sent[0]));
+    }));
+}
+
+testAsync("without a country the local pass runs every country", () =>
+  withWire({}, async wire => {
+    const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
+    await new EuRedact().redactAsync(text, { mode: "cloud" });
+    const local = new EuRedact().redact(text, { detectDates: true, cache: false });
+    assert.equal(wire.sent[0].text, maskForCloud(text, local.detections)[0]);
+  }));
+
 testAsync("several countries are masked locally and sent", () =>
   withWire({}, async wire => {
     const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
@@ -596,7 +613,9 @@ testAsync("a client takes countries too", async () => {
   const [a, b] = calls.map(c => JSON.parse(c.body!));
   assert.deepEqual([a.country, a.countries], ["NL", ["NL", "BE"]]);
   assert.ok(b.country === "BE" && !("countries" in b));
-  await assert.rejects(new CloudClient().redact(DOC, { fetchImpl: impl }), /needs a country/);
+  await new CloudClient().redact(DOC, { fetchImpl: impl });
+  const c = JSON.parse(calls[2].body!);
+  assert.ok(!("country" in c) && !("countries" in c));
 });
 const cloudBE = { countries: ["BE"], mode: "cloud" };
 

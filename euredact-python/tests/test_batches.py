@@ -130,11 +130,21 @@ def test_what_is_sent_is_what_cloud_mode_sends(batches, gateway):
     assert gateway.uploaded[0]["text"] == _mask_for_cloud(TEXT, local.detections)[0]
 
 
+def test_a_document_without_a_country_is_sent_without_one(batches, gateway):
+    """The service infers the countries, as in cloud mode (rules-engine#279);
+    the local pass runs every country's patterns."""
+    from euredact.sdk import EuRedact, _mask_for_cloud
+    batches.create([{"custom_id": "doc-0", "text": TEXT}])
+    [line] = gateway.uploaded
+    assert "countries" not in line and "country" not in line
+    local = EuRedact().redact(TEXT, detect_dates=True, cache=False)
+    assert line["text"] == _mask_for_cloud(TEXT, local.detections)[0]
+
+
 @pytest.mark.parametrize("docs,message", [
     ([{"custom_id": "a", "text": "x", "countries": ["BE"]}] * 2, "duplicate custom_id"),
     ([{"custom_id": "a" * 65, "text": "x", "countries": ["BE"]}], "custom_id must be 1-64 characters"),
-    ([{"custom_id": "a", "text": "x"}], "one country or up to 16"),
-    ([{"custom_id": "a", "text": "x", "countries": [f"C{i}" for i in range(17)]}], "one country or up to 16"),
+    ([{"custom_id": "a", "text": "x", "countries": [f"C{i}" for i in range(17)]}], "at most 16 countries"),
     ([{"text": "x", "countries": ["BE"]}], "custom_id must be 1-64 characters"),
     ([], "at least one document"),
 ])

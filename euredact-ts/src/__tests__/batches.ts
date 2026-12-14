@@ -126,6 +126,16 @@ test("what is sent is what cloud mode sends", async () => {
   assert.equal(gateway.uploaded[0].text, maskForCloud(TEXT, local.detections)[0]);
 });
 
+test("a document without a country is sent without one", async () => {
+  // The service infers the countries, as in cloud mode (rules-engine#279).
+  const { gateway, batches } = setup();
+  await batches.create([{ customId: "doc-0", text: TEXT }]);
+  const [line] = gateway.uploaded;
+  assert.ok(!("countries" in line) && !("country" in line));
+  const local = new EuRedact().redact(TEXT, { detectDates: true, cache: false });
+  assert.equal(line.text, maskForCloud(TEXT, local.detections)[0]);
+});
+
 test("works without a global crypto, as on Node 18 (rules-engine#196)", async () => {
   // In an ES module on Node < 19 the global does not exist; 1.0.0 called
   // crypto.randomUUID() there and every batch call threw ReferenceError.
@@ -154,8 +164,7 @@ test("works without a global crypto, as on Node 18 (rules-engine#196)", async ()
 for (const [name, input, message] of [
   ["duplicate", [{ customId: "a", text: "x", countries: ["BE"] }, { customId: "a", text: "x", countries: ["BE"] }], /duplicate customId/],
   ["long id", [{ customId: "a".repeat(65), text: "x", countries: ["BE"] }], /customId must be 1-64 characters/],
-  ["no country", [{ customId: "a", text: "x" }], /one country or up to 16/],
-  ["seventeen countries", [{ customId: "a", text: "x", countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }], /one country or up to 16/],
+  ["seventeen countries", [{ customId: "a", text: "x", countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }], /at most 16 countries/],
   ["empty", [], /at least one document/],
 ] as const) {
   test(`limits are checked before anything is sent: ${name}`, async () => {

@@ -388,15 +388,16 @@ MAX_COUNTRIES = 16
 
 
 def _country_list(country: str | None, countries: Sequence[str] | None) -> list[str]:
-    """*country* and *countries* as one list, upper case, first seen first."""
+    """*country* and *countries* as one list, upper case, first seen first.
+
+    Empty is a request without a country: the service then infers the
+    countries, as local mode does (rules-engine#279, euredact-inference#469).
+    """
     out: list[str] = []
     for c in [*([country] if country else []), *(countries or [])]:
         code = str(c).strip().upper()
         if code and code not in out:
             out.append(code)
-    if not out:
-        raise ValueError("a cloud request needs a country: country='BE' "
-                         "or countries=['NL', 'BE']")
     if len(out) > MAX_COUNTRIES:
         raise ValueError(f"a cloud request takes at most {MAX_COUNTRIES} countries, "
                          f"not {len(out)}")
@@ -487,9 +488,11 @@ class _BaseClient:
               priority: str) -> dict:
         # One country goes as `country`, as every gateway has read it; several
         # also as `countries`, which the gateway merges with it (gateway #9,
-        # rules-engine#209).
-        body = {"text": text, "country": countries[0], "language": language,
-                "priority": priority}
+        # rules-engine#209). None: neither field, and the service infers them
+        # (rules-engine#279).
+        body = {"text": text, "language": language, "priority": priority}
+        if countries:
+            body["country"] = countries[0]
         if len(countries) > 1:
             body["countries"] = countries
         return body
@@ -565,7 +568,8 @@ class CloudClient(_BaseClient):
                countries: Sequence[str] | None = None) -> RedactResult:
         """One cloud request. *country*, or *countries* for a document that
         spans several: the gateway's rules pass runs all of them, at most
-        :data:`MAX_COUNTRIES` (rules-engine#209)."""
+        :data:`MAX_COUNTRIES` (rules-engine#209). Neither: the service infers
+        the countries (rules-engine#279)."""
         key = idempotency_key or str(uuid.uuid4())
         payload = self._submit(text, _country_list(country, countries), language,
                                priority, key)

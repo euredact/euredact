@@ -1598,15 +1598,11 @@ class EuRedact:
         # One country or several: the local pass runs all of them, and the
         # gateway's rules pass too. The model never sees a country, so a
         # document that spans two jurisdictions needs no single one
-        # (rules-engine#209). None is refused until the gateway takes a
-        # request without one (euredact-inference#364).
-
-        if not countries:
-            raise ValueError(
-                "cloud mode needs at least one country, e.g. countries=['BE'] or "
-                "countries=['NL', 'BE']: the service does not yet take a request "
-                "without one")
-        if len({c.strip().upper() for c in countries}) > MAX_COUNTRIES:
+        # (rules-engine#209). None: the local pass runs every country's
+        # patterns, as local mode does, and the request carries no country for
+        # the service to infer them (rules-engine#279, euredact-inference#469).
+        countries = countries or None
+        if countries and len({c.strip().upper() for c in countries}) > MAX_COUNTRIES:
             raise ValueError(f"cloud mode takes at most {MAX_COUNTRIES} countries")
         if country_hint:
             raise ValueError("country_hint is not supported in cloud mode")
@@ -1638,10 +1634,10 @@ class EuRedact:
                 allowed={}, domains={}, detect_dates=True, cache=cache,
             )
             masked, labels = _mask_for_cloud(text, local.detections)
-            codes = list(dict.fromkeys(c.strip().upper() for c in countries))
+            codes = list(dict.fromkeys(c.strip().upper() for c in countries or []))
             # `countries=` only for several, so a client written for one
-            # country keeps working.
-            where = ({"country": codes[0]} if len(codes) == 1
+            # country keeps working; neither without one.
+            where = ({} if not codes else {"country": codes[0]} if len(codes) == 1
                      else {"country": codes[0], "countries": codes})
             if split is None:
                 remote = client.redact(masked, idempotency_key=idempotency_key, **where)

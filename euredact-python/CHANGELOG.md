@@ -11,6 +11,24 @@ narrative lives. Sections here use that vocabulary
 (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`) for
 0.6.0 onward; earlier releases keep the headings they were written with.
 
+## Unreleased
+
+### Changed
+
+- **Cloud mode without a country** *(rules-engine#279)*. A cloud request no
+  longer needs a country. In `redact(..., mode="cloud")`, `CloudClient`
+  and batches, none is accepted:
+  - the local pass runs every country's patterns, as local mode does with no
+    countries;
+  - the request carries neither `country` nor `countries`, and the service
+    infers them, as local mode does (euredact-inference#469);
+  - one to 16 countries behave as before, and 17 still raise.
+
+  Before, cloud mode refused a missing country before sending anything ("the
+  service does not yet take a request without one"). Until the gateway change
+  is deployed, a request without a country gets the gateway's 422, raised as
+  `CloudError`.
+
 ## 1.2.0 (2026-12-09)
 
 ### Added

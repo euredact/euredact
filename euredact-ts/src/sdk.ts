@@ -1090,8 +1090,9 @@ class ReferentialMapper {
  * parsed by `toResult`; `groupPeople` numbers a split document's people.
  */
 export interface CloudTransport {
-  /** `countries` is set only for a document that spans several (rules-engine#209). */
-  redact(text: string, options: { country: string; countries?: string[]; idempotencyKey?: string }): Promise<RedactResult>;
+  /** `countries` is set only for a document that spans several (rules-engine#209);
+   *  neither, for a document without a country, which the service infers (rules-engine#279). */
+  redact(text: string, options: { country?: string; countries?: string[]; idempotencyKey?: string }): Promise<RedactResult>;
   /** With `parts` and `groups`, one row per (part, name), and `bases` with
    *  them: see `CloudClient.groupPeople`. */
   groupPeople(
@@ -1443,19 +1444,14 @@ export class EuRedact {
     const masking = this.maskingFor(options);
     const { CloudError, TooLargeError } = await import("./cloud/errors.js");
     const { resolveChunking, runChunked } = await import("./cloud/chunking.js");
-    const countries = options.countries ?? null;
+    const countries = options.countries && options.countries.length > 0 ? options.countries : null;
 
     // One country or several: the local pass runs all of them, and the
     // gateway's rules pass too. The model never sees a country (rules-engine#209).
-    // None is refused until the gateway takes a request without one
-    // (euredact-inference#364).
-    if (!countries || countries.length === 0) {
-      throw new Error(
-        'cloud mode needs at least one country, e.g. { countries: ["BE"] } or ' +
-        '{ countries: ["NL", "BE"] }: the service does not yet take a request without one',
-      );
-    }
-    if (new Set(countries.map(c => c.trim().toUpperCase())).size > 16) {
+    // None: the local pass runs every country's patterns, as local mode does,
+    // and the request carries no country for the service to infer them
+    // (rules-engine#279, euredact-inference#469).
+    if (countries && new Set(countries.map(c => c.trim().toUpperCase())).size > 16) {
       throw new Error("cloud mode takes at most 16 countries");
     }
     if (options.countryHint) {
@@ -1493,9 +1489,10 @@ export class EuRedact {
     const [masked, labels] = maskForCloud(text, local.detections);
     // The client converts the service's code-point offsets to UTF-16 units of
     // the text it sent, so everything from here on is in one unit.
-    const codes = [...new Set(countries.map(c => c.trim().toUpperCase()))];
-    // `countries` only for several, so a transport written for one keeps working.
-    const where = codes.length === 1 ? { country: codes[0] } : { country: codes[0], countries: codes };
+    const codes = [...new Set((countries ?? []).map(c => c.trim().toUpperCase()))];
+    // `countries` only for several, so a transport written for one keeps
+    // working; neither without one.
+    const where = codes.length === 0 ? {} : codes.length === 1 ? { country: codes[0] } : { country: codes[0], countries: codes };
     const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
     const remote = split === null
       ? await client.redact(masked, { ...where, idempotencyKey: options.idempotencyKey })

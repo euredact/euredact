@@ -314,7 +314,6 @@ def test_a_retry_reuses_the_idempotency_key():
 # -- options the service cannot honour --------------------------------------
 
 @pytest.mark.parametrize("kwargs,match", [
-    ({"countries": None}, "at least one country"),
     ({"countries": [f"C{i}" for i in range(17)]}, "at most 16 countries"),
     ({"countries": ["BE"], "country_hint": ["NL"]}, "country_hint"),
     ({"countries": ["BE"], "referential_integrity": True}, "referential_integrity"),
@@ -496,8 +495,35 @@ def test_a_client_takes_countries_too():
         client.redact(DOC, country="BE", countries=["BE"])
     assert (seen[0]["country"], seen[0]["countries"]) == ("NL", ["NL", "BE"])
     assert seen[1]["country"] == "BE" and "countries" not in seen[1]
-    with _client(handler) as client, pytest.raises(ValueError, match="needs a country"):
+    with _client(handler) as client:
         client.redact(DOC)
+    assert "country" not in seen[2] and "countries" not in seen[2]
+
+
+# -- no country: the service infers them (rules-engine#279) -------------------
+
+@pytest.mark.parametrize("countries", [None, []])
+def test_cloud_mode_without_a_country_sends_none(wire, countries):
+    """No country is a request without one, not a refusal: the gateway infers
+    the countries, as local mode does (euredact-inference#469)."""
+    euredact.EuRedact().redact(DOC, countries=countries, mode="cloud")
+    [body] = wire.sent
+    assert "country" not in body and "countries" not in body
+
+
+def test_without_a_country_the_local_pass_runs_every_country():
+    """The text sent is masked as local mode masks it with no country."""
+    text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333."
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return _response(200, {**SUCCESS, "entities": []})
+    with _client(handler) as client:
+        euredact.EuRedact(cloud_client=client).redact(text, mode="cloud")
+    from euredact.sdk import _mask_for_cloud
+    local = euredact.EuRedact().redact(text, detect_dates=True, cache=False)
+    assert sent[0]["text"] == _mask_for_cloud(text, local.detections)[0]
 LEDGER = "IBAN NL91 ABNA 0417 1643 00 belongs to Nick Bols, tel +31 6 12345678"
 VISIT = "Bezoekadres: Kerkstraat 12, 9000 Gent. Contact: jan@example.be"
 
