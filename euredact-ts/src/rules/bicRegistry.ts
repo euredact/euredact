@@ -258,6 +258,7 @@ export function isRegisteredBic(candidate: string): boolean {
       // know was then suppressed with no word of why (rules-engine#152).
       if (!providerWarned) {
         providerWarned = true;
+        // eslint-disable-next-line no-console -- n8n's linter (rules-engine#286): the SDK's documented warning; the n8n node's build drops console calls
         console.warn(`[euredact] the BIC registry installed with setBicRegistry threw ${String(err)}; `
           + "BICs it could not answer for are treated as registered and masked");
       }

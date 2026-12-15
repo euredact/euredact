@@ -86,6 +86,9 @@ export const CUE_WINDOW = 44;
  * (entity type, label pattern). Ordered: the first match wins, so the narrower
  * label comes first where two could read the same text.
  */
+/* eslint-disable no-useless-escape, no-control-regex -- n8n's linter (rules-engine#286): this
+   table is Python's CUES text for text (euredact-python/tests/test_cues.py), so its escapes are
+   Python's; [^\x00-\x7F] is the range "any non-ASCII character", not a control character. */
 export const CUES: Array<[EntityType, RegExp]> = [
   // Phone. Ranking only — nothing is ever relabelled *to* PHONE: a phone cue in
   // front of a span that no phone pattern matched says the document is laid out
@@ -189,6 +192,7 @@ export const CUES: Array<[EntityType, RegExp]> = [
   [EntityType.SECRET,
    /(?<![A-Za-z0-9_])(?:tan-?activatiecode|activatiecode|activation\s*code|verificatiecode|verification\s*code|otp|pincode)(?:(?:[A-Za-z0-9_]|[^\x00-\x7F])*|\s+[^\s:.\-\d,;()\/]{2,20})\s*\)?\s*[:.\-]*\s*$/i],
 ];
+/* eslint-enable no-useless-escape, no-control-regex */
 
 /**
  * The entity type a label immediately before `start` names, or null.

@@ -14,6 +14,7 @@ export enum EntityType {
    */
   PERSON_NAME = "PERSON_NAME",
   /** @deprecated legacy alias of {@link EntityType.PERSON_NAME} */
+  // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values -- n8n's linter (rules-engine#286): a deliberate alias of the canonical type (public API)
   NAME = "PERSON_NAME",
   ADDRESS = "ADDRESS",
   /**
@@ -24,6 +25,7 @@ export enum EntityType {
    */
   BANK_ACCOUNT = "BANK_ACCOUNT",
   /** @deprecated legacy alias of {@link EntityType.BANK_ACCOUNT} */
+  // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values -- n8n's linter (rules-engine#286): a deliberate alias of the canonical type (public API)
   IBAN = "BANK_ACCOUNT",
   BIC = "BIC",
   CREDIT_CARD = "CREDIT_CARD",
@@ -78,6 +80,7 @@ export enum EntityType {
   FINANCIAL_AMOUNT = "FINANCIAL_AMOUNT",
   QUASI_IDENTIFIER = "QUASI_IDENTIFIER",
   /** Legacy alias of SECRET: every credential, the model's included, is SECRET (rules-engine#111). */
+  // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values -- n8n's linter (rules-engine#286): a deliberate alias of the canonical type (public API)
   CREDENTIAL = "SECRET",
   URL = "URL",
 

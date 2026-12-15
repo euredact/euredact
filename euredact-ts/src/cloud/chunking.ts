@@ -278,6 +278,7 @@ export async function runChunked(
     try {
       return await send(text, key ?? uuid());
     } catch (err) {
+      // eslint-disable-next-line @n8n/community-nodes/require-node-api-error -- n8n's linter (rules-engine#286): library code: the SDK's own error, which the n8n node converts to a NodeApiError or NodeOperationError
       if (!(err instanceof TooLarge) || n < 2 * MIN_PART_CHARS) throw err;
       cpParts = plan(text, protectedCps, Math.floor((n + 1) / 2) + 1, options.overlapChars);
     }
@@ -290,6 +291,7 @@ export async function runChunked(
     try {
       return [[[s, e], await send(piece, partKey(key, index, piece))]];
     } catch (err) {
+      // eslint-disable-next-line @n8n/community-nodes/require-node-api-error -- n8n's linter (rules-engine#286): library code: the SDK's own error, which the n8n node converts to a NodeApiError or NodeOperationError
       if (!(err instanceof TooLarge) || cp[1] - cp[0] < 2 * MIN_PART_CHARS) throw err;
       const shifted = protectedCps.filter(([a, b]) => cp[0] <= a && b <= cp[1])
         .map(([a, b]) => [a - cp[0], b - cp[0]] as Range);
@@ -400,7 +402,8 @@ async function merge(
   // row's number over the parts, or none (rules-engine#233).
   const detections: Detection[] = found.map(([d, part]) => {
     if (d.entityType !== EntityType.PERSON_NAME && d.entity === undefined) return d;
-    const { entity: _dropped, ...rest } = d;
+    const rest: Detection = { ...d };
+    delete rest.entity;
     const n = d.entityType === EntityType.PERSON_NAME
       ? numbers.get(JSON.stringify([part, text.slice(d.start, d.end)])) : undefined;
     return n === undefined ? rest : { ...rest, entity: n };

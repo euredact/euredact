@@ -1,7 +1,7 @@
 import { EntityType, DetectionSource, type Detection } from "../types.js";
 import { validateLuhn } from "./validators.js";
 
-const DATE_RE = /(?:0[1-9]|[12]\d|3[01])[/.\-](?:0[1-9]|1[0-2])[/.\-](?:19|20)\d{2}|(?:19|20)\d{2}[/.\-](?:0[1-9]|1[0-2])[/.\-](?:0[1-9]|[12]\d|3[01])/g;
+const DATE_RE = /(?:0[1-9]|[12]\d|3[01])[/.-](?:0[1-9]|1[0-2])[/.-](?:19|20)\d{2}|(?:19|20)\d{2}[/.-](?:0[1-9]|1[0-2])[/.-](?:0[1-9]|[12]\d|3[01])/g;
 
 const DOB_FIELD_NAMES = [
   "geboortedatum", "date_naissance", "date de naissance", "geburtsdatum",
@@ -162,7 +162,7 @@ const MASKED_PAN = new RegExp(
   "g",
 );
 const VIN_PARTIAL = /^[A-HJ-NPR-Z0-9]{0,4}[0-9]{4}$/;
-const MASKED_HEAD = /(?:[A-Z]{2}[0-9]{2}|[*•xX])[ \-]{0,2}$/;
+const MASKED_HEAD = /(?:[A-Z]{2}[0-9]{2}|[*•xX])[ -]{0,2}$/;
 const ASCII_ALNUM = /[0-9A-Za-z]/;
 const LETTER = /\p{L}/u;
 

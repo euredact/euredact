@@ -1,4 +1,4 @@
-function clean(candidate: string, chars = /[\s.\-]/g): string {
+function clean(candidate: string, chars = /[\s.-]/g): string {
   return candidate.replace(chars, "");
 }
 
@@ -38,7 +38,7 @@ export const ISO_3166_ALPHA2: ReadonlySet<string> = new Set([
 ]);
 
 export function validateIban(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "").toUpperCase();
+  const c = candidate.replace(/[\s-]/g, "").toUpperCase();
   if (c.length < 5 || !/^[A-Z]{2}/.test(c) || !/^\d{2}$/.test(c.slice(2, 4))) return false;
 
   const country = c.slice(0, 2);
@@ -81,7 +81,7 @@ export function validateBelgianNn(candidate: string): boolean {
 }
 
 export function validateLuhn(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (!/^\d+$/.test(c) || c.length < 12) return false;
   let total = 0;
   for (let i = c.length - 1; i >= 0; i--) {
@@ -177,7 +177,7 @@ export function validateFrenchNir(candidate: string): boolean {
  * `validate_vin`, which carries the full reasoning.
  */
 export function validateVin(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "").toUpperCase();
+  const c = candidate.replace(/[\s-]/g, "").toUpperCase();
   if (c.length !== 17) return false;
   return !/[IOQ]/.test(c);
 }
@@ -230,14 +230,14 @@ export function validateSwedishPnr(candidate: string): boolean {
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
   let total = 0;
   for (let i = 0; i < 10; i++) {
-    let n = parseInt(c[i]) * (i % 2 === 0 ? 2 : 1);
+    const n = parseInt(c[i]) * (i % 2 === 0 ? 2 : 1);
     total += Math.floor(n / 10) + (n % 10);
   }
   return total % 10 === 0;
 }
 
 export function validateNorwegianFnr(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 11 || !/^\d{11}$/.test(c)) return false;
   const d = c.split("").map(Number);
   const w1 = [3,7,6,1,8,9,4,5,2];
@@ -265,7 +265,7 @@ export function validateFinnishHetu(candidate: string): boolean {
 }
 
 export function validateIcelandicKt(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 10 || !/^\d{10}$/.test(c)) return false;
   const d = c.split("").map(Number);
   const w = [3,2,7,6,5,4,3,2];
@@ -276,7 +276,7 @@ export function validateIcelandicKt(candidate: string): boolean {
 }
 
 export function validateDanishVat(candidate: string): boolean {
-  let c = candidate.replace(/[\s\-]/g, "").toUpperCase();
+  let c = candidate.replace(/[\s-]/g, "").toUpperCase();
   if (c.startsWith("DK")) c = c.slice(2);
   if (c.length !== 8 || !/^\d{8}$/.test(c)) return false;
   const d = c.split("").map(Number);
@@ -318,7 +318,7 @@ export function validateImei(candidate: string): boolean {
 }
 
 export function validateDanishCpr(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 10 || !/^\d{10}$/.test(c)) return false;
   const day = parseInt(c.slice(0, 2));
   const month = parseInt(c.slice(2, 4));
@@ -326,7 +326,7 @@ export function validateDanishCpr(candidate: string): boolean {
 }
 
 export function validateNorwegianOrg(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 9 || !/^\d{9}$/.test(c) || !("89".includes(c[0]))) return false;
   const d = c.split("").map(Number);
   const w = [3,2,7,6,5,4,3,2];
@@ -412,7 +412,7 @@ export function validatePortugueseNif(candidate: string): boolean {
 // accepted 80666603210 -- day 66 -- as NATIONAL_ID at high confidence
 // (rules-engine#43).
 export function validatePolishPesel(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 11 || !/^\d{11}$/.test(c)) return false;
   const rawMonth = parseInt(c.slice(2, 4), 10);
   let month: number | null = null;
@@ -428,13 +428,13 @@ export function validatePolishPesel(candidate: string): boolean {
 
 /** Polish domestic account number (NRB): the PL IBAN without its "PL", so the IBAN's mod-97 decides it (rules-engine#93). */
 export function validatePolishNrb(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (!/^\d{26}$/.test(c)) return false;
   return validateIban("PL" + c);
 }
 
 export function validatePolishNip(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 10 || !/^\d{10}$/.test(c)) return false;
   const d = c.split("").map(Number);
   const weights = [6,5,7,2,3,4,5,6,7];
@@ -465,7 +465,7 @@ export function validatePolishIdCard(candidate: string): boolean {
  * 9-digit REGON (rules-engine#76).
  */
 export function validatePolishRegon(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (!/^\d+$/.test(c) || (c.length !== 9 && c.length !== 14)) return false;
   const check = (digits: string, weights: number[]): boolean => {
     let total = 0;
@@ -523,7 +523,7 @@ export function validateCzechBirthNumber(candidate: string): boolean {
 // S YY MM DD JJ NNN C -- the leading S carries the century, so the month needs
 // no offset convention here (rules-engine#43).
 export function validateRomanianCnp(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 13 || !/^\d{13}$/.test(c) || !"12345678".includes(c[0])) return false;
   if (!isRealDay(parseInt(c.slice(3, 5), 10), parseInt(c.slice(5, 7), 10))) return false;
   const key = "279146358279";
@@ -534,7 +534,7 @@ export function validateRomanianCnp(candidate: string): boolean {
 }
 
 export function validateHungarianTaj(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 9 || !/^\d{9}$/.test(c)) return false;
   const d = c.split("").map(Number);
   let total = 0;
@@ -543,7 +543,7 @@ export function validateHungarianTaj(candidate: string): boolean {
 }
 
 export function validateBulgarianEgn(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 10 || !/^\d{10}$/.test(c)) return false;
   const d = c.split("").map(Number);
   const weights = [2,4,8,5,10,9,7,3,6];
@@ -553,7 +553,7 @@ export function validateBulgarianEgn(candidate: string): boolean {
 }
 
 export function validateCroatianOib(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 11 || !/^\d{11}$/.test(c)) return false;
   let product = 10;
   for (let i = 0; i < 10; i++) {
@@ -568,14 +568,14 @@ export function validateCroatianOib(candidate: string): boolean {
 // DD MM YYY RR BBB K -- note EMSO opens with the *day*, where the Czech, Polish
 // and Romanian forms open with the year or a century digit (rules-engine#43).
 export function validateSlovenianEmso(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 13 || !/^\d{13}$/.test(c)) return false;
   if (!isRealDay(parseInt(c.slice(2, 4), 10), parseInt(c.slice(0, 2), 10))) return false;
   const d = c.split("").map(Number);
   const weights = [7,6,5,4,3,2,7,6,5,4,3,2];
   let total = 0; for (let i = 0; i < 12; i++) total += d[i] * weights[i];
   const remainder = total % 11;
-  let check = remainder === 0 ? 0 : 11 - remainder;
+  const check = remainder === 0 ? 0 : 11 - remainder;
   if (check === 10) return false;
   return d[12] === check;
 }
@@ -593,7 +593,7 @@ export function validateIrishPps(candidate: string): boolean {
 }
 
 export function validateEstonianId(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 11 || !/^\d{11}$/.test(c) || !"123456".includes(c[0])) return false;
   const d = c.split("").map(Number);
   const w1 = [1,2,3,4,5,6,7,8,9,1];
@@ -607,7 +607,7 @@ export function validateEstonianId(candidate: string): boolean {
 }
 
 export function validateUkNhs(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 10 || !/^\d{10}$/.test(c)) return false;
   const weights = [10,9,8,7,6,5,4,3,2];
   let total = 0; for (let i = 0; i < 9; i++) total += parseInt(c[i]) * weights[i];
@@ -631,7 +631,7 @@ export function validateUkUtr(candidate: string): boolean {
 }
 
 export function validateGreekAfm(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 9 || !/^\d{9}$/.test(c)) return false;
   const d = c.split("").map(Number);
   let total = 0;
@@ -640,7 +640,7 @@ export function validateGreekAfm(candidate: string): boolean {
 }
 
 export function validateGreekAmka(candidate: string): boolean {
-  const c = candidate.replace(/[\s\-]/g, "");
+  const c = candidate.replace(/[\s-]/g, "");
   if (c.length !== 11 || !/^\d{11}$/.test(c)) return false;
   let total = 0;
   for (let i = c.length - 1; i >= 0; i--) {
