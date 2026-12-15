@@ -116,52 +116,52 @@ def workflows():
         workflow("e2eRules1", [
             items_code("ticket", TICKETS),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.ticket }}", "mode": "rules",
-                                      "countries": "NL", "replacement": "token", "options": {}}, 400),
+                                      "replacement": "token", "options": {"countries": "NL"}}, 400),
             llm(), restore(800)]),
         workflow("e2eRules2", [
             items_code("ticket", TICKETS),
             node("d1", "Detect", EU, {"operation": "detect", "text": "={{ $json.ticket }}", "mode": "rules",
-                                      "countries": "NL", "options": {}}, 400),
+                                      "options": {"countries": "NL"}}, 400),
             node("m1", "Mask", EU, {"operation": "redact", "text": "={{ $json.ticket }}", "mode": "rules",
-                                    "countries": "NL", "replacement": "partial",
-                                    "options": {"maskChar": "#"}}, 600)]),
+                                    "replacement": "partial",
+                                    "options": {"countries": "NL", "maskChar": "#"}}, 600)]),
         workflow("e2eCloud1", [
             items_code("mail", MAILS),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
-                                      "countries": "NL", "replacement": "token", "stableTokens": True,
-                                      "options": {}}, 400, credentials=cred),
+                                      "replacement": "token", "stableTokens": True,
+                                      "options": {"countries": "NL"}}, 400, credentials=cred),
             llm(), restore(800)]),
         workflow("e2eRules3", [
             items_code("ticket", TICKETS),
             node("k1", "Check", EU, {"operation": "check", "text": "={{ $json.ticket }}", "mode": "rules",
-                                     "countries": ["NL"], "lookFor": "all", "options": {}}, 400)]),
+                                     "lookFor": "all", "options": {"countries": ["NL"]}}, 400)]),
         workflow("e2eCloud3", [
             items_code("note", NOTES),
             node("k1", "Check", EU, {"operation": "check", "text": "={{ $json.note }}", "mode": "cloud",
-                                     "countries": ["NL"], "lookFor": "special", "options": {}},
+                                     "lookFor": "special", "options": {"countries": ["NL"]}},
                  400, credentials=cred)]),
         workflow("e2eRules4", [
             items_code("ticket", [f"Ticket {i}: mail klant{i}@example.nl" if i % 3 else f"Ticket {i}: geen gegevens"
                                   for i in range(100)]),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.ticket }}", "mode": "rules",
-                                      "countries": ["NL"], "replacement": "label", "options": {}}, 400)]),
+                                      "replacement": "label", "options": {"countries": ["NL"]}}, 400)]),
         workflow("e2eCloud4", [
             items_code("doc", [LONG]),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.doc }}", "mode": "cloud",
-                                      "countries": ["NL"], "replacement": "token", "options": {}},
+                                      "replacement": "token", "options": {"countries": ["NL"]}},
                  400, credentials=cred),
             llm(), restore(800)]),
         workflow("e2eCloud5", [
             items_code("mail", ODD),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
-                                      "countries": ["NL"], "replacement": "label", "options": {}},
+                                      "replacement": "label", "options": {"countries": ["NL"]}},
                  400, credentials=cred)]),
         matrix.build("rules", cred)[0],
         matrix.build("cloud", cred)[0],
         workflow("e2eCloud2", [
             items_code("mail", MAILS),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
-                                      "countries": "NL", "replacement": "label", "options": {}},
+                                      "replacement": "label", "options": {"countries": "NL"}},
                  400, credentials=bad, onError="continueRegularOutput")]),
     ]
 

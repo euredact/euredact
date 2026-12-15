@@ -83,6 +83,10 @@ class Builder:
         return name
 
     def eu(self, name, params, *, after="Items", output=0, **extra):
+        # "countries" may be given at the top; the node reads it from Options.
+        params = dict(params)
+        if "countries" in params:
+            params["options"] = {"countries": params.pop("countries"), **params.get("options", {})}
         return self.add(name, EU, {"text": "={{ $json.text }}", **params}, after=after, output=output, **extra)
 
     def code(self, name, js, *, after, each=True):

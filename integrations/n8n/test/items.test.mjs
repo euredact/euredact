@@ -97,7 +97,7 @@ test("ignored types are neither reported nor replaced", async () => {
 test("dates of birth are found only when asked for", async () => {
   const text = "Geboren op 12-03-1985 in Utrecht.";
   const [[off]] = await run(context([{}], params({ operation: "detect", text, countries: ["NL"] })));
-  const [[on]] = await run(context([{}], params({ operation: "detect", text, countries: ["NL"], options: { detectDates: true } })));
+  const [[on]] = await run(context([{}], params({ operation: "detect", text, options: { countries: ["NL"], detectDates: true } })));
   assert.ok(!off.json.detections.some((x) => x.type === "DOB"));
   assert.ok(on.json.detections.some((x) => x.type === "DOB" && x.text === "12-03-1985"));
 });
@@ -126,7 +126,7 @@ test("group name forms off gives every exact name its own token", async () => {
   const [[grouped]] = await run(context([{}], on, { svc }));
   const ids = grouped.json.redacted.match(/PERSON_NAME_[A-Z0-9]{4}/g);
   assert.equal(new Set(ids).size, 1, "one person, one id");
-  const [[apart]] = await run(context([{}], { ...on, options: { groupNames: false } }, { svc }));
+  const [[apart]] = await run(context([{}], { ...on, options: { ...on.options, groupNames: false } }, { svc }));
   const tokens = apart.json.redacted.match(/PERSON_NAME_[A-Z0-9]{4}(?![a-z])/g);
   assert.equal(new Set(tokens).size, 2, "two exact texts, two tokens");
 });

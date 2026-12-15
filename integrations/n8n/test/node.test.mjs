@@ -51,7 +51,7 @@ function context(items, params, { credentials = { apiKey: "erk_test", baseUrl: "
 const run = (c) => new Euredact().execute.call(c.ctx);
 
 test("redact with local rules replaces values by their type and keeps the item's fields", async () => {
-  const c = context([{ id: 7, body: DOC }], { operation: "redact", text: DOC, mode: "rules", countries: "NL", replacement: "label", options: {} });
+  const c = context([{ id: 7, body: DOC }], { operation: "redact", text: DOC, mode: "rules", replacement: "label", options: { countries: "NL" } });
   const [[out]] = await run(c);
   assert.equal(out.json.id, 7);
   assert.equal(out.json.redacted, "Bas Verhoeven, IBAN [BANK_ACCOUNT], mail [EMAIL]");
@@ -60,7 +60,7 @@ test("redact with local rules replaces values by their type and keeps the item's
 });
 
 test("detect lists the detections as plain JSON", async () => {
-  const c = context([{}], { operation: "detect", text: DOC, mode: "rules", countries: "", options: { outputField: "pii" } });
+  const c = context([{}], { operation: "detect", text: DOC, mode: "rules", options: { countries: "", outputField: "pii" } });
   const [[out]] = await run(c);
   assert.deepEqual(out.json.pii.map((d) => [d.type, d.text]), [["BANK_ACCOUNT", "NL91 ABNA 0417 1643 00"], ["EMAIL", "bas@example.nl"]]);
   assert.ok(out.json.pii.every((d) => typeof d.start === "number" && typeof d.rule === "string"));
@@ -68,14 +68,14 @@ test("detect lists the detections as plain JSON", async () => {
 
 test("mask and partial write the masking styles", async () => {
   for (const [replacement, want] of [["mask", "IBAN **** **** **** **** **"], ["partial", "IBAN **** **** **** **43 00"]]) {
-    const c = context([{}], { operation: "redact", text: "IBAN NL91 ABNA 0417 1643 00", mode: "rules", countries: "NL", replacement, options: {} });
+    const c = context([{}], { operation: "redact", text: "IBAN NL91 ABNA 0417 1643 00", mode: "rules", replacement, options: { countries: "NL" } });
     const [[out]] = await run(c);
     assert.equal(out.json.redacted, want);
   }
 });
 
 test("reversible tokens round-trip through Restore", async () => {
-  const c = context([{}], { operation: "redact", text: DOC, mode: "rules", countries: "NL", replacement: "token", stableTokens: false, options: {} });
+  const c = context([{}], { operation: "redact", text: DOC, mode: "rules", replacement: "token", stableTokens: false, options: { countries: "NL" } });
   const [[red]] = await run(c);
   assert.ok(!red.json.redacted.includes("bas@example.nl"));
   const reply = `Answer to ${red.json.redacted}`;
@@ -88,7 +88,7 @@ test("reversible tokens round-trip through Restore", async () => {
 });
 
 test("same token in every item needs the credential's token key, and is stable", async () => {
-  const params = { operation: "redact", text: "mail bas@example.nl", mode: "rules", countries: "NL", replacement: "token", stableTokens: true, options: {} };
+  const params = { operation: "redact", text: "mail bas@example.nl", mode: "rules", replacement: "token", stableTokens: true, options: { countries: "NL" } };
   const c = context([{}, {}], params, { credentials: { apiKey: "", baseUrl: "", tokenKey: KEY } });
   const [[a, b]] = await run(c);
   assert.equal(a.json.redacted, b.json.redacted);
@@ -98,7 +98,7 @@ test("same token in every item needs the credential's token key, and is stable",
 });
 
 test("cloud mode sends only the masked text, through the credential, and says who is calling", async () => {
-  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", countries: "nl", replacement: "label", options: {} });
+  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "nl" } });
   const [[out]] = await run(c);
   assert.equal(out.json.redacted, "[PERSON_NAME], IBAN [BANK_ACCOUNT], mail [EMAIL]");
   const [call] = c.svc.calls;
@@ -113,7 +113,7 @@ test("cloud mode sends only the masked text, through the credential, and says wh
 });
 
 test("cloud tokens restore model detections too", async () => {
-  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "token", stableTokens: false, options: {} });
+  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", replacement: "token", stableTokens: false, options: { countries: "NL" } });
   const [[red]] = await run(c);
   assert.match(red.json.redacted, /^PERSON_NAME_[A-Z0-9]{4}a, IBAN BANK_ACCOUNT_[A-Z0-9]{4}, mail EMAIL_[A-Z0-9]{4}$/);
   const r = context([red.json], { operation: "restore", text: red.json.redacted, tokens: red.json.tokens, options: {} });
@@ -122,7 +122,7 @@ test("cloud tokens restore model detections too", async () => {
 
 test("a job that outlives the sync window is polled", async () => {
   const svc = service({ first: { statusCode: 202, headers: { location: "/v1/jobs/job-1" }, body: { job_id: "job-1" } } });
-  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} }, { svc });
+  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } }, { svc });
   const [[out]] = await run(c);
   assert.equal(out.json.redacted, "[PERSON_NAME], IBAN [BANK_ACCOUNT], mail [EMAIL]");
   assert.deepEqual(svc.calls.map((x) => [x.method, x.url]), [["POST", "https://api.test/v1/redact"], ["GET", "https://api.test/v1/jobs/job-1"]]);
@@ -130,7 +130,7 @@ test("a job that outlives the sync window is polled", async () => {
 
 test("a rate limit is retried, honouring Retry-After", async () => {
   const svc = service({ first: { statusCode: 429, headers: { "retry-after": "0" }, body: { error: "slow down" } } });
-  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} }, { svc });
+  const c = context([{}], { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } }, { svc });
   const [[out]] = await run(c);
   assert.equal(out.json.redacted, "[PERSON_NAME], IBAN [BANK_ACCOUNT], mail [EMAIL]");
   assert.equal(svc.calls.length, 2);
@@ -138,7 +138,7 @@ test("a rate limit is retried, honouring Retry-After", async () => {
 });
 
 test("an error from the service is a NodeApiError, or the item's error with continue on fail", async () => {
-  const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
+  const params = { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } };
   const svc = () => service({ first: { statusCode: 401, headers: {}, body: { error: "invalid API key" } } });
   await assert.rejects(run(context([{}], params, { svc: svc() })), (e) =>
     e.constructor.name === "NodeApiError" && e.message === "The euRedact API key was not accepted"
@@ -149,21 +149,21 @@ test("an error from the service is a NodeApiError, or the item's error with cont
 
 test("every item is processed, in order, and a bad one fails alone with continue on fail", async () => {
   const texts = ["mail a@example.nl", "Bas Verhoeven belt", "mail c@example.nl"];
-  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: "cloud", countries: i === 1 ? "" : "NL", replacement: "label", options: {} }), { continueOnFail: true });
+  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: "cloud", replacement: "label", options: { countries: i === 1 ? "" : "NL" } }), { continueOnFail: true });
   const [out] = await run(c);
   assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Cloud mode needs at least one of 'Countries'", "mail [EMAIL]"]);
   assert.deepEqual(out.map((o) => o.pairedItem.item), [0, 1, 2]);
 });
 
 test("cloud mode refuses a plain-http base URL and a job on another host", async () => {
-  const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
+  const params = { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } };
   await assert.rejects(run(context([{}], params, { credentials: { apiKey: "k", baseUrl: "http://gw.example.com", tokenKey: "" } })), /https/);
   const svc = service({ first: { statusCode: 202, headers: { location: "https://elsewhere.example/v1/jobs/1" }, body: {} } });
   await assert.rejects(run(context([{}], params, { svc })), /not on https:\/\/api\.test/);
 });
 
 test("cloud mode without a credential says so", async () => {
-  const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
+  const params = { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } };
   await assert.rejects(run(context([{}], params, { credentials: null })), /needs a euRedact credential/);
 });
 
@@ -174,12 +174,14 @@ test("restore without a mapping says where to map it from", async () => {
 
 test("countries come from the list, or an expression, and GB and GR mean UK and EL", async () => {
   const desc = new Euredact().description;
-  const countries = desc.properties.find((p) => p.name === "countries");
+  // An option, not a field: n8n's linter wants fields outside a collection required.
+  assert.equal(desc.properties.find((p) => p.name === "countries"), undefined);
+  const countries = desc.properties.find((p) => p.name === "options").options.find((o) => o.name === "countries");
   assert.equal(countries.type, "multiOptions");
   assert.equal(countries.options.length, 31);
   assert.ok(countries.options.some((o) => o.name === "Greece (EL)" && o.value === "EL"));
   for (const value of [["UK"], "GB", ["gb"]]) {
-    const c = context([{}], { operation: "redact", text: "Ring 020 7946 0958", mode: "cloud", countries: value, replacement: "label", options: {} });
+    const c = context([{}], { operation: "redact", text: "Ring 020 7946 0958", mode: "cloud", replacement: "label", options: { countries: value } });
     await run(c);
     assert.equal(c.svc.calls[0].body.country, "UK");
   }
@@ -187,7 +189,7 @@ test("countries come from the list, or an expression, and GB and GR mean UK and 
 
 test("items may differ in mode", async () => {
   const texts = ["mail a@example.nl", "Bas Verhoeven belt"];
-  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: i === 0 ? "rules" : "cloud", countries: ["NL"], replacement: "label", options: {} }));
+  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: i === 0 ? "rules" : "cloud", replacement: "label", options: { countries: ["NL"] } }));
   const [out] = await run(c);
   assert.deepEqual(out.map((o) => o.json.redacted), ["mail [EMAIL]", "[PERSON_NAME] belt"]);
   assert.equal(c.svc.calls.length, 1, "only the cloud item is sent");
@@ -204,7 +206,7 @@ test("entity types are listed by readable names", () => {
 });
 
 test("the service's refusals read as what happened and what to do", async () => {
-  const params = { operation: "redact", text: DOC, mode: "cloud", countries: "NL", replacement: "label", options: {} };
+  const params = { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } };
   const cases = [
     [{ statusCode: 402, headers: {}, body: { error: "no credit" } }, "The euRedact account has no credit left"],
     [{ statusCode: 429, headers: {}, body: { error: "daily quota", detail: { used: 100, limit: 100 } } }, "The euRedact account's daily quota is used up"],
@@ -229,7 +231,7 @@ const runOutputs = (c) => new Euredact().execute.call(c.ctx);
 
 test("check routes items to Found and Not Found, unchanged, with a summary and no values", async () => {
   const texts = ["IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl", "Geen gegevens hier."];
-  const c = context(texts.map((t, i) => ({ id: i + 1, t })), (i) => ({ operation: "check", text: texts[i], mode: "rules", countries: ["NL"], lookFor: "all", options: {} }));
+  const c = context(texts.map((t, i) => ({ id: i + 1, t })), (i) => ({ operation: "check", text: texts[i], mode: "rules", lookFor: "all", options: { countries: ["NL"] } }));
   const [found, clean] = await runOutputs(c);
   assert.deepEqual(found.map((o) => o.json.id), [1]);
   assert.deepEqual(clean.map((o) => o.json.id), [2]);
@@ -248,7 +250,7 @@ test("check declares two outputs only for the Check operation", () => {
 });
 
 test("an item check could not run goes to Found, never to Not Found", async () => {
-  const params = { operation: "check", text: DOC, mode: "cloud", countries: ["NL"], lookFor: "all", options: {} };
+  const params = { operation: "check", text: DOC, mode: "cloud", lookFor: "all", options: { countries: ["NL"] } };
   const svc = service({ first: { statusCode: 401, headers: {}, body: { error: "invalid API key" } } });
   const [found, clean] = await runOutputs(context([{}], params, { svc, continueOnFail: true }));
   assert.equal(clean.length, 0);
@@ -257,30 +259,30 @@ test("an item check could not run goes to Found, never to Not Found", async () =
 
 test("special categories count only health, biometric and sensitive attributes, in cloud mode", async () => {
   const text = "Bas Verhoeven heeft diabetes, IBAN NL91 ABNA 0417 1643 00.";
-  const c = context([{}], { operation: "check", text, mode: "cloud", countries: ["NL"], lookFor: "special", options: {} });
+  const c = context([{}], { operation: "check", text, mode: "cloud", lookFor: "special", options: { countries: ["NL"] } });
   const [found] = await runOutputs(c);
   assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["MEDICAL_CONDITION"] });
-  const d = context([{}], { operation: "detect", text, mode: "cloud", countries: ["NL"], lookFor: "special", options: {} });
+  const d = context([{}], { operation: "detect", text, mode: "cloud", lookFor: "special", options: { countries: ["NL"] } });
   const [[det]] = await runOutputs(d);
   assert.deepEqual(det.json.detections.map((x) => [x.type, x.text]), [["MEDICAL_CONDITION", "diabetes"]]);
   // Nothing special in it: Not Found, though a name and an IBAN are there.
-  const e = context([{}], { operation: "check", text: "Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00.", mode: "cloud", countries: ["NL"], lookFor: "special", options: {} });
+  const e = context([{}], { operation: "check", text: "Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00.", mode: "cloud", lookFor: "special", options: { countries: ["NL"] } });
   const [none, clean] = await runOutputs(e);
   assert.equal(none.length, 0);
   assert.equal(clean.length, 1);
 });
 
 test("local rules refuse types only the cloud finds, rather than sending every item to Not Found", async () => {
-  const special = context([{}], { operation: "check", text: "x", mode: "rules", countries: [], lookFor: "special", options: {} });
+  const special = context([{}], { operation: "check", text: "x", mode: "rules", lookFor: "special", options: { countries: [] } });
   await assert.rejects(runOutputs(special), (e) => e.message === "Local rules cannot find the selected types" && /Set 'Mode' to 'Cloud'/.test(e.description));
-  const names = context([{}], { operation: "check", text: "x", mode: "rules", countries: [], lookFor: "selected", types: ["PERSON_NAME"], options: {} });
+  const names = context([{}], { operation: "check", text: "x", mode: "rules", lookFor: "selected", types: ["PERSON_NAME"], options: { countries: [] } });
   await assert.rejects(runOutputs(names), /Local rules cannot find the selected types/);
-  const empty = context([{}], { operation: "check", text: "x", mode: "rules", countries: [], lookFor: "selected", types: [], options: {} });
+  const empty = context([{}], { operation: "check", text: "x", mode: "rules", lookFor: "selected", types: [], options: { countries: [] } });
   await assert.rejects(runOutputs(empty), /'Types' is empty/);
 });
 
 test("selected types count only those types", async () => {
-  const c = context([{}], { operation: "check", text: "IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl", mode: "rules", countries: ["NL"], lookFor: "selected", types: ["EMAIL"], options: {} });
+  const c = context([{}], { operation: "check", text: "IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl", mode: "rules", lookFor: "selected", types: ["EMAIL"], options: { countries: ["NL"] } });
   const [found] = await runOutputs(c);
   assert.deepEqual(found[0].json.personalData, { found: true, count: 1, types: ["EMAIL"] });
 });
@@ -290,7 +292,7 @@ test("selected types count only those types", async () => {
 test("check writes the redacted text on both branches, from one request per item", async () => {
   const texts = ["Bas Verhoeven heeft diabetes, mail bas@example.nl", "Anna belt, mail anna@example.nl"];
   const svc = service();
-  const c = context(texts.map((t, i) => ({ id: i + 1 })), (i) => ({ operation: "check", text: texts[i], mode: "cloud", countries: ["NL"], lookFor: "special", replacement: "label", options: {} }), { svc });
+  const c = context(texts.map((t, i) => ({ id: i + 1 })), (i) => ({ operation: "check", text: texts[i], mode: "cloud", lookFor: "special", replacement: "label", options: { countries: ["NL"] } }), { svc });
   const [found, clean] = await new Euredact().execute.call(c.ctx);
   assert.equal(svc.calls.filter((x) => x.url.endsWith("/v1/redact")).length, 2, "one request per item, not two");
   // Look For decides the branch; the redaction masks every type.
@@ -303,7 +305,7 @@ test("check writes the redacted text on both branches, from one request per item
 
 test("check with reversible tokens gives a mapping that Restore uses", async () => {
   const text = "IBAN NL91 ABNA 0417 1643 00, mail bas@example.nl";
-  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", countries: ["NL"], lookFor: "all", replacement: "token", options: {} }));
+  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", lookFor: "all", replacement: "token", options: { countries: ["NL"] } }));
   const item = found[0].json;
   assert.match(item.redacted, /^IBAN BANK_ACCOUNT_[A-Z0-9]{4}, mail EMAIL_[A-Z0-9]{4}$/);
   const [[back]] = await run(context([{}], { operation: "restore", text: item.redacted, tokens: item.tokens, options: {} }));
@@ -312,7 +314,7 @@ test("check with reversible tokens gives a mapping that Restore uses", async () 
 
 test("check takes the masking styles and the mask character", async () => {
   const text = "IBAN NL91 ABNA 0417 1643 00";
-  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", countries: ["NL"], lookFor: "all", replacement: "partial", options: { maskChar: "#" } }));
+  const [found] = await run(context([{}], { operation: "check", text, mode: "rules", lookFor: "all", replacement: "partial", options: { countries: ["NL"], maskChar: "#" } }));
   assert.equal(found[0].json.redacted, "IBAN #### #### #### ##43 00");
 });
 
@@ -322,7 +324,7 @@ test("a long document's people go to the grouping with each part's numbers", asy
   // (rules-engine#247): one row per (part, name), with the part's number.
   const filler = "Het dossier werd besproken en de stappen werden vastgelegd. ".repeat(180);
   const text = `Bas Verhoeven belde. ${filler}\n\n${filler}Bas Verhoeven tekende.`;
-  const c = context([{}], { operation: "redact", text, mode: "cloud", countries: "NL", replacement: "token", options: {} });
+  const c = context([{}], { operation: "redact", text, mode: "cloud", replacement: "token", options: { countries: "NL" } });
   const [[out]] = await run(c);
   const group = c.svc.calls.filter((call) => call.url.endsWith("/v1/people/group"));
   assert.equal(c.svc.calls.filter((call) => call.url.endsWith("/v1/redact")).length, 2);
@@ -343,7 +345,7 @@ test("Restore given the Redact output names a person in full where the reply cha
         entities, unlocated: [], people: [{ entity: 1, name: "Bas Verhoeven" }] } };
     },
   };
-  const c = context([{}], { operation: "redact", text, mode: "cloud", countries: "NL", replacement: "token", options: {} }, { svc });
+  const c = context([{}], { operation: "redact", text, mode: "cloud", replacement: "token", options: { countries: "NL" } }, { svc });
   const [[red]] = await run(c);
   const [person] = red.json.people;
   assert.deepEqual([person.entity, person.name], [1, "Bas Verhoeven"]);
@@ -370,7 +372,7 @@ test("Check with tokens writes people beside the mapping, as Redact does", async
         unlocated: [], people: [{ entity: 1, name: "Bas Verhoeven" }] } };
     },
   };
-  const c = context([{}], { operation: "check", text, mode: "cloud", countries: ["NL"], lookFor: "all", replacement: "token", options: {} }, { svc });
+  const c = context([{}], { operation: "check", text, mode: "cloud", lookFor: "all", replacement: "token", options: { countries: ["NL"] } }, { svc });
   const [[found]] = await run(c);
   assert.deepEqual(found.json.people.map((p) => [p.entity, p.name]), [[1, "Bas Verhoeven"]]);
   const [[back]] = await run(context([{}], { operation: "restore", text: `Groeten, ${found.json.people[0].token}.`, tokens: found.json, options: {} }));
@@ -380,7 +382,7 @@ test("Check with tokens writes people beside the mapping, as Redact does", async
 test("cloud mode takes several countries: masked locally for all, and all sent", async () => {
   // A document that spans two jurisdictions (rules-engine#209).
   const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
-  const c = context([{}], { operation: "redact", text, mode: "cloud", countries: ["NL", "BE"], replacement: "label", options: {} });
+  const c = context([{}], { operation: "redact", text, mode: "cloud", replacement: "label", options: { countries: ["NL", "BE"] } });
   await run(c);
   const [sent] = c.svc.calls.filter((call) => call.url.endsWith("/v1/redact")).map((call) => call.body);
   assert.deepEqual([sent.country, sent.countries], ["NL", ["NL", "BE"]]);

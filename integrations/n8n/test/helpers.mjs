@@ -77,6 +77,11 @@ export function context(items, params, { credentials = CREDENTIALS, svc = servic
 
 export const run = (c) => new Euredact().execute.call(c.ctx);
 
-/** Redact, Detect or Check parameters with the defaults the node's UI starts from. */
-export const params = (over) => ({ operation: "redact", text: DOC, mode: "rules", countries: [], replacement: "label",
-  stableTokens: false, lookFor: "all", types: [], options: {}, ...over });
+/**
+ * Redact, Detect or Check parameters with the defaults the node's UI starts
+ * from. `countries` may be given at the top for brevity; it goes under
+ * `options`, where the node reads it.
+ */
+export const params = ({ countries, options = {}, ...over } = {}) => ({ operation: "redact", text: DOC, mode: "rules",
+  replacement: "label", stableTokens: false, lookFor: "all", types: [], ...over,
+  options: countries === undefined ? options : { countries, ...options } });
