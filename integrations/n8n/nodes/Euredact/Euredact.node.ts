@@ -23,6 +23,7 @@ import {
 	ENTITY_TYPES,
 	detect,
 	detectionJson,
+	reviewJson,
 	parseList,
 	parseTokens,
 	redact,
@@ -524,6 +525,8 @@ export class Euredact implements INodeType {
 						types: [...new Set(found.map((d) => String(d.entityType)))].sort(),
 					};
 					json.redacted = result.redactedText;
+					// Without the uncertain spans' values: this output may go on to a model.
+					if (result.review) json.review = reviewJson(result.review, false);
 					if (tokens && !asTool) writeTokens(json, tokens, people, options);
 					// The agent reads the first output only: as a tool, every
 					// item goes there, its summary saying what was found.
@@ -532,12 +535,17 @@ export class Euredact implements INodeType {
 				}
 				if (operation === 'detect') {
 					const wanted = typesToConsider(this, i, mode);
-					json[field] = (await detect(sdk, text, scan)).detections
+					const result = await detect(sdk, text, scan);
+					json[field] = result.detections
 						.filter((d) => wanted === null || wanted.has(String(d.entityType)))
 						.map(detectionJson);
+					// Detect lists values in clear already, so the uncertain spans keep theirs.
+					if (result.review) json.review = reviewJson(result.review, true);
 				} else {
 					const { result, tokens, people } = await redactText();
 					json[field] = result.redactedText;
+					// Without the uncertain spans' values: the redacted text goes on to models.
+					if (result.review) json.review = reviewJson(result.review, false);
 					if (tokens && !asTool) writeTokens(json, tokens, people, options);
 				}
 				out.push(output({ json, pairedItem: { item: i } }));

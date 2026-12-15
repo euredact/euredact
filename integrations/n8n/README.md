@@ -26,9 +26,9 @@ In n8n: **Settings → Community Nodes → Install**, and enter
 
 | Operation | What it does | Output |
 |---|---|---|
-| **Check** | Routes each item to the **Found** or **Not Found** output, and redacts its text from the same detection. | `personalData`: `{ found, count, types }`, the types found and never the values; `redacted`, the text as Redact writes it; with reversible tokens also `tokens` |
-| **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule }` |
-| **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping |
+| **Check** | Routes each item to the **Found** or **Not Found** output, and redacts its text from the same detection. | `personalData`: `{ found, count, types }`, the types found and never the values; `redacted`, the text as Redact writes it; with reversible tokens also `tokens`; in Cloud mode `review` |
+| **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule, confidence, score }`; in Cloud mode `review` |
+| **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping; in Cloud mode `review` |
 | **Restore** | Puts the original values back in place of the tokens a Redact step wrote. | `restored`: the text |
 
 Each output item keeps the input item's fields and adds the result. The
@@ -97,6 +97,28 @@ Things to know:
   item the check could not run on (for example, the service refused the key)
   goes to Found with its `error`, never to Not Found: unchecked is not clean.
 
+## Review: the service's confidence
+
+In Cloud mode the service says how sure it is, so a workflow can send the
+uncertain documents to a person. Check, Detect and Redact write `review`:
+
+| Field | Meaning |
+|---|---|
+| `score` | The calibrated probability, 0 to 1, that the document still holds a value the model did not redact. `null` if the service sent none. |
+| `recommended` | Whether your Workspace's review setting marks this document for review. Always `false` unless review is turned on for the Workspace (it is off by default). |
+| `basis` | Which rule decided `recommended`: `off`, `threshold`, `budget` or `warming_up`. |
+| `flags` | The kinds of data redacted: `health`, `special_category`, `biometric`, `identifiers`, `financial`. A missing flag means nothing of that kind was redacted, not that none is there. |
+| `uncertain` | The spans the model labelled low confidence: `{ type, start, end, score }`. Only Detect adds their `text`. Check and Redact leave the values out, because their output may go on to a model. |
+
+Detect also gives each detection its `confidence` label (`high`, `medium` or
+`low`), and for a model span the service's `score`. A rules detection has no
+score.
+
+For example, an **If** node on `{{ $json.review.recommended }}` (or on
+`{{ $json.review.score }}` above your own threshold) after Redact sends the
+uncertain documents to a review queue and the rest straight on. In Local Rules
+mode, and when the service sends no review, there is no `review` field.
+
 ## Redact, call an LLM, restore
 
 A common workflow sends a ticket to an LLM without the customer's personal
@@ -149,9 +171,9 @@ result, because that output is what the agent sends the model:
 
 | Operation | The model receives |
 |---|---|
-| **Check** | `personalData` and `redacted`. Both found and not found come back as the tool's answer; there is no routing. |
-| **Detect** | `detections`. These are values from the text the model passed in. |
-| **Redact** | `redacted`. With Reversible Token, the tokens, but never `tokens` or `people`: the mapping would undo the redaction. With Same Token in Every Item, a Restore step after the agent can still restore the reply with a mapping from a Redact step on the canvas. |
+| **Check** | `personalData` and `redacted`, and in Cloud mode `review` without values. Both found and not found come back as the tool's answer; there is no routing. |
+| **Detect** | `detections`, and in Cloud mode `review`. These are values from the text the model passed in. |
+| **Redact** | `redacted`, and in Cloud mode `review` without values. With Reversible Token, the tokens, but never `tokens` or `people`: the mapping would undo the redaction. With Same Token in Every Item, a Restore step after the agent can still restore the reply with a mapping from a Redact step on the canvas. |
 | **Restore** | Nothing. It refuses, as an error the agent sees. Restore the agent's answer in a Restore step after the agent. |
 
 The item entering the agent, with the fields of every step before it such as

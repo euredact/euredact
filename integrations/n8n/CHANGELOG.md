@@ -5,6 +5,20 @@ release is named with it, since detection changes arrive through it.
 
 ## Unreleased
 
+### Added
+
+- **The service's confidence, for review processes** *(rules-engine#283)*.
+  In Cloud mode, Check, Detect and Redact write `review`:
+  - `score`, the probability that a value was missed;
+  - `recommended` and `basis`, from the Workspace's review setting;
+  - `flags`;
+  - `uncertain`, the low-confidence spans. Check and Redact give these
+    without their values; Detect gives them with.
+
+  Detect's detections carry their `confidence` label, and the service's
+  `score` for model spans. Local Rules and a service that sends no review write no
+  `review`.
+
 ### Changed
 
 - **Countries is an option** *(rules-engine#277)*. It is under **Options** in
