@@ -314,7 +314,6 @@ def test_a_retry_reuses_the_idempotency_key():
 # -- options the service cannot honour --------------------------------------
 
 @pytest.mark.parametrize("kwargs,match", [
-    ({"countries": None}, "at least one country"),
     ({"countries": [f"C{i}" for i in range(17)]}, "at most 16 countries"),
     ({"countries": ["BE"], "country_hint": ["NL"]}, "country_hint"),
     ({"countries": ["BE"], "referential_integrity": True}, "referential_integrity"),
@@ -496,8 +495,75 @@ def test_a_client_takes_countries_too():
         client.redact(DOC, country="BE", countries=["BE"])
     assert (seen[0]["country"], seen[0]["countries"]) == ("NL", ["NL", "BE"])
     assert seen[1]["country"] == "BE" and "countries" not in seen[1]
-    with _client(handler) as client, pytest.raises(ValueError, match="needs a country"):
+    with _client(handler) as client:
         client.redact(DOC)
+        client.redact(DOC, country="BE", countries_inferred=True)
+        client.redact(DOC, countries_inferred=True)
+    assert "country" not in seen[2] and "countries" not in seen[2]
+    assert "countries_inferred" not in seen[2] and "countries_inferred" not in seen[1]
+    assert seen[3]["countries_inferred"] is True
+    # Never without countries.
+    assert "countries_inferred" not in seen[4]
+
+
+# -- no country: the service infers them (rules-engine#279) -------------------
+
+@pytest.mark.parametrize("countries", [None, []])
+def test_cloud_mode_without_a_country_sends_the_ones_it_inferred(wire, countries):
+    """No country is not a refusal: the local pass infers them from the
+    original text, which the masked text no longer shows, and sends those
+    (decision 2026-12-15, rules-engine#279)."""
+    euredact.EuRedact().redact(DOC, countries=countries, mode="cloud")
+    [body] = wire.sent
+    assert body["country"] == "BE" and "countries" not in body
+    # So the service stores them as inferred, not declared.
+    assert body["countries_inferred"] is True
+
+
+@pytest.mark.parametrize("countries", [None, []])
+def test_cloud_mode_with_nothing_inferred_sends_no_country(wire, countries):
+    """Nothing to infer from: no country field, and the service infers its
+    own (euredact-inference#469)."""
+    euredact.EuRedact().redact("Bas Verhoeven called about the order.", countries=countries,
+                               mode="cloud")
+    [body] = wire.sent
+    assert "country" not in body and "countries" not in body
+    assert "countries_inferred" not in body
+
+
+def test_the_callers_country_wins_over_the_inference(wire):
+    euredact.EuRedact().redact(DOC, countries=["NL"], mode="cloud")
+    assert wire.sent[0]["country"] == "NL" and "countries" not in wire.sent[0]
+    assert "countries_inferred" not in wire.sent[0]
+
+
+def test_a_client_without_the_inferred_flag_still_works():
+    """A cloud_client written to the documented redact(text, country=...,
+    idempotency_key=...) gets the inferred country and no keyword it does not
+    take (rules-engine#279)."""
+    seen = []
+    with _client(lambda request: _response(200, {**SUCCESS, "entities": []})) as real:
+        class Own:
+            def redact(self, text, *, country=None, idempotency_key=None):
+                seen.append(country)
+                return real.redact(text, country=country, idempotency_key=idempotency_key)
+        euredact.EuRedact(cloud_client=Own()).redact(DOC, mode="cloud")
+    assert seen == ["BE"]
+
+
+def test_without_a_country_the_local_pass_runs_every_country():
+    """The text sent is masked as local mode masks it with no country."""
+    text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333."
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return _response(200, {**SUCCESS, "entities": []})
+    with _client(handler) as client:
+        euredact.EuRedact(cloud_client=client).redact(text, mode="cloud")
+    from euredact.sdk import _mask_for_cloud
+    local = euredact.EuRedact().redact(text, detect_dates=True, cache=False)
+    assert sent[0]["text"] == _mask_for_cloud(text, local.detections)[0]
 LEDGER = "IBAN NL91 ABNA 0417 1643 00 belongs to Nick Bols, tel +31 6 12345678"
 VISIT = "Bezoekadres: Kerkstraat 12, 9000 Gent. Contact: jan@example.be"
 
@@ -967,3 +1033,29 @@ def test_an_answer_without_its_entities_raises_rather_than_finding_nothing(answe
 def test_an_answer_with_no_entities_found_is_still_a_result():
     with _client(lambda r: _response(200, {**SUCCESS, "entities": []})) as client:
         assert client.redact(DOC, country="BE").detections == []
+
+
+def test_a_client_reads_the_countries_the_service_inferred():
+    """Sent without a country, the answer carries `inferred_countries`, as
+    `[code, score]` pairs strongest first (euredact-inference#469). A pair it
+    cannot read is left out; without the field there are none."""
+    answers = [{**SUCCESS, "inferred_countries": [["be", 0.874], ["NL", 0.12], ["", 1.0], ["X"],
+                                                  "junk", ["DE", "high"], ["AT", True]]},
+               SUCCESS]
+    with _client(lambda request: _response(200, answers.pop(0))) as client:
+        assert client.redact(DOC).inferred_countries == (("BE", 0.874), ("NL", 0.12))
+        assert client.redact(DOC).inferred_countries == ()
+
+
+def test_cloud_mode_reports_the_inference_from_the_original_text():
+    """The service infers from the masked text it was sent; the SDK's own pass
+    saw the original, identifiers included, so its inference is the one kept."""
+    text = "IBAN BE68 5390 0754 7034, tel +32 470 12 34 56, rijksregisternummer 85.07.30-033.28"
+
+    def handler(request):
+        return _response(200, {**SUCCESS, "entities": [], "inferred_countries": [["NL", 0.9]]})
+    with _client(handler) as client:
+        result = euredact.EuRedact(cloud_client=client).redact(text, mode="cloud")
+    local = euredact.EuRedact().redact(text, detect_dates=True, cache=False)
+    assert result.inferred_countries == local.inferred_countries
+    assert result.inferred_countries and result.inferred_countries[0][0] == "BE"

@@ -25,6 +25,7 @@ Three things it hides from the caller:
 
 from __future__ import annotations
 
+import math
 import random
 import time
 import uuid
@@ -265,6 +266,23 @@ def _entity_id(value: object) -> int | None:
     return value
 
 
+def _inferred_countries(value: object) -> tuple[tuple[str, float], ...]:
+    """The countries the service inferred for a request sent without one,
+    strongest first, as ``(code, score)`` pairs like the local engine's
+    (rules-engine#279, euredact-inference#469). Absent when the request named
+    countries; a pair it cannot read is left out."""
+    if not isinstance(value, list):
+        return ()
+    out = []
+    for pair in value:
+        if (isinstance(pair, (list, tuple)) and len(pair) == 2
+                and isinstance(pair[0], str) and pair[0].strip()
+                and isinstance(pair[1], (int, float)) and not isinstance(pair[1], bool)
+                and math.isfinite(pair[1])):
+            out.append((pair[0].strip().upper(), float(pair[1])))
+    return tuple(out)
+
+
 def _people(value: object) -> list[Person]:
     """The service's name for each person it numbered (rules-engine#248). An
     entry it cannot read is left out: that person is restored by the fullest
@@ -388,15 +406,16 @@ MAX_COUNTRIES = 16
 
 
 def _country_list(country: str | None, countries: Sequence[str] | None) -> list[str]:
-    """*country* and *countries* as one list, upper case, first seen first."""
+    """*country* and *countries* as one list, upper case, first seen first.
+
+    Empty is a request without a country: the service then infers the
+    countries, as local mode does (rules-engine#279, euredact-inference#469).
+    """
     out: list[str] = []
     for c in [*([country] if country else []), *(countries or [])]:
         code = str(c).strip().upper()
         if code and code not in out:
             out.append(code)
-    if not out:
-        raise ValueError("a cloud request needs a country: country='BE' "
-                         "or countries=['NL', 'BE']")
     if len(out) > MAX_COUNTRIES:
         raise ValueError(f"a cloud request takes at most {MAX_COUNTRIES} countries, "
                          f"not {len(out)}")
@@ -454,6 +473,7 @@ def _to_result(payload: dict, *, text: str) -> RedactResult:
         cloud=_cloud_info(payload),
         review=_review(payload, text),
         people=_people(payload.get("people")),
+        inferred_countries=_inferred_countries(payload.get("inferred_countries")),
     )
 
 
@@ -484,14 +504,20 @@ class _BaseClient:
         return {**headers, **self.config.headers}
 
     def _body(self, text: str, countries: list[str], language: str,
-              priority: str) -> dict:
+              priority: str, countries_inferred: bool = False) -> dict:
         # One country goes as `country`, as every gateway has read it; several
         # also as `countries`, which the gateway merges with it (gateway #9,
-        # rules-engine#209).
-        body = {"text": text, "country": countries[0], "language": language,
-                "priority": priority}
+        # rules-engine#209). None: neither field, and the service infers them
+        # (rules-engine#279).
+        body = {"text": text, "language": language, "priority": priority}
+        if countries:
+            body["country"] = countries[0]
         if len(countries) > 1:
             body["countries"] = countries
+        # Countries the SDK inferred, so the service stores them as inferred;
+        # never sent as false, and never without countries (rules-engine#279).
+        if countries_inferred and countries:
+            body["countries_inferred"] = True
         return body
 
     def _raise_failed(self, url: str, payload: dict) -> None:
@@ -562,13 +588,16 @@ class CloudClient(_BaseClient):
     def redact(self, text: str, *, country: str | None = None, language: str = "",
                priority: str = "interactive",
                idempotency_key: str | None = None,
-               countries: Sequence[str] | None = None) -> RedactResult:
+               countries: Sequence[str] | None = None,
+               countries_inferred: bool = False) -> RedactResult:
         """One cloud request. *country*, or *countries* for a document that
         spans several: the gateway's rules pass runs all of them, at most
-        :data:`MAX_COUNTRIES` (rules-engine#209)."""
+        :data:`MAX_COUNTRIES` (rules-engine#209). Neither: the service infers
+        the countries (rules-engine#279). *countries_inferred*: the countries
+        were inferred, not named by the caller; the service stores them so."""
         key = idempotency_key or str(uuid.uuid4())
         payload = self._submit(text, _country_list(country, countries), language,
-                               priority, key)
+                               priority, key, countries_inferred)
         if payload.get("_accepted"):
             payload = self._poll(payload["location"], key)
         return _to_result(payload, text=text)
@@ -624,10 +653,11 @@ class CloudClient(_BaseClient):
             attempt.attempt += 1
             time.sleep(attempt.backoff(_retry_after_seconds(headers)))
 
-    def _submit(self, text, countries, language, priority, key) -> dict:
+    def _submit(self, text, countries, language, priority, key,
+                countries_inferred: bool = False) -> dict:
         attempt = _Attempt(self.config.max_retries)
         url = f"{self.config.base_url}/v1/redact"
-        body = self._body(text, countries, language, priority)
+        body = self._body(text, countries, language, priority, countries_inferred)
         while True:
             status, data, headers = None, {}, None
             try:
@@ -717,13 +747,15 @@ class AsyncCloudClient(_BaseClient):
     async def redact(self, text: str, *, country: str | None = None, language: str = "",
                      priority: str = "interactive",
                      idempotency_key: str | None = None,
-                     countries: Sequence[str] | None = None) -> RedactResult:
+                     countries: Sequence[str] | None = None,
+                     countries_inferred: bool = False) -> RedactResult:
         import asyncio
 
         key = idempotency_key or str(uuid.uuid4())
         attempt = _Attempt(self.config.max_retries)
         url = f"{self.config.base_url}/v1/redact"
-        body = self._body(text, _country_list(country, countries), language, priority)
+        body = self._body(text, _country_list(country, countries), language, priority,
+                          countries_inferred)
 
         payload: dict | None = None
         while payload is None:

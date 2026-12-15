@@ -11,6 +11,32 @@ narrative lives. Sections here use that vocabulary
 (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`) for
 0.6.0 onward; earlier releases keep the headings they were written with.
 
+## Unreleased
+
+### Changed
+
+- **Cloud mode without a country** *(rules-engine#279)*. A cloud request no
+  longer needs a country. In `redactAsync(text, { mode: "cloud" })`, `CloudClient`
+  and batches, none is accepted:
+  - the local pass runs every country's patterns, as local mode does with no
+    countries;
+  - the request carries the countries that pass inferred from the original
+    text, strongest first, at most 16, since the masked text leaves the
+    service little to infer from; if it inferred none, no country field, and
+    the service infers its own (euredact-inference#469). Inferred countries
+    carry `"countries_inferred": true`, so the service records them as
+    inferred; never sent with the caller's countries. `CloudClient` alone,
+    without a local pass, sends no country when given none;
+  - one to 16 countries behave as before, and 17 still raise;
+  - the result's inferred countries are the SDK's own, made on the original
+    text. A `CloudClient` result carries the service's, read from the
+    answer's `inferred_countries`.
+
+  Before, cloud mode refused a missing country before sending anything ("the
+  service does not yet take a request without one"). Until the gateway change
+  is deployed, a request without a country gets the gateway's 422, raised as
+  `CloudError`.
+
 ## 1.2.0 (2026-12-09)
 
 ### Added

@@ -453,10 +453,12 @@ class Batches(_BaseClient):
                 raise BatchError(f"document {number}: text must be a string")
             countries = list(dict.fromkeys(
                 str(c).strip().upper() for c in (doc.get("countries") or [])))
-            if not 1 <= len(countries) <= MAX_COUNTRIES:
+            # None is allowed: the service infers them, as in cloud mode
+            # (rules-engine#279).
+            if len(countries) > MAX_COUNTRIES:
                 raise BatchError(
-                    f"document {number}: one country or up to {MAX_COUNTRIES} are "
-                    "needed, as in cloud mode"
+                    f"document {number}: at most {MAX_COUNTRIES} countries, as in "
+                    "cloud mode"
                 )
             checked.append((custom_id, text, countries, doc.get("language") or ""))
 
@@ -468,10 +470,19 @@ class Batches(_BaseClient):
             # allowlist, no tokens. What is sent is byte for byte what cloud
             # mode would send for this document.
             local = engine.redact(
-                text, countries=countries, detect_dates=True, cache=False
+                text, countries=countries or None, detect_dates=True, cache=False
             )
             masked, _labels = _mask_for_cloud(text, local.detections)
-            line = {"custom_id": custom_id, "text": masked, "countries": countries}
+            line = {"custom_id": custom_id, "text": masked}
+            # Without countries, the ones the local pass inferred, as in cloud
+            # mode; none inferred, no field (rules-engine#279).
+            sent = countries or [
+                code for code, _score in local.inferred_countries][:MAX_COUNTRIES]
+            if sent:
+                line["countries"] = sent
+            if sent and not countries:
+                # So the service stores them as inferred (rules-engine#279).
+                line["countries_inferred"] = True
             if language:
                 line["language"] = language
             lines.append(json.dumps(line, ensure_ascii=False).encode("utf-8"))

@@ -27,6 +27,9 @@ which both test suites run.
 
 ## [Unreleased]
 
+### Changed
+- Cloud mode, `CloudClient` and batches accept a request without a country. Cloud mode and batches run the local pass on every country's patterns and send the countries it inferred from the original text (at most 16, strongest first), or none if it inferred none, for the service to infer its own; inferred countries carry `"countries_inferred": true`; `CloudClient` alone sends none. A country the caller gives always wins; 17 still raise. The result's inferred countries are the SDK's own; a `CloudClient` result carries the service's `inferred_countries`. Needs the gateway change euredact-inference#469/#470; today's gateway answers 422 to a request without a country, raised as `CloudError`. *(rules-engine#279)*
+
 ## [1.2.0] - 2026-12-09
 
 ### Added

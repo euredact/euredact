@@ -6,6 +6,7 @@ import asyncio
 import functools
 import hashlib
 import hmac
+import inspect
 import json
 import re
 import secrets
@@ -193,6 +194,15 @@ def _apply_replacements(
 #: One label in the text sent to the cloud tier: where it sits in the masked
 #: text, and the extent of the original it replaced.
 _WireLabel = tuple[int, int, int, int]
+
+
+def _takes_keyword(fn: Callable[..., object], name: str) -> bool:
+    """Whether *fn* accepts the keyword *name*, by name or through ``**kwargs``."""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == name or p.kind is p.VAR_KEYWORD for p in params)
 
 
 def _mask_for_cloud(
@@ -1598,15 +1608,11 @@ class EuRedact:
         # One country or several: the local pass runs all of them, and the
         # gateway's rules pass too. The model never sees a country, so a
         # document that spans two jurisdictions needs no single one
-        # (rules-engine#209). None is refused until the gateway takes a
-        # request without one (euredact-inference#364).
-
-        if not countries:
-            raise ValueError(
-                "cloud mode needs at least one country, e.g. countries=['BE'] or "
-                "countries=['NL', 'BE']: the service does not yet take a request "
-                "without one")
-        if len({c.strip().upper() for c in countries}) > MAX_COUNTRIES:
+        # (rules-engine#209). None: the local pass runs every country's
+        # patterns, as local mode does, and the request carries no country for
+        # the service to infer them (rules-engine#279, euredact-inference#469).
+        countries = countries or None
+        if countries and len({c.strip().upper() for c in countries}) > MAX_COUNTRIES:
             raise ValueError(f"cloud mode takes at most {MAX_COUNTRIES} countries")
         if country_hint:
             raise ValueError("country_hint is not supported in cloud mode")
@@ -1638,11 +1644,22 @@ class EuRedact:
                 allowed={}, domains={}, detect_dates=True, cache=cache,
             )
             masked, labels = _mask_for_cloud(text, local.detections)
-            codes = list(dict.fromkeys(c.strip().upper() for c in countries))
+            # The caller's countries; without any, the ones the local pass
+            # inferred from the original text, strongest first: the masked
+            # text leaves the service little to infer from. None inferred:
+            # no country, and the service infers its own (rules-engine#279).
+            codes = (list(dict.fromkeys(c.strip().upper() for c in countries)) if countries
+                     else [code for code, _score in local.inferred_countries][:MAX_COUNTRIES])
             # `countries=` only for several, so a client written for one
-            # country keeps working.
-            where = ({"country": codes[0]} if len(codes) == 1
-                     else {"country": codes[0], "countries": codes})
+            # country keeps working; neither without one.
+            where: dict[str, object] = (
+                {} if not codes else {"country": codes[0]} if len(codes) == 1
+                else {"country": codes[0], "countries": codes})
+            # Inferred countries are flagged so, to a client that takes the
+            # flag: one written to the documented redact(text, country=...,
+            # idempotency_key=...) does not (rules-engine#279).
+            if codes and not countries and _takes_keyword(client.redact, "countries_inferred"):
+                where["countries_inferred"] = True
             if split is None:
                 remote = client.redact(masked, idempotency_key=idempotency_key, **where)
             else:

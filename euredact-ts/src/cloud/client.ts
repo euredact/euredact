@@ -69,14 +69,17 @@ const MAX_BACKOFF_MS = 30_000;
 /** The most countries one request takes: the gateway's own ceiling. */
 export const MAX_COUNTRIES = 16;
 
-/** `country` and `countries` as one list, upper case, first seen first (rules-engine#209). */
+/**
+ * `country` and `countries` as one list, upper case, first seen first
+ * (rules-engine#209). Empty is a request without a country: the service then
+ * infers the countries, as local mode does (rules-engine#279).
+ */
 export function countryList(country?: string, countries?: readonly string[]): string[] {
   const out: string[] = [];
   for (const c of [...(country ? [country] : []), ...(countries ?? [])]) {
     const code = String(c).trim().toUpperCase();
     if (code && !out.includes(code)) out.push(code);
   }
-  if (out.length === 0) throw new Error('a cloud request needs a country: { country: "BE" } or { countries: ["NL", "BE"] }');
   if (out.length > MAX_COUNTRIES) throw new Error(`a cloud request takes at most ${MAX_COUNTRIES} countries, not ${out.length}`);
   return out;
 }
@@ -86,6 +89,9 @@ export interface CloudRedactOptions {
    *  gateway's rules pass runs all of them, at most 16 (rules-engine#209). */
   country?: string;
   countries?: readonly string[];
+  /** The countries were inferred, not named by the caller: the service stores
+   *  them so. Sent only with countries, and never as false (rules-engine#279). */
+  countriesInferred?: boolean;
   language?: string;
   priority?: "interactive" | "batch";
   idempotencyKey?: string;
@@ -236,12 +242,14 @@ export class CloudClient {
     const doFetch = requireFetch(options.fetchImpl);
     const key = options.idempotencyKey ?? uuid();
     // One country goes as `country`, as every gateway has read it; several also
-    // as `countries`, which the gateway merges with it (gateway #9).
+    // as `countries`, which the gateway merges with it (gateway #9). None:
+    // neither field, and the service infers them (rules-engine#279).
     const codes = countryList(options.country, options.countries);
     const body = JSON.stringify({
       text,
-      country: codes[0],
+      ...(codes.length > 0 ? { country: codes[0] } : {}),
       ...(codes.length > 1 ? { countries: codes } : {}),
+      ...(options.countriesInferred && codes.length > 0 ? { countries_inferred: true } : {}),
       language: options.language ?? "",
       priority: options.priority ?? "interactive",
     });

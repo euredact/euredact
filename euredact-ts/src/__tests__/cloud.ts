@@ -11,7 +11,7 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, restore } from "../sdk.js";
+import { EuRedact, maskForCloud, restore } from "../sdk.js";
 import { redact, redactAsync } from "../index.js";
 import { CloudClient } from "../cloud/client.js";
 import { configure, reset, requireSecureBaseUrl } from "../cloud/config.js";
@@ -473,7 +473,6 @@ testAsync("a retry reuses the idempotency key", async () => {
 
 const sdk = new EuRedact();
 const unsupported: Array<[string, Record<string, unknown>, RegExp]> = [
-  ["no countries", {}, /at least one country/],
   ["seventeen countries", { countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }, /at most 16 countries/],
   ["countryHint", { countries: ["BE"], countryHint: ["NL"] }, /countryHint/],
   ["referentialIntegrity", { countries: ["BE"], referentialIntegrity: true },
@@ -572,6 +571,73 @@ testAsync("one country is sent as before", () =>
     assert.ok(!("countries" in wire.sent[0]));
   }));
 
+// ── No country: the service infers them (rules-engine#279) ──────────────────
+
+for (const countries of [undefined, []]) {
+  // The local pass infers them from the original text, which the masked text
+  // no longer shows, and sends those (decision 2026-12-15).
+  testAsync(`cloud mode without a country sends the ones it inferred: ${JSON.stringify(countries)}`, () =>
+    withWire({}, async wire => {
+      await new EuRedact().redactAsync(LEDGER, { countries, mode: "cloud" });
+      assert.equal(wire.sent[0].country, "NL");
+      assert.ok(!("countries" in wire.sent[0]));
+      // So the service stores them as inferred, not declared.
+      assert.equal(wire.sent[0].countries_inferred, true);
+    }));
+  // Nothing to infer from: no field, and the service infers its own.
+  testAsync(`cloud mode with nothing inferred sends no country: ${JSON.stringify(countries)}`, () =>
+    withWire({}, async wire => {
+      await new EuRedact().redactAsync("Nick Bols called about the order.", { countries, mode: "cloud" });
+      assert.ok(!("country" in wire.sent[0]) && !("countries" in wire.sent[0]));
+      assert.ok(!("countries_inferred" in wire.sent[0]));
+    }));
+}
+
+testAsync("the caller's country wins over the inference", () =>
+  withWire({}, async wire => {
+    await new EuRedact().redactAsync(LEDGER, { countries: ["BE"], mode: "cloud" });
+    assert.equal(wire.sent[0].country, "BE");
+    assert.ok(!("countries_inferred" in wire.sent[0]));
+  }));
+
+testAsync("without a country the local pass runs every country", () =>
+  withWire({}, async wire => {
+    const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
+    await new EuRedact().redactAsync(text, { mode: "cloud" });
+    const local = new EuRedact().redact(text, { detectDates: true, cache: false });
+    assert.equal(wire.sent[0].text, maskForCloud(text, local.detections)[0]);
+  }));
+
+testAsync("a client reads the countries the service inferred", async () => {
+  // Sent without a country, the answer carries `inferred_countries`, `[code,
+  // score]` pairs strongest first (euredact-inference#469). A pair it cannot
+  // read is left out; without the field there are none.
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const { impl } = scripted([
+    { status: 200, body: { ...SUCCESS, inferred_countries: [["be", 0.874], ["NL", 0.12], ["", 1], ["X"], "junk", ["DE", "high"], ["AT", true]] } },
+    { status: 200, body: SUCCESS },
+  ]);
+  assert.deepEqual((await new CloudClient().redact(DOC, { fetchImpl: impl })).inferredCountries, [["BE", 0.874], ["NL", 0.12]]);
+  assert.deepEqual((await new CloudClient().redact(DOC, { fetchImpl: impl })).inferredCountries, []);
+});
+
+testAsync("cloud mode reports the inference from the original text", async () => {
+  // The service infers from the masked text it was sent; the SDK's own pass
+  // saw the original, identifiers included, so its inference is the one kept.
+  const text = "IBAN BE68 5390 0754 7034, tel +32 470 12 34 56, rijksregisternummer 85.07.30-033.28";
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const client = new CloudClient();
+  const impl: typeof fetch = async (_input, init) => new Response(JSON.stringify({
+    ...SUCCESS, redacted_text: JSON.parse(String(init?.body)).text, entities: [], inferred_countries: [["NL", 0.9]],
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const result = await new EuRedact({
+    cloudClient: { redact: (t: string, o: { country?: string; idempotencyKey?: string }) => client.redact(t, { ...o, fetchImpl: impl }) },
+  }).redactAsync(text, { mode: "cloud", cache: false });
+  const local = new EuRedact().redact(text, { detectDates: true, cache: false });
+  assert.deepEqual(result.inferredCountries, local.inferredCountries);
+  assert.equal(result.inferredCountries[0]?.[0], "BE");
+});
+
 testAsync("several countries are masked locally and sent", () =>
   withWire({}, async wire => {
     const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";
@@ -596,7 +662,15 @@ testAsync("a client takes countries too", async () => {
   const [a, b] = calls.map(c => JSON.parse(c.body!));
   assert.deepEqual([a.country, a.countries], ["NL", ["NL", "BE"]]);
   assert.ok(b.country === "BE" && !("countries" in b));
-  await assert.rejects(new CloudClient().redact(DOC, { fetchImpl: impl }), /needs a country/);
+  await new CloudClient().redact(DOC, { fetchImpl: impl });
+  await new CloudClient().redact(DOC, { country: "BE", countriesInferred: true, fetchImpl: impl });
+  await new CloudClient().redact(DOC, { countriesInferred: true, fetchImpl: impl });
+  const [, second, c, inferred, none] = calls.map(call => JSON.parse(call.body!));
+  assert.ok(!("country" in c) && !("countries" in c));
+  assert.ok(!("countries_inferred" in c) && !("countries_inferred" in second));
+  assert.equal(inferred.countries_inferred, true);
+  // Never without countries.
+  assert.ok(!("countries_inferred" in none));
 });
 const cloudBE = { countries: ["BE"], mode: "cloud" };
 
