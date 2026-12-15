@@ -6,7 +6,7 @@
  */
 
 export { EuRedact, restore, type CloudTransport, type RestoreSource } from "../../../../euredact-ts/src/sdk";
-export { EntityType, type Detection, type Person, type RedactResult } from "../../../../euredact-ts/src/types";
+export { EntityType, type Detection, type Person, type RedactResult, type Review } from "../../../../euredact-ts/src/types";
 export {
   CloudError,
   InferenceFailedError,

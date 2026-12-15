@@ -1,4 +1,13 @@
-import { EntityType, EuRedact, restore, type Detection, type Person, type RedactResult, type RestoreSource } from './core';
+import {
+	EntityType,
+	EuRedact,
+	restore,
+	type Detection,
+	type Person,
+	type RedactResult,
+	type RestoreSource,
+	type Review,
+} from './core';
 
 export type Mode = 'rules' | 'cloud';
 export type Replacement = 'label' | 'mask' | 'partial' | 'token';
@@ -50,6 +59,33 @@ export function detectionJson(d: Detection) {
 		end: d.end,
 		source: String(d.source),
 		...(d.rule ? { rule: d.rule } : {}),
+		// The service's label for a model span, and its calibrated score when
+		// it sends one (rules-engine#178, #283).
+		...(d.confidence ? { confidence: d.confidence } : {}),
+		...(typeof d.score === 'number' ? { score: d.score } : {}),
+	};
+}
+
+/**
+ * The service's review of a cloud result, for a review process
+ * (rules-engine#178, #283): the probability that something was missed, whether
+ * the Workspace's review setting marks the document, the kinds of data
+ * redacted, and the spans the model was unsure of. `withText` false leaves out
+ * those spans' values, for an output that may go on to a model.
+ */
+export function reviewJson(review: Review, withText: boolean) {
+	return {
+		score: review.score,
+		recommended: review.recommended,
+		basis: review.basis,
+		flags: [...review.flags],
+		uncertain: review.uncertain.map((d) => ({
+			type: String(d.entityType),
+			...(withText ? { text: d.text } : {}),
+			start: d.start,
+			end: d.end,
+			...(typeof d.score === 'number' ? { score: d.score } : {}),
+		})),
 	};
 }
 
