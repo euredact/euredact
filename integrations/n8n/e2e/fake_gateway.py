@@ -74,6 +74,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"entity": [ids.setdefault(n.split()[-1], len(ids) + 1) for n in body["names"]]})
         if self.path != "/v1/redact":
             return self._send(404, {"error": "not found"})
+        # euredact-inference#470: `countries_inferred` must be a boolean, and an
+        # answer to a request without a country says which it inferred.
+        if "countries_inferred" in body and not isinstance(body["countries_inferred"], bool):
+            return self._send(422, {"error": "countries_inferred must be a boolean"})
+        named = body.get("country") or body.get("countries")
         if "[[busy]]" in body["text"] and body["text"] not in self.busy_seen:
             self.busy_seen.add(body["text"])
             return self._send(429, {"error": "rate limited"}, {"Retry-After": "0"})
@@ -98,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
                 spans.append({"start": cp, "end": cp + len(value), "text": value,
                               "type": type_, "source": "model"})
         answer = {"job_id": "job-local", "status": "succeeded", "redacted_text": text,
-                  "entities": spans, "unlocated": [], "model_version": "fake@local"}
+                  "entities": spans, "unlocated": [], "model_version": "fake@local",
+                  **({} if named else {"inferred_countries": []})}
         if "[[slow]]" in text:
             job = f"job-{len(self.jobs) + 1}"
             self.jobs[job] = {**answer, "job_id": job}

@@ -121,15 +121,19 @@ export class N8nTransport implements CloudTransport {
 
 	async redact(
 		text: string,
-		options: { country: string; countries?: string[]; idempotencyKey?: string },
+		options: { country?: string; countries?: string[]; countriesInferred?: boolean; idempotencyKey?: string },
 	): Promise<RedactResult> {
 		// A retry after a timeout must not create a second job or a second usage row.
 		const key = options.idempotencyKey ?? randomUUID();
-		// Several countries also go as `countries`, which the gateway merges (rules-engine#209).
+		// Several countries also go as `countries`, which the gateway merges
+		// (rules-engine#209). None: neither, and the gateway infers them; ones
+		// the core inferred are flagged, so they are recorded as inferred, not
+		// declared (rules-engine#281).
 		const body = {
 			text,
-			country: options.country.toUpperCase(),
+			...(options.country ? { country: options.country.toUpperCase() } : {}),
 			...(options.countries && options.countries.length > 1 ? { countries: options.countries } : {}),
+			...(options.country && options.countriesInferred ? { countries_inferred: true } : {}),
 			language: '',
 			priority: 'interactive',
 		};

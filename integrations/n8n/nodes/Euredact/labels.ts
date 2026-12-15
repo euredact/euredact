@@ -139,6 +139,17 @@ export function explainCloudError(error: CloudError): { message: string; descrip
 			description: `It answered ${error.status} three times in a row. Try again in a few minutes. (${error.message})`,
 		};
 	}
+	// A gateway from before euredact-inference#470 refuses a request without a
+	// country, which the node sends when the text shows none (rules-engine#281).
+	// Its reason is in FastAPI's `detail`: [{ msg: "Value error, country or
+	// countries is required", ... }].
+	if (error.status === 422 && /country or countries is required/i.test(JSON.stringify(error.detail ?? {}))) {
+		return {
+			message: 'The euRedact service needs a country for this text',
+			description:
+				"Nothing in the text shows which country it belongs to, and this euRedact service does not infer one yet. Add 'Countries' under Options.",
+		};
+	}
 	if (error.message.startsWith('malformed answer')) {
 		return {
 			message: 'The euRedact service sent an answer this node cannot read',

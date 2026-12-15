@@ -53,7 +53,7 @@ Options:
 | Option | Description |
 |---|---|
 | **Allowlist** | Comma-separated values never to redact, such as your own company name. |
-| **Countries** | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Local rules: optional, it improves ranking. Cloud mode: the service needs at least one for now, and takes several for a document that spans them (at most 16). |
+| **Countries** | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional, at most 16. Local rules: improves ranking. Cloud mode: without any, the node sends the countries the local rules inferred from the text, marked as inferred, or none if the text shows none, for the service to infer. |
 | **Detect Dates of Birth** | Local rules only. Off by default: most dates in business text are not birth dates. Cloud mode always masks the dates the rules can place before sending, as its model was trained on. |
 | **Group Name Forms** | Cloud and tokens only. The forms of one person's name share one token with a letter each (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). Turn it off for one token per exact text. |
 | **Ignore Types** | Entity types never reported or replaced, listed by name (Bank Account, Date of Birth, …). A type a later release adds is redacted until you add it here; that is deliberate. |
@@ -171,11 +171,13 @@ neither is binary data. On the canvas the node behaves as described above.
   nodes do: "The euRedact API key was not accepted [item 0]", with "Check the
   'API Key' in the euRedact credential…" below it. The same goes for a used-up
   quota, no credit, a text too long for one request, an empty 'Tokens' field,
-  and cloud mode without a country. A document that takes longer than the
+  and a service that still needs a country for a text that shows none. A document that takes longer than the
   service's synchronous window is polled until it is done.
 - **What leaves your instance.** In cloud mode, the request carries the text
   the local rules left, with every value they found already replaced by its
-  type, and the country. It also carries the headers
+  type, and the country or countries: the ones you gave, or those the local
+  rules inferred from the original text with `"countries_inferred": true`, or
+  none if the text shows none. It also carries the headers
   `X-Euredact-Client: n8n/<node version>` and
   `X-Euredact-SDK: euredact-js/<core version>`. In local mode nothing is sent.
 
