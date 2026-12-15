@@ -3,7 +3,11 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
-## Unreleased
+## 0.1.3 (2026-12-15)
+
+The first release from github.com/euredact/n8n-nodes-euredact. It bundles the
+euRedact core from the monorepo at this release: 1.2.0 plus Cloud mode without
+a country (rules-engine#279), which the SDKs release in 1.3.
 
 ### Added
 
