@@ -924,6 +924,15 @@ const MASK_STYLES = ["label", "mask", "partial"];
  *  for any to be shown: a four-digit postcode is masked whole. */
 const PARTIAL_VISIBLE = 4;
 const PARTIAL_MINIMUM = 8;
+/** The types whose last four "partial" shows: identifiers whose ending is
+ *  routinely printed so people can recognise them (a card's, an account's).
+ *  Every other type, a name, an e-mail address, a custom type, is masked whole:
+ *  the tail of a name gives part of it away (rules-engine#293). */
+const PARTIAL_TYPES = new Set([
+  "CREDIT_CARD", "BANK_ACCOUNT", "IBAN", "PHONE", "NATIONAL_ID", "SSN", "TAX_ID",
+  "VAT", "PASSPORT", "DRIVERS_LICENSE", "RESIDENCE_PERMIT", "HEALTH_INSURANCE",
+  "HEALTHCARE_PROVIDER", "CHAMBER_OF_COMMERCE", "INTERNAL_ID", "IMEI", "VIN",
+]);
 const ALNUM = /[\p{L}\p{N}]/u;
 
 function countAlnum(value: string): number {
@@ -1193,9 +1202,10 @@ export interface RedactOptions {
    * What replaces a detected value: `"label"` (the default, `[EMAIL]`),
    * `"mask"` (every letter and digit replaced by `maskChar`, separators kept:
    * `**** **** ****`) or `"partial"` (as `"mask"`, showing the last four letters
-   * or digits of a value that has at least eight: `**** **** **** 7034`). Not
-   * reversible; cannot be combined with `tokenize` or `referentialIntegrity`
-   * (rules-engine#218).
+   * or digits of an identifier that has at least eight: `**** **** **** 7034`;
+   * a card, account, phone or ID number, not a name or an e-mail address, which
+   * are masked whole, rules-engine#293). Not reversible; cannot be combined
+   * with `tokenize` or `referentialIntegrity` (rules-engine#218).
    */
   maskStyle?: "label" | "mask" | "partial" | null;
   /** The character `"mask"` and `"partial"` write; default `"*"`. */
@@ -1405,7 +1415,8 @@ export class EuRedact {
       const c = char ?? "*";
       masking = style === "mask"
         ? { labelFor: (_det, value) => maskedValue(value, c, 0), key: `mask:${c}` }
-        : { labelFor: (_det, value) => maskedValue(value, c, countAlnum(value) >= PARTIAL_MINIMUM ? PARTIAL_VISIBLE : 0),
+        : { labelFor: (det, value) => maskedValue(value, c,
+              PARTIAL_TYPES.has(String(det.entityType)) && countAlnum(value) >= PARTIAL_MINIMUM ? PARTIAL_VISIBLE : 0),
             key: `partial:${c}` };
     }
     if (masking !== null && (options.tokenize || options.referentialIntegrity)) {

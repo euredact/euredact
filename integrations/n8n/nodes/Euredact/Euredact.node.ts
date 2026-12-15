@@ -285,7 +285,8 @@ export class Euredact implements INodeType {
 					{
 						name: 'Partial',
 						value: 'partial',
-						description: 'Masked, showing the last four of a long value: **** **** **** 7034',
+						description:
+							'Masked, showing the last four of a card, account, phone or ID number: **** **** **** 7034. Names, e-mail addresses and other values are masked whole.',
 					},
 					{
 						name: 'Reversible Token',

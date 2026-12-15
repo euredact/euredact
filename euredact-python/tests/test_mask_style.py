@@ -15,9 +15,19 @@ from euredact.cloud.client import _to_result
 DOC = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel."
 
 
-def test_partial_shows_the_last_four_of_a_long_value_only():
+def test_partial_shows_the_last_four_of_a_long_identifier_only():
+    """The e-mail address is masked whole: the tail of an address or a name
+    gives part of it away (rules-engine#293); the postcode is too short."""
     out = redact(DOC, countries=["BE"], mask_style="partial").redacted_text
-    assert out == "IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel."
+    assert out == "IBAN **** **** **** 7034, mail ***@*******.**, postcode **** Brussel."
+
+
+def test_partial_masks_a_custom_type_whole():
+    """A custom type may be anything, so it gets no visible tail (rules-engine#293)."""
+    sdk = EuRedact()
+    sdk.add_custom_pattern("MEMBER_CODE", r"\bMBR-[A-Z]{4}-\d{6}\b")
+    out = sdk.redact("Lid MBR-ABCD-123456.", mask_style="partial").redacted_text
+    assert out == "Lid ***-****-******."
 
 
 def test_a_replacement_function_gets_the_detection():

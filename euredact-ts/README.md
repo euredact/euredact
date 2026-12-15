@@ -165,7 +165,7 @@ interface RedactOptions {
 | `tokenize` | `false` | Reversible token per value (`EMAIL_K7Q2`), with the mapping in `result.tokens` for [`restore()`](#restoretext-tokens). Unique to the **call**. Cannot be combined with `referentialIntegrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `tokenKey` | — | With `tokenize: true`: a secret (string or `Uint8Array`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Throws without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
 | `groupNames` | `true` | With `tokenize: true` in cloud mode: one person's names share one id, a letter per form. `false` gives each exact text its own token. Throws without `tokenize`. See [One person, one id](#one-person-one-id). |
-| `maskStyle` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `maskChar`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referentialIntegrity`. See [Masking style](#masking-style). |
+| `maskStyle` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `maskChar`, separators kept) or `"partial"` (as `"mask"`, showing the last four of an identifier, such as a card, account, phone or ID number, with at least eight letters and digits; names and e-mail addresses are masked whole). Not reversible; not with `tokenize` or `referentialIntegrity`. See [Masking style](#masking-style). |
 | `maskChar` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `null` | A function of the `Detection` returning the text to write in its place; overrides `maskStyle` and disables the cache. |
 | `allowlist` | `null` | Values never to redact, whole-span and case-insensitive, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
@@ -1941,7 +1941,7 @@ const doc = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brusse
 redact(doc, { countries: ["BE"], maskStyle: "mask" }).redactedText;
 // 'IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.'
 redact(doc, { countries: ["BE"], maskStyle: "partial" }).redactedText;
-// 'IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.'
+// 'IBAN **** **** **** 7034, mail ***@*******.**, postcode **** Brussel.'
 redact(doc, { countries: ["BE"], replacement: (d) => `<${String(d.entityType).toLowerCase()}>` }).redactedText;
 // 'IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel.'
 ```
@@ -1949,10 +1949,13 @@ redact(doc, { countries: ["BE"], replacement: (d) => `<${String(d.entityType).to
 - **`"mask"`** replaces every letter and digit with `maskChar` (`"*"` by
   default; `"█"` works too) and keeps spaces and punctuation, so the shape
   stays readable.
-- **`"partial"`** shows the last four letters or digits, and only of a value
-  that has at least eight: a postcode or a short code is masked whole. It shows
-  the end of *every* type, an e-mail address's domain included, so it suits
-  identifiers better than names.
+- **`"partial"`** shows the last four letters or digits of an identifier whose
+  ending people print to recognise it, and only if it has at least eight: card,
+  bank account, IBAN, phone, national ID, social-security, tax and VAT numbers,
+  passport, driving licence, residence permit, health insurance, healthcare
+  provider and company numbers, internal IDs, IMEI and VIN. Every other type is
+  masked whole, as with `"mask"`: a name, an e-mail address, an address, a
+  custom type. The tail of a name gives part of it away (rules-engine#293).
 - **`replacement`** is your own function of the `Detection`; it must return
   text, and overrides `maskStyle`. Its results are never cached, since it may
   not be deterministic.

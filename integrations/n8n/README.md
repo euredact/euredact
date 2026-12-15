@@ -44,7 +44,7 @@ errors*).
 | **Mode** | Check, Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
 | **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
 | **Types** | Check, Detect | With Selected Types: the types that count. |
-| **Replacement** | Check, Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034`, or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
+| **Replacement** | Check, Redact | **Label** `[EMAIL]`, **Mask** `***@*******.**`, **Partial** `**** **** **** 7034` (the last four of a card, account, phone or ID number; names, e-mail addresses and the rest masked whole), or **Reversible Token** `EMAIL_K7Q2` with a mapping for Restore. |
 | **Same Token in Every Item** | Redact, tokens | Derives each token from the credential's token key. One value then gets the same token in every item and every execution, so mappings from several items or chat turns can be merged. |
 | **Tokens** | Restore | The Redact step's whole output, `{{ $('Redact').item.json }}` by the Redact node's name, or only its mapping, `{{ $('Redact').item.json.tokens }}`. With the whole output, a sentence the reply changed gets each person's full name; with the mapping, every value comes back exactly. Default `{{ $json.tokens }}`. |
 

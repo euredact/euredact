@@ -15,6 +15,19 @@ narrative lives. Sections here use that vocabulary
 
 ### Changed
 
+- **Partial masking shows the last four of identifiers only**
+  *(rules-engine#293)*. `mask_style="partial"` showed the last four letters or digits of
+  every value with at least eight, so a name or an e-mail address kept its
+  end: "Bas Verhoeven" became `*** *****even`, `jan@example.be` became
+  `***@*****le.be` (found in a live test of the n8n node).
+  - **Still shown:** the last four of identifiers whose ending is printed for
+    recognition: card, bank account, IBAN, phone, national ID, social-security,
+    tax and VAT numbers, passport, driving licence, residence permit, health
+    insurance, healthcare provider and company numbers, internal IDs, IMEI and
+    VIN.
+  - **Masked whole now,** as with `"mask"`: every other type, a name, an e-mail
+    address, an address and a custom type included.
+
 - **Cloud mode without a country** *(rules-engine#279)*. A cloud request no
   longer needs a country. In `redact(..., mode="cloud")`, `CloudClient`
   and batches, none is accepted:

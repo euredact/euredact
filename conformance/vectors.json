@@ -9949,8 +9949,52 @@
       "options": {
         "maskStyle": "partial"
       },
-      "expectRedactedText": "IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.",
-      "notes": "rules-engine#218: the last four shown, but only on a value with at least eight letters and digits; the postcode is masked whole."
+      "expectRedactedText": "IBAN **** **** **** 7034, mail ***@*******.**, postcode **** Brussel.",
+      "notes": "rules-engine#218, #293: the last four shown only on an identifier with at least eight letters and digits; an e-mail address is masked whole, and so is the short postcode."
+    },
+    {
+      "id": "mask-style-partial-masks-a-name-whole",
+      "text": "Klant Bas Verhoeven, tel +32 470 12 34 56, mail jan@example.be, IBAN BE68 5390 0754 7034.",
+      "countries": [
+        "BE"
+      ],
+      "options": {
+        "maskStyle": "partial"
+      },
+      "cloudResponse": {
+        "job_id": "00000000-0000-0000-0000-000000000293",
+        "status": "succeeded",
+        "redacted_text": "",
+        "entities": [
+          {
+            "start": 6,
+            "end": 19,
+            "text": "Bas Verhoeven",
+            "type": "PERSON_NAME",
+            "source": "model",
+            "match": "exact_body"
+          }
+        ],
+        "unlocated": []
+      },
+      "expectRedactedText": "Klant *** *********, tel +** *** ** 34 56, mail ***@*******.**, IBAN **** **** **** 7034.",
+      "notes": "rules-engine#293: partial showed '*** *****even' for a name and '***@*****le.be' for an address; both are masked whole now, while the phone and the IBAN keep their last four."
+    },
+    {
+      "id": "mask-style-partial-masks-a-custom-type-whole",
+      "text": "Lid MBR-ABCD-123456.",
+      "countries": null,
+      "options": {
+        "maskStyle": "partial"
+      },
+      "customPatterns": [
+        {
+          "name": "MEMBER_CODE",
+          "pattern": "\\bMBR-[A-Z]{4}-\\d{6}\\b"
+        }
+      ],
+      "expectRedactedText": "Lid ***-****-******.",
+      "notes": "rules-engine#293: a custom type may be anything, so partial shows none of it."
     },
     {
       "id": "mask-style-mask-char",

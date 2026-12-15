@@ -58,6 +58,15 @@ _MASK_STYLES = ("label", "mask", "partial")
 #: have for any to be shown: a four-digit postcode is masked whole.
 _PARTIAL_VISIBLE = 4
 _PARTIAL_MINIMUM = 8
+#: The types whose last four "partial" shows: identifiers whose ending is
+#: routinely printed so people can recognise them (a card's, an account's).
+#: Every other type, a name, an e-mail address, a custom type, is masked whole:
+#: the tail of a name gives part of it away (rules-engine#293).
+_PARTIAL_TYPES = frozenset({
+    "CREDIT_CARD", "BANK_ACCOUNT", "IBAN", "PHONE", "NATIONAL_ID", "SSN", "TAX_ID",
+    "VAT", "PASSPORT", "DRIVERS_LICENSE", "RESIDENCE_PERMIT", "HEALTH_INSURANCE",
+    "HEALTHCARE_PROVIDER", "CHAMBER_OF_COMMERCE", "INTERNAL_ID", "IMEI", "VIN",
+})
 
 
 def _check_masking(mask_style: object, mask_char: object, replacement: object) -> None:
@@ -115,11 +124,12 @@ def _masker(
     char = mask_char or "*"
     if mask_style == "mask":
         return _Masking(lambda _det, value: _masked(value, char, 0), f"mask:{char}")
-    return _Masking(
-        lambda _det, value: _masked(
-            value, char,
-            _PARTIAL_VISIBLE if sum(c.isalnum() for c in value) >= _PARTIAL_MINIMUM else 0),
-        f"partial:{char}")
+    def partial(det: Detection, value: str) -> str:
+        kind = getattr(det.entity_type, "value", det.entity_type)
+        shown = (kind in _PARTIAL_TYPES
+                 and sum(c.isalnum() for c in value) >= _PARTIAL_MINIMUM)
+        return _masked(value, char, _PARTIAL_VISIBLE if shown else 0)
+    return _Masking(partial, f"partial:{char}")
 
 
 def _region_label_source(region: list[Detection], start: int, end: int) -> Detection:
@@ -1332,8 +1342,9 @@ class EuRedact:
                 default, ``[EMAIL]``), ``"mask"`` (every letter and digit
                 replaced by *mask_char*, separators kept: ``**** **** ****``)
                 or ``"partial"`` (as ``"mask"``, showing the last four letters
-                or digits of a value that has at least eight:
-                ``BE** **** **** 7034``). Not reversible; cannot be combined
+                or digits of an identifier that has at least eight:
+                ``BE** **** **** 7034``; a card, account, phone or ID number,
+                not a name or an e-mail address, which are masked whole). Not reversible; cannot be combined
                 with *tokenize* or *referential_integrity* (rules-engine#218).
             mask_char: The character ``"mask"`` and ``"partial"`` write;
                 default ``"*"``.

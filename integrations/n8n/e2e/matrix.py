@@ -8,7 +8,9 @@ allowlist):
 
 - label       every span becomes [TYPE], the rest of the text is unchanged
 - mask        every letter and digit of a span becomes the mask character
-- partial     as mask, keeping the last four when a value has eight or more
+- partial     as mask, keeping the last four of an identifier (card, account,
+              phone, ID ...) that has eight or more; any other type is masked
+              whole (rules-engine#293)
 - token       the text restores exactly, no value is left, every token is mapped
 - check       the branch follows Look For; the summary counts only the types
               looked for; the redacted text masks every type
@@ -43,6 +45,12 @@ CLOUD_ITEMS = [
     "Geboren op 12-03-1985, mail piet@example.nl.",
 ]
 SPECIAL = {"MEDICAL_CONDITION", "BIOMETRIC_REF", "SENSITIVE_ATTRIBUTE"}
+#: The types whose last four Partial keeps, as in the core (rules-engine#293).
+PARTIAL_TYPES = {
+    "CREDIT_CARD", "BANK_ACCOUNT", "IBAN", "PHONE", "NATIONAL_ID", "SSN", "TAX_ID",
+    "VAT", "PASSPORT", "DRIVERS_LICENSE", "RESIDENCE_PERMIT", "HEALTH_INSURANCE",
+    "HEALTHCARE_PROVIDER", "CHAMBER_OF_COMMERCE", "INTERNAL_ID", "IMEI", "VIN",
+}
 TOKEN = re.compile(r"[A-Z][A-Z_]*_[A-Z0-9]{4,}[a-z]*")
 
 # What the "LLM" steps do to the redacted text. Each keeps the item's fields.
@@ -291,7 +299,8 @@ def styled(repl: str, char: str):
         return lambda t, v: f"[{t}]"
     if repl == "mask":
         return lambda t, v: masked(v, char, 0)
-    return lambda t, v: masked(v, char, 4 if sum(c.isalnum() for c in v) >= 8 else 0)
+    return lambda t, v: masked(
+        v, char, 4 if t in PARTIAL_TYPES and sum(c.isalnum() for c in v) >= 8 else 0)
 
 
 def restore(text: str, tokens: dict[str, str]) -> str:

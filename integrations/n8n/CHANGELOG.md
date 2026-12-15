@@ -3,6 +3,16 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
+## Unreleased
+
+### Changed
+
+- **Partial shows the last four of identifiers only** *(rules-engine#293)*.
+  The Partial replacement kept the end of every long value, so "Bas Verhoeven"
+  became `*** *****even` and `bas@example.nl` became `***@*****le.nl` (found in
+  the live test of 0.1.3). Now only a card, account, phone or ID number keeps
+  its last four; names, e-mail addresses and other values are masked whole.
+
 ## 0.1.3 (2026-12-15)
 
 The first release from github.com/euredact/n8n-nodes-euredact. It bundles the
