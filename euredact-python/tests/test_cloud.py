@@ -497,7 +497,13 @@ def test_a_client_takes_countries_too():
     assert seen[1]["country"] == "BE" and "countries" not in seen[1]
     with _client(handler) as client:
         client.redact(DOC)
+        client.redact(DOC, country="BE", countries_inferred=True)
+        client.redact(DOC, countries_inferred=True)
     assert "country" not in seen[2] and "countries" not in seen[2]
+    assert "countries_inferred" not in seen[2] and "countries_inferred" not in seen[1]
+    assert seen[3]["countries_inferred"] is True
+    # Never without countries.
+    assert "countries_inferred" not in seen[4]
 
 
 # -- no country: the service infers them (rules-engine#279) -------------------
@@ -510,6 +516,8 @@ def test_cloud_mode_without_a_country_sends_the_ones_it_inferred(wire, countries
     euredact.EuRedact().redact(DOC, countries=countries, mode="cloud")
     [body] = wire.sent
     assert body["country"] == "BE" and "countries" not in body
+    # So the service stores them as inferred, not declared.
+    assert body["countries_inferred"] is True
 
 
 @pytest.mark.parametrize("countries", [None, []])
@@ -520,11 +528,27 @@ def test_cloud_mode_with_nothing_inferred_sends_no_country(wire, countries):
                                mode="cloud")
     [body] = wire.sent
     assert "country" not in body and "countries" not in body
+    assert "countries_inferred" not in body
 
 
 def test_the_callers_country_wins_over_the_inference(wire):
     euredact.EuRedact().redact(DOC, countries=["NL"], mode="cloud")
     assert wire.sent[0]["country"] == "NL" and "countries" not in wire.sent[0]
+    assert "countries_inferred" not in wire.sent[0]
+
+
+def test_a_client_without_the_inferred_flag_still_works():
+    """A cloud_client written to the documented redact(text, country=...,
+    idempotency_key=...) gets the inferred country and no keyword it does not
+    take (rules-engine#279)."""
+    seen = []
+    with _client(lambda request: _response(200, {**SUCCESS, "entities": []})) as real:
+        class Own:
+            def redact(self, text, *, country=None, idempotency_key=None):
+                seen.append(country)
+                return real.redact(text, country=country, idempotency_key=idempotency_key)
+        euredact.EuRedact(cloud_client=Own()).redact(DOC, mode="cloud")
+    assert seen == ["BE"]
 
 
 def test_without_a_country_the_local_pass_runs_every_country():

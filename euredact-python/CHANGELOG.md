@@ -23,7 +23,9 @@ narrative lives. Sections here use that vocabulary
   - the request carries the countries that pass inferred from the original
     text, strongest first, at most 16, since the masked text leaves the
     service little to infer from; if it inferred none, no country field, and
-    the service infers its own (euredact-inference#469). `CloudClient` alone,
+    the service infers its own (euredact-inference#469). Inferred countries
+    carry `"countries_inferred": true`, so the service records them as
+    inferred; never sent with the caller's countries. `CloudClient` alone,
     without a local pass, sends no country when given none;
   - one to 16 countries behave as before, and 17 still raise;
   - the result's inferred countries are the SDK's own, made on the original

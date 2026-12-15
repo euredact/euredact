@@ -110,6 +110,7 @@ def test_only_masked_text_is_uploaded(batches, gateway):
     body = gateway.raw_bodies[0].decode()
     assert IBAN not in body and "[BANK_ACCOUNT]" in body
     assert gateway.uploaded[0]["countries"] == ["BE"]
+    assert "countries_inferred" not in gateway.uploaded[0]
 
 
 def test_the_local_file_is_private_and_holds_what_mapping_needs(batches, tmp_path):
@@ -139,9 +140,11 @@ def test_a_document_without_a_country_is_sent_with_the_ones_inferred(batches, ga
                     {"custom_id": "doc-1", "text": "Jan Peeters belde over de bestelling."}])
     inferred, nothing = gateway.uploaded
     assert inferred["countries"] == ["BE"] and "country" not in inferred
+    assert inferred["countries_inferred"] is True
     local = EuRedact().redact(TEXT, detect_dates=True, cache=False)
     assert inferred["text"] == _mask_for_cloud(TEXT, local.detections)[0]
     assert "countries" not in nothing and "country" not in nothing
+    assert "countries_inferred" not in nothing
 
 
 @pytest.mark.parametrize("docs,message", [

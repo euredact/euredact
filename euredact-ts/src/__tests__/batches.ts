@@ -133,9 +133,10 @@ test("a document without a country is sent with the ones inferred", async () => 
   await batches.create([{ customId: "doc-0", text: TEXT }, { customId: "doc-1", text: "Jan Peeters belde over de bestelling." }]);
   const [inferred, nothing] = gateway.uploaded;
   assert.deepEqual(inferred.countries, ["BE"]);
+  assert.equal(inferred.countries_inferred, true);
   const local = new EuRedact().redact(TEXT, { detectDates: true, cache: false });
   assert.equal(inferred.text, maskForCloud(TEXT, local.detections)[0]);
-  assert.ok(!("countries" in nothing) && !("country" in nothing));
+  assert.ok(!("countries" in nothing) && !("country" in nothing) && !("countries_inferred" in nothing));
 });
 
 test("works without a global crypto, as on Node 18 (rules-engine#196)", async () => {
@@ -182,6 +183,7 @@ test("a document may name several countries", async () => {
   const { gateway, batches } = setup();
   await batches.create([{ customId: "a", text: TEXT, countries: ["be", "NL", "BE"] }]);
   assert.deepEqual(gateway.uploaded[0].countries, ["BE", "NL"]);
+  assert.ok(!("countries_inferred" in gateway.uploaded[0]));
 });
 
 test("more than the document limit is refused", async () => {

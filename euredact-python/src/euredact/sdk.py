@@ -6,6 +6,7 @@ import asyncio
 import functools
 import hashlib
 import hmac
+import inspect
 import json
 import re
 import secrets
@@ -193,6 +194,15 @@ def _apply_replacements(
 #: One label in the text sent to the cloud tier: where it sits in the masked
 #: text, and the extent of the original it replaced.
 _WireLabel = tuple[int, int, int, int]
+
+
+def _takes_keyword(fn: Callable[..., object], name: str) -> bool:
+    """Whether *fn* accepts the keyword *name*, by name or through ``**kwargs``."""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == name or p.kind is p.VAR_KEYWORD for p in params)
 
 
 def _mask_for_cloud(
@@ -1642,8 +1652,14 @@ class EuRedact:
                      else [code for code, _score in local.inferred_countries][:MAX_COUNTRIES])
             # `countries=` only for several, so a client written for one
             # country keeps working; neither without one.
-            where = ({} if not codes else {"country": codes[0]} if len(codes) == 1
-                     else {"country": codes[0], "countries": codes})
+            where: dict[str, object] = (
+                {} if not codes else {"country": codes[0]} if len(codes) == 1
+                else {"country": codes[0], "countries": codes})
+            # Inferred countries are flagged so, to a client that takes the
+            # flag: one written to the documented redact(text, country=...,
+            # idempotency_key=...) does not (rules-engine#279).
+            if codes and not countries and _takes_keyword(client.redact, "countries_inferred"):
+                where["countries_inferred"] = True
             if split is None:
                 remote = client.redact(masked, idempotency_key=idempotency_key, **where)
             else:

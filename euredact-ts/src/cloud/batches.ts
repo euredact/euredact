@@ -366,6 +366,8 @@ export class Batches {
       // none inferred, no field (rules-engine#279).
       const sent = countries.length > 0 ? countries : local.inferredCountries.map(([code]) => code).slice(0, MAX_COUNTRIES);
       if (sent.length > 0) line.countries = sent;
+      // So the service stores them as inferred (rules-engine#279).
+      if (sent.length > 0 && countries.length === 0) line.countries_inferred = true;
       if (language) line.language = language;
       lines.push(JSON.stringify(line));
       const cp = utf16ToCodePoints(text);

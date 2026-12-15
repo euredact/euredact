@@ -89,6 +89,9 @@ export interface CloudRedactOptions {
    *  gateway's rules pass runs all of them, at most 16 (rules-engine#209). */
   country?: string;
   countries?: readonly string[];
+  /** The countries were inferred, not named by the caller: the service stores
+   *  them so. Sent only with countries, and never as false (rules-engine#279). */
+  countriesInferred?: boolean;
   language?: string;
   priority?: "interactive" | "batch";
   idempotencyKey?: string;
@@ -246,6 +249,7 @@ export class CloudClient {
       text,
       ...(codes.length > 0 ? { country: codes[0] } : {}),
       ...(codes.length > 1 ? { countries: codes } : {}),
+      ...(options.countriesInferred && codes.length > 0 ? { countries_inferred: true } : {}),
       language: options.language ?? "",
       priority: options.priority ?? "interactive",
     });

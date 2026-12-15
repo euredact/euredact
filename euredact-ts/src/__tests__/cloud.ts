@@ -581,12 +581,15 @@ for (const countries of [undefined, []]) {
       await new EuRedact().redactAsync(LEDGER, { countries, mode: "cloud" });
       assert.equal(wire.sent[0].country, "NL");
       assert.ok(!("countries" in wire.sent[0]));
+      // So the service stores them as inferred, not declared.
+      assert.equal(wire.sent[0].countries_inferred, true);
     }));
   // Nothing to infer from: no field, and the service infers its own.
   testAsync(`cloud mode with nothing inferred sends no country: ${JSON.stringify(countries)}`, () =>
     withWire({}, async wire => {
       await new EuRedact().redactAsync("Nick Bols called about the order.", { countries, mode: "cloud" });
       assert.ok(!("country" in wire.sent[0]) && !("countries" in wire.sent[0]));
+      assert.ok(!("countries_inferred" in wire.sent[0]));
     }));
 }
 
@@ -594,6 +597,7 @@ testAsync("the caller's country wins over the inference", () =>
   withWire({}, async wire => {
     await new EuRedact().redactAsync(LEDGER, { countries: ["BE"], mode: "cloud" });
     assert.equal(wire.sent[0].country, "BE");
+    assert.ok(!("countries_inferred" in wire.sent[0]));
   }));
 
 testAsync("without a country the local pass runs every country", () =>
@@ -659,8 +663,14 @@ testAsync("a client takes countries too", async () => {
   assert.deepEqual([a.country, a.countries], ["NL", ["NL", "BE"]]);
   assert.ok(b.country === "BE" && !("countries" in b));
   await new CloudClient().redact(DOC, { fetchImpl: impl });
-  const c = JSON.parse(calls[2].body!);
+  await new CloudClient().redact(DOC, { country: "BE", countriesInferred: true, fetchImpl: impl });
+  await new CloudClient().redact(DOC, { countriesInferred: true, fetchImpl: impl });
+  const [, second, c, inferred, none] = calls.map(call => JSON.parse(call.body!));
   assert.ok(!("country" in c) && !("countries" in c));
+  assert.ok(!("countries_inferred" in c) && !("countries_inferred" in second));
+  assert.equal(inferred.countries_inferred, true);
+  // Never without countries.
+  assert.ok(!("countries_inferred" in none));
 });
 const cloudBE = { countries: ["BE"], mode: "cloud" };
 

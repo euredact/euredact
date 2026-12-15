@@ -1092,7 +1092,7 @@ class ReferentialMapper {
 export interface CloudTransport {
   /** `countries` is set only for a document that spans several (rules-engine#209);
    *  neither, for a document without a country, which the service infers (rules-engine#279). */
-  redact(text: string, options: { country?: string; countries?: string[]; idempotencyKey?: string }): Promise<RedactResult>;
+  redact(text: string, options: { country?: string; countries?: string[]; countriesInferred?: boolean; idempotencyKey?: string }): Promise<RedactResult>;
   /** With `parts` and `groups`, one row per (part, name), and `bases` with
    *  them: see `CloudClient.groupPeople`. */
   groupPeople(
@@ -1498,7 +1498,12 @@ export class EuRedact {
       : local.inferredCountries.map(([code]) => code).slice(0, 16);
     // `countries` only for several, so a transport written for one keeps
     // working; neither without one.
-    const where = codes.length === 0 ? {} : codes.length === 1 ? { country: codes[0] } : { country: codes[0], countries: codes };
+    const where = {
+      ...(codes.length === 0 ? {} : codes.length === 1 ? { country: codes[0] } : { country: codes[0], countries: codes }),
+      // Inferred countries are flagged so; a transport that does not read the
+      // option ignores it (rules-engine#279).
+      ...(codes.length > 0 && !countries ? { countriesInferred: true } : {}),
+    };
     const grouping = Boolean(options.tokenize) && (options.groupNames ?? true);
     const remote = split === null
       ? await client.redact(masked, { ...where, idempotencyKey: options.idempotencyKey })

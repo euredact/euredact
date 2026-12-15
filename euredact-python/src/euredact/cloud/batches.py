@@ -480,6 +480,9 @@ class Batches(_BaseClient):
                 code for code, _score in local.inferred_countries][:MAX_COUNTRIES]
             if sent:
                 line["countries"] = sent
+            if sent and not countries:
+                # So the service stores them as inferred (rules-engine#279).
+                line["countries_inferred"] = True
             if language:
                 line["language"] = language
             lines.append(json.dumps(line, ensure_ascii=False).encode("utf-8"))
