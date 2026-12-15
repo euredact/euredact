@@ -677,7 +677,7 @@ function normalizeDomains(values: string[] | null | undefined): Map<string, stri
 }
 
 /** A URL's authority: after the scheme, up to "/", "?", "#" or a backslash. */
-const URL_AUTHORITY = /^[a-z][a-z0-9+.\-]*:\/\/([^/?#\\]*)/;
+const URL_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\]*)/;
 
 /**
  * A URL's host, read as a browser reads it, the same in both SDKs: not what
@@ -1001,6 +1001,7 @@ async function numberPeopleOverParts(
             parts: body.parts, groups: body.groups, ...(body.bases ? { bases: body.bases } : {}),
           });
         } catch (e) {
+          // eslint-disable-next-line @n8n/community-nodes/require-node-api-error -- n8n's linter (rules-engine#286): library code: the SDK's own error, which the n8n node converts to a NodeApiError or NodeOperationError
           if (!(e instanceof cloudError) || (e as { status?: number }).status !== 422) throw e;
         }
       }
@@ -1008,10 +1009,12 @@ async function numberPeopleOverParts(
       const number = new Map(names.map((n, i) => [n, got.entity[i]]));
       return { entity: rows.map(n => number.get(n)!), people: got.people };
     } catch (e) {
+      // eslint-disable-next-line @n8n/community-nodes/require-node-api-error -- n8n's linter (rules-engine#286): library code: the SDK's own error, which the n8n node converts to a NodeApiError or NodeOperationError
       if (!(e instanceof cloudError)) throw e;
       reason = e.message;
     }
   }
+  // eslint-disable-next-line no-console -- n8n's linter (rules-engine#286): the SDK's documented warning; the n8n node's build drops console calls
   console.warn(
     `[euredact] the people of a document sent in parts could not be numbered across the parts ` +
     `(${reason}); its names are labelled by exact text`,
@@ -1064,6 +1067,7 @@ class ReferentialMapper {
       this.mapping.set(text, `${entityType}_${count}`);
       if (!this.warned && this.mapping.size > MAPPING_WARN_THRESHOLD) {
         this.warned = true;
+        // eslint-disable-next-line no-console -- n8n's linter (rules-engine#286): the SDK's documented warning; the n8n node's build drops console calls
         console.warn(
           `[euredact] Referential integrity mapping holds ${this.mapping.size} ` +
           `raw PII values and is never evicted. Call clear() between workloads ` +
@@ -1532,7 +1536,8 @@ export class EuRedact {
       // they are not reported (rules-engine#233).
       ? detections.map((d) => {
         if (d.entity === undefined) return d;
-        const { entity: _dropped, ...rest } = d;
+        const rest: Detection = { ...d };
+        delete rest.entity;
         return rest;
       })
       : detections;
@@ -1704,8 +1709,8 @@ export class EuRedact {
     if (!detectDates) {
       detections = detections.filter(d => !DATE_TYPES.has(d.entityType));
     }
-    let exempted: Exemption[];
-    [detections, exempted] = exempt(text, detections, allowed, domains, excluded, patterns);
+    const [kept, exempted] = exempt(text, detections, allowed, domains, excluded, patterns);
+    detections = kept;
 
     detections.sort((a, b) => a.start - b.start || b.end - a.end);
 

@@ -121,8 +121,8 @@ const MATH_AFTER = /^[^\S\r\n]*[=+\-×÷*/]/;
 const OPERAND_OPERATOR_BEFORE =
   /(?:[\d)]|(?<!\p{L})(?:total|totaal|sum|som|summe|summa|somme|result|resultaat|ergebnis))[^\S\r\n]*[=+×÷*][^\S\r\n]*$/iu;
 const OPERATOR_OPERAND_AFTER = /^[^\S\r\n]*[=+×÷*][^\S\r\n]*[\d(]/;
-const GLUED_JOIN_BEFORE = /[\p{L}\p{N}][/\-]$/u;
-const GLUED_JOIN_AFTER = /^[/\-][\p{L}\p{N}]/u;
+const GLUED_JOIN_BEFORE = /[\p{L}\p{N}][/-]$/u;
+const GLUED_JOIN_AFTER = /^[/-][\p{L}\p{N}]/u;
 
 // "A-1010", "B-2000", "L-1234", "CH-8000", "D-10115": a country prefix on a
 // postal code, not a minus sign.
@@ -143,7 +143,7 @@ const SEQUENTIAL_PATTERNS = /^(?:0{6,}|1234567890?|0123456789|9876543210?|111111
 // rejected. The 653-miss word-boundary lesson recorded here moved with the
 // labels; see the module comment in `cues.ts`.
 
-const SERVICE_NUMBER = /^0800[\-\s]/;
+const SERVICE_NUMBER = /^0800[-\s]/;
 const DATE_PATTERN_FULL = /^\d{2}[-/.]\d{2}[-/.]\d{4}$|^\d{4}[-/.]\d{2}[-/.]\d{2}$/;
 
 const PASSPORT_CONTEXT_BEFORE = /(?:Reisepass|passport|passeport|paspoort|Bisheriger\s+Reisepass)\s*(?:Nr\.?|Nummer|nummer|number|n[°o])?\s*[:.]?\s*$/i;
@@ -530,7 +530,7 @@ function suppressMath(text: string, match: RawMatch): boolean {
 }
 
 function suppressSequential(_text: string, match: RawMatch): boolean {
-  const clean = match.text.replace(/[\s.\-]/g, "");
+  const clean = match.text.replace(/[\s.-]/g, "");
   return SEQUENTIAL_PATTERNS.test(clean);
 }
 
@@ -726,7 +726,7 @@ const COUNT_LABEL_BEFORE =
 // The model-name branch ("OptiPlex 7090") is same-line and skips surnames:
 // "Sean McCarthy\n1000 Bruxelles" lost its postcode (rules-engine#152).
 const NOT_POSTAL_BEFORE =
-  /(?<![A-Za-z0-9_])(?:(?:ISO(?:\/IEC)?|IEC|EN|DIN(?:\s+EN)?|NEN(?:-EN)?|NF\s+EN|BS(?:\s+EN)?|PN-EN|ÖNORM)[\s\-]*|(?!(?:Mc|Mac|De|Di|Da|Du|Le|La|Van|Von|O)[A-Z])[A-Za-z]*[a-z][A-Z][A-Za-z]*[^\S\r\n]+)$/;
+  /(?<![A-Za-z0-9_])(?:(?:ISO(?:\/IEC)?|IEC|EN|DIN(?:\s+EN)?|NEN(?:-EN)?|NF\s+EN|BS(?:\s+EN)?|PN-EN|ÖNORM)[\s-]*|(?!(?:Mc|Mac|De|Di|Da|Du|Le|La|Van|Von|O)[A-Z])[A-Za-z]*[a-z][A-Z][A-Za-z]*[^\S\r\n]+)$/;
 
 /**
  * What else a number is, by what touches it (rules-engine#126): a build,
@@ -750,7 +750,7 @@ const TECH_SHAPE_BEFORE = new RegExp("(?:" + [
 ].join("|") + ")$", "i");
 const POSTAL_UNIT_AFTER =
   /^(?:\s?(?:ms|s|sec|secs|seconds?|secondes?|sekunden|sek|min|bits?|bytes?|kb|mb|gb|tb|kbps|mbps|px|%|records|rows|entries|datensätze|einträge|micrograms|µg|ug|mg|mmol|fl)(?![A-Za-zÀ-ÿ])|\s*→\s*\d+\s*(?:bits?|bytes?)(?![A-Za-z])|:\d|\|)/i;
-const PID_BEFORE = /[A-Za-z0-9_\-]\[$/;
+const PID_BEFORE = /[A-Za-z0-9_-]\[$/;
 /** The Windows event log's channel in front of an event number, in a SIEM row:
  *  "dc01 Security 4624 LogonType=2" (rules-engine#238). Capitalised only. */
 const EVENT_CHANNEL_BEFORE = /(?<![A-Za-z0-9_])Security[ \t]+$/;
@@ -823,7 +823,7 @@ function suppressIpNotAHost(text: string, match: RawMatch): boolean {
 const EXAMPLE_BEFORE = /(?<![A-Za-z])muster\s*[:,]?\s*[„"«']?$/i;
 /** A dummy value in placeholder glyphs ("XX0000000", "999 999 9999") or MAC
  *  groups of one repeated letter. Not "111222333", the standard test BSN. */
-const DUMMY_VALUE = /^(?=(?:[\s:\-./]*[X09]){5})(?:[X\s:\-./]*[X][X0\s:\-./]*|[X9\s:\-./]*X[X9\s:\-./]*|[0\s:\-./]+|[9\s:\-./]+)$|^(?:([a-fA-F])\1[:\-]){2,}([a-fA-F])\2$/;
+const DUMMY_VALUE = /^(?=(?:[\s:\-./]*[X09]){5})(?:[X\s:\-./]*[X][X0\s:\-./]*|[X9\s:\-./]*X[X9\s:\-./]*|[0\s:\-./]+|[9\s:\-./]+)$|^(?:([a-fA-F])\1[:-]){2,}([a-fA-F])\2$/;
 /** Algorithm names in a key or signature line: "ED25519", "SHA256". */
 const ALGORITHM = /^(?:ED25519|ED448|SHA-?(?:1|224|256|384|512)|MD5|AES-?\d{3}|RSA-?\d{3,4}|[HRE]S(?:256|384|512))$/i;
 /** A date exactly, which no national number is written as. */
@@ -930,7 +930,7 @@ function suppressPlateInCompound(text: string, match: RawMatch): boolean {
     if (!PLATE_CUE_NEAR.test(b + a)) return true;
   }
   const matched = match.text.trim();
-  const parts = matched.split(/[\s\-]+/);
+  const parts = matched.split(/[\s-]+/);
 
   // A standards or classification reference, not a plate — unless a plate cue
   // nearby says otherwise.
@@ -971,7 +971,7 @@ function suppressDePlateUnknownDistrict(text: string, match: RawMatch): boolean 
   if (match.patternDef.entityType !== EntityType.LICENSE_PLATE) return false;
   if (match.countryCode !== "DE") return false;
 
-  const parts = match.text.trim().split(/[\s\-]+/);
+  const parts = match.text.trim().split(/[\s-]+/);
   if (parts.length === 0 || !parts[0]) return false;
   // A German plate number never starts with 0: without a plate cue,
   // "GR-NB-0412" is an asset tag and "HR-IT-03" a form (rules-engine#126).
@@ -1353,7 +1353,7 @@ const TITLE_BEFORE = /(?<![A-Za-z])(?:dr|prof|mr|mrs|ms|mme|mlle|m|herr|frau|dhr
 const LETTER = /\p{L}/u;
 
 /** A BIC/SWIFT label touching the token: "BIC: ", "SWIFT-Code:\n", "Code SWIFT : ", "BIC Bank A: ". */
-const BIC_LABEL_BEFORE = /(?<![A-Za-z])(?:bic|swift)(?:[\s/\-]*(?:code|swift|bic))?(?:\s+bank\s+\w{1,3})?[\s:.\-()]*$/i;
+const BIC_LABEL_BEFORE = /(?<![A-Za-z])(?:bic|swift)(?:[\s/-]*(?:code|swift|bic))?(?:\s+bank\s+\w{1,3})?[\s:.\-()]*$/i;
 
 /**
  * A registry miss sitting where only a word or a name can (rules-engine#57):
@@ -1384,7 +1384,7 @@ const POSTAL_LABEL_CUE = /^post/i;
 
 // A compound ends in "N°", not "no" ("Bruno"), and the short words start a
 // word ("Díaz") (rules-engine#152).
-const ID_CUE_BEFORE = /(?:[\w\-]*(?:Nr|N[°º]|Nummer|Numero|Numéro)|(?<!\p{L})(?:No|number|num|Kennzahl|Aktenzeichen|Az|e-?card|Polizze|Police|Policen))\.?\s*:?\s*$/iu;
+const ID_CUE_BEFORE = /(?:[\w-]*(?:Nr|N[°º]|Nummer|Numero|Numéro)|(?<!\p{L})(?:No|number|num|Kennzahl|Aktenzeichen|Az|e-?card|Polizze|Police|Policen))\.?\s*:?\s*$/iu;
 
 // An international dialling prefix earlier on the same line, with nothing but
 // number punctuation in between: these digits belong to the phone detector.
@@ -1396,7 +1396,7 @@ const DIALLING_PREFIX_BEFORE = /\+\d{1,3}[\d\s\-().]*$/;
 // read as a country-prefixed address: in "PV-2026-LU-09143" the `LU` is
 // preceded by `-` and the German five-digit postal pattern kept `09143`
 // (rules-engine#31).
-const COUNTRY_PREFIXED = /(?:^|[^A-Za-z0-9\-])([A-Z]{1,3})$/;
+const COUNTRY_PREFIXED = /(?:^|[^A-Za-z0-9-])([A-Z]{1,3})$/;
 // Postal country prefixes and the length of that country's postcode: any one or two capitals
 // used to pass, so "K-40817" and "B-51823" were country-prefixed postcodes (rules-engine#111).
 const POSTAL_PREFIX_DIGITS: Record<string, number> = { A: 4, AT: 4, B: 4, BE: 4, BG: 4, CH: 4, CY: 4, CZ: 5, D: 5, DE: 5, DK: 4, E: 5, EE: 5, ES: 5, F: 5, FI: 5, FIN: 5, FR: 5, GR: 5, H: 4, HR: 5, I: 5, IT: 5, L: 4, LT: 5, LU: 4, LV: 4, N: 4, NL: 4, NO: 4, P: 4, PL: 5, PT: 4, RO: 6, S: 5, SE: 5, SI: 4, SK: 5, SLO: 4 };
@@ -1620,10 +1620,10 @@ const ANY_DATE = new RegExp(String.raw`\d{1,4}[/.\-]\d{1,2}[/.\-]\d{2,4}|\[(?:do
  * (rules-engine#52).
  */
 /** A date followed by a list separator: an item of the list a label introduces. */
-const LIST_ITEM = /\d{1,4}[/.\-]\d{1,2}[/.\-]\d{2,4}\s*(?:,|;|–|&|\band\b|\ben\b|\bet\b|\bund\b|\bor\b|\bof\b|\bou\b|\boder\b|\brespectievelijk\b|\bbzw\.?)\s*/g;
+const LIST_ITEM = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}\s*(?:,|;|–|&|\band\b|\ben\b|\bet\b|\bund\b|\bor\b|\bof\b|\bou\b|\boder\b|\brespectievelijk\b|\bbzw\.?)\s*/g;
 
 /** Punctuation and at most two short words ("e.g.", "bv.", "op") between label and date. */
-const LABEL_TAIL = /^[\s:.,()\-]*(?:\p{L}{1,4}(?:\.\p{L}{1,2})*\.?(?:[\s:.,()\-]+|$)){0,2}$/u;
+const LABEL_TAIL = /^[\s:.,()-]*(?:\p{L}{1,4}(?:\.\p{L}{1,2})*\.?(?:[\s:.,()-]+|$)){0,2}$/u;
 
 /** The birth sign "°" directly before the date, but not the number sign "n°". */
 const BIRTH_SIGN = /(?<![a-z])°\s?$/;
@@ -1677,7 +1677,7 @@ function labelsThisDate(
   // the label was asked as a question (a call transcript's answer turn);
   // a column header is a fallback and never overrules a label of the date's own.
   const lineStart = lowerBefore.lastIndexOf("\n") + 1;
-  const opensLine = lowerBefore.slice(lineStart).replace(/[ \t:|;*\-•(\[]/g, "") === "";
+  const opensLine = lowerBefore.slice(lineStart).replace(/[ \t:|;*\-•([]/g, "") === "";
   if (entityType === EntityType.DOB && BIRTH_SIGN.test(lowerBefore)) return true;
   for (const keyword of keywords) {
     const kw = keyword.toLowerCase();

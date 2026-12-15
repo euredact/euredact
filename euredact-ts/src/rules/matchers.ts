@@ -17,6 +17,7 @@ function runCustomValidator(patternDef: PatternDef, text: string): boolean {
   } catch (err) {
     if (!warnedValidators.has(validator)) {
       warnedValidators.add(validator);
+      // eslint-disable-next-line no-console -- n8n's linter (rules-engine#286): the SDK's documented warning; the n8n node's build drops console calls
       console.warn(`[euredact] the validator of custom pattern ${JSON.stringify(String(patternDef.entityType))} `
         + `threw ${String(err)}; its matches are kept and masked`);
     }

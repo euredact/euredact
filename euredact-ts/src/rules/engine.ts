@@ -2,7 +2,7 @@ import { DetectionSource, EntityType, type CountryConfig, type CountryEvidence, 
 import { VALIDATORS } from "./validators.js";
 import { MultiPatternMatcher, type RawMatch } from "./matchers.js";
 import { activateScratch, labelledAPassport, shouldSuppress, SuppressionScratch } from "./suppressors.js";
-import { CUE_TARGETS, CUE_WINDOW, RESCUE_TARGETS, cuedType, retypedBy } from "./cues.js";
+import { RESCUE_TARGETS, cuedType, retypedBy } from "./cues.js";
 import { detectLabelledCardNumbers, detectPartialValues, detectStructuralDob, detectUnderscoredCpr } from "./structural.js";
 import { COUNTRY_CONFIGS } from "./countries/index.js";
 import * as evidenceMod from "./evidence.js";
@@ -23,6 +23,7 @@ export function validateCustomPattern(pattern: string): void {
   try {
     new RegExp(pattern, "gu");
   } catch (e) {
+    // eslint-disable-next-line @n8n/community-nodes/require-node-api-error -- n8n's linter (rules-engine#286): library code: the SDK's own error, which the n8n node converts to a NodeApiError or NodeOperationError
     throw new Error(`Invalid regex pattern: ${e instanceof Error ? e.message : e}`);
   }
   const stripped = pattern
@@ -105,6 +106,7 @@ function warnUnknownCountry(code: string): void {
   if (warnedCountries.has(code)) return;
   warnedCountries.add(code);
   const available = Object.keys(COUNTRY_CONFIGS).filter(c => c !== "SHARED").sort();
+  // eslint-disable-next-line no-console -- n8n's linter (rules-engine#286): the SDK's documented warning; the n8n node's build drops console calls
   console.warn(
     `[euredact] Unknown country code: ${JSON.stringify(code)}. It is ignored; ` +
     `every pattern still runs. Available: ${available.join(", ")}`
