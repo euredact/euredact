@@ -15,9 +15,19 @@ from euredact.cloud.client import _to_result
 DOC = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel."
 
 
-def test_partial_shows_the_last_four_of_a_long_value_only():
+def test_partial_shows_the_last_four_of_a_long_identifier_only():
+    """The e-mail address and the postcode are no identifiers: a fixed shape
+    each, whatever their length (rules-engine#293)."""
     out = redact(DOC, countries=["BE"], mask_style="partial").redacted_text
-    assert out == "IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel."
+    assert out == "IBAN **** **** **** 7034, mail *****@***.**, postcode ***** Brussel."
+
+
+def test_partial_masks_a_custom_type_whole():
+    """A custom type may be anything, so it is a fixed shape (rules-engine#293)."""
+    sdk = EuRedact()
+    sdk.add_custom_pattern("MEMBER_CODE", r"\bMBR-[A-Z]{4}-\d{6}\b")
+    out = sdk.redact("Lid MBR-ABCD-123456.", mask_style="partial").redacted_text
+    assert out == "Lid *****."
 
 
 def test_a_replacement_function_gets_the_detection():
@@ -100,4 +110,5 @@ def cloud(monkeypatch):
 def test_cloud_mode_masks_the_result_but_sends_labels(cloud):
     r = EuRedact().redact(CLOUD_DOC, countries=["BE"], mode="cloud", mask_style="mask")
     assert cloud == ["Anna Kowalska, mail [EMAIL]"]
-    assert r.redacted_text == "**** ********, mail ****@*******.**"
+    # Neither the name's nor the address's length shows (rules-engine#293).
+    assert r.redacted_text == "*****, mail *****@***.**"

@@ -204,7 +204,8 @@ testAsync("maskStyle masks the cloud result but the request keeps its labels (ru
   withCloud(async (sent) => {
     const r = await new EuRedact().redactAsync(CLOUD_DOC, { countries: ["BE"], mode: "cloud", maskStyle: "mask" });
     assert.deepEqual(sent, ["Anna Kowalska, Head of IT, mail [EMAIL]"]);
-    assert.equal(r.redactedText, "**** ********, **** ** **, mail ****@*******.**");
+    // Neither the length of the name, the job title nor the address shows (rules-engine#293).
+    assert.equal(r.redactedText, "*****, *****, mail *****@***.**");
   }));
 
 // ── LOCATION, the cloud model's type from gen 13 on (rules-engine#134) ──────

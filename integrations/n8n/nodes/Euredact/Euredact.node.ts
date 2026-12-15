@@ -280,12 +280,14 @@ export class Euredact implements INodeType {
 					{
 						name: 'Mask',
 						value: 'mask',
-						description: 'Every letter and digit masked, separators kept: ***@*******.**',
+						description:
+							'A card, account, phone or ID number masked in its own format; anything else as ***** or *****@***.**, whatever its length',
 					},
 					{
 						name: 'Partial',
 						value: 'partial',
-						description: 'Masked, showing the last four of a long value: **** **** **** 7034',
+						description:
+							'As Mask, showing the last four of a card, account, phone or ID number: **** **** **** 7034',
 					},
 					{
 						name: 'Reversible Token',

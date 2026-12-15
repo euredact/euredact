@@ -3,6 +3,18 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
+## Unreleased
+
+### Changed
+
+- **Mask and Partial hide what they mask** *(rules-engine#293)*. They masked
+  every letter in place, so a name's length showed, and Partial kept the end of
+  every long value: "Bas Verhoeven" became `*** *****even`, `bas@example.nl`
+  became `***@*****le.nl` (found in the live test of 0.1.3). Now only a card,
+  account, phone or ID number keeps its format, and under Partial its last
+  four. Anything else is `*****`, or `*****@***.**` for an e-mail address,
+  whatever its length.
+
 ## 0.1.3 (2026-12-15)
 
 The first release from github.com/euredact/n8n-nodes-euredact. It bundles the

@@ -7,8 +7,11 @@ Detect node in the same workflow reports (same mode, same ignored types, same
 allowlist):
 
 - label       every span becomes [TYPE], the rest of the text is unchanged
-- mask        every letter and digit of a span becomes the mask character
-- partial     as mask, keeping the last four when a value has eight or more
+- mask        an identifier (card, account, phone, ID ...) keeps its format with
+              every letter and digit masked; any other value is a fixed shape,
+              ***** or *****@***.** for an e-mail address (rules-engine#293)
+- partial     as mask, keeping the last four of an identifier that has eight or
+              more
 - token       the text restores exactly, no value is left, every token is mapped
 - check       the branch follows Look For; the summary counts only the types
               looked for; the redacted text masks every type
@@ -43,6 +46,12 @@ CLOUD_ITEMS = [
     "Geboren op 12-03-1985, mail piet@example.nl.",
 ]
 SPECIAL = {"MEDICAL_CONDITION", "BIOMETRIC_REF", "SENSITIVE_ATTRIBUTE"}
+#: Identifiers, masked in their own format, as in the core (rules-engine#293).
+PARTIAL_TYPES = {
+    "CREDIT_CARD", "BANK_ACCOUNT", "IBAN", "PHONE", "NATIONAL_ID", "SSN", "TAX_ID",
+    "VAT", "PASSPORT", "DRIVERS_LICENSE", "RESIDENCE_PERMIT", "HEALTH_INSURANCE",
+    "HEALTHCARE_PROVIDER", "CHAMBER_OF_COMMERCE", "INTERNAL_ID", "IMEI", "VIN",
+}
 TOKEN = re.compile(r"[A-Z][A-Z_]*_[A-Z0-9]{4,}[a-z]*")
 
 # What the "LLM" steps do to the redacted text. Each keeps the item's fields.
@@ -289,9 +298,13 @@ def masked(value: str, char: str, visible: int) -> str:
 def styled(repl: str, char: str):
     if repl == "label":
         return lambda t, v: f"[{t}]"
-    if repl == "mask":
-        return lambda t, v: masked(v, char, 0)
-    return lambda t, v: masked(v, char, 4 if sum(c.isalnum() for c in v) >= 8 else 0)
+    visible = 4 if repl == "partial" else 0
+
+    def label(t, v):
+        if t not in PARTIAL_TYPES:
+            return f"{char * 5}@{char * 3}.{char * 2}" if t == "EMAIL" else char * 5
+        return masked(v, char, visible if sum(c.isalnum() for c in v) >= 8 else 0)
+    return label
 
 
 def restore(text: str, tokens: dict[str, str]) -> str:

@@ -104,7 +104,8 @@ test("dates of birth are found only when asked for", async () => {
 
 test("mask and partial take a mask character", async () => {
   const [[m]] = await run(context([{}], params({ text: "mail jan@example.nl", replacement: "mask", options: { maskChar: "#" } })));
-  assert.equal(m.json.redacted, "mail ###@#######.##");
+  // An address is a fixed shape, whatever its length (rules-engine#293).
+  assert.equal(m.json.redacted, "mail #####@###.##");
   const [[p]] = await run(context([{}], params({ text: `IBAN ${IBAN}`, replacement: "partial", options: { maskChar: "•" } })));
   assert.equal(p.json.redacted, "IBAN •••• •••• •••• ••43 00");
 });

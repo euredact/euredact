@@ -179,7 +179,7 @@ The three output styles are mutually exclusive in practice — pick at most one.
 | `tokenize` | `False` | Replace each value with a reversible token (`EMAIL_K7Q2`) and return the token → value mapping in `result.tokens`; pass it to [`restore()`](#euredactrestore). Tokens are unique to the **call**, so nothing is retained. Cannot be combined with `referential_integrity`. See [Reversible tokenization](#reversible-tokenization). |
 | `token_key` | `None` | With `tokenize=True`: a secret (`str` or `bytes`, at least 16 bytes) that makes each token **derived** rather than random, the same for the same value in every call and in both SDKs. Raises without `tokenize`. See [Keyed tokens](#keyed-tokens-the-same-token-in-every-call). |
 | `group_names` | `True` | With `tokenize=True` in cloud mode: one person's names share one id, a letter per form. `False` gives each exact text its own token. Raises without `tokenize`. See [One person, one id](#one-person-one-id). |
-| `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (every letter and digit replaced by `mask_char`, separators kept) or `"partial"` (as `"mask"`, showing the last four of a value with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
+| `mask_style` | `"label"` | What replaces a value: `"label"` (`[EMAIL]`), `"mask"` (an identifier such as a card, account, phone or ID number in its own format with every letter and digit replaced by `mask_char`; any other value as `*****`, or `*****@***.**` for an e-mail address) or `"partial"` (as `"mask"`, showing the last four of an identifier with at least eight letters and digits). Not reversible; not with `tokenize` or `referential_integrity`. See [Masking style](#masking-style). |
 | `mask_char` | `"*"` | The character `"mask"` and `"partial"` write. |
 | `replacement` | `None` | A function of the `Detection` returning the text to write in its place; overrides `mask_style` and disables the cache. |
 | `allowlist` | `None` | Values never to redact, matched whole and case-insensitively, merged with the instance's list. Structured identifiers (IBAN, phone, VAT, …) also match across spacing and hyphenation. Applies to cloud-tier types too. See [Allowlist](#allowlist). |
@@ -2104,20 +2104,24 @@ account), mask it in place instead:
 ```python
 doc = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel."
 euredact.redact(doc, countries=["BE"], mask_style="mask").redacted_text
-# 'IBAN **** **** **** ****, mail ***@*******.**, postcode **** Brussel.'
+# 'IBAN **** **** **** ****, mail *****@***.**, postcode ***** Brussel.'
 euredact.redact(doc, countries=["BE"], mask_style="partial").redacted_text
-# 'IBAN **** **** **** 7034, mail ***@*****le.be, postcode **** Brussel.'
+# 'IBAN **** **** **** 7034, mail *****@***.**, postcode ***** Brussel.'
 euredact.redact(doc, countries=["BE"], replacement=lambda d: f"<{d.entity_type.value.lower()}>").redacted_text
 # 'IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel.'
 ```
 
-- **`"mask"`** replaces every letter and digit with `mask_char` (`"*"` by
-  default; `"█"` works too) and keeps spaces and punctuation, so the shape
-  stays readable.
-- **`"partial"`** shows the last four letters or digits, and only of a value
-  that has at least eight: a postcode or a short code is masked whole. It shows
-  the end of *every* type, an e-mail address's domain included, so it suits
-  identifiers better than names.
+- **`"mask"`** masks an identifier in its own format: every letter and digit
+  becomes `mask_char` (`"*"` by default; `"█"` works too), spaces and punctuation
+  stay, so `**** **** **** ****` still reads as an IBAN. The identifiers are:
+  card, bank account, IBAN, phone, national ID, social-security, tax and VAT numbers, passport, driving licence, residence permit, health insurance, healthcare provider and company numbers, internal IDs, IMEI and VIN. Every other value becomes a fixed shape that tells nothing of its
+  length: `*****`, or `*****@***.**` for an e-mail address. A name, an
+  address, a postcode or a custom type is `*****`, whatever its length
+  (rules-engine#293).
+- **`"partial"`** is `"mask"` showing the last four letters or digits of an
+  identifier that has at least eight, the ending people print to recognise a
+  card or an account. Every other value is the same fixed shape as under
+  `"mask"`.
 - **`replacement`** is your own function of the `Detection`; it must return
   text, and overrides `mask_style`. Its results are never cached, since it may
   not be deterministic.

@@ -920,10 +920,25 @@ function applyAllowPatterns(
 }
 
 const MASK_STYLES = ["label", "mask", "partial"];
-/** How many letters and digits "partial" shows, and how many a value must have
- *  for any to be shown: a four-digit postcode is masked whole. */
+/** How many letters and digits "partial" shows of an identifier, and how many
+ *  it must have for any to be shown. */
 const PARTIAL_VISIBLE = 4;
 const PARTIAL_MINIMUM = 8;
+/** Identifiers: the types "mask" and "partial" mask in their own format, and
+ *  whose last four "partial" shows, as a card's or an account's ending is
+ *  printed so people can recognise it. Every other value is masked as a fixed
+ *  shape that tells nothing of its length (rules-engine#293). */
+const IDENTIFIER_TYPES = new Set([
+  "CREDIT_CARD", "BANK_ACCOUNT", "IBAN", "PHONE", "NATIONAL_ID", "SSN", "TAX_ID",
+  "VAT", "PASSPORT", "DRIVERS_LICENSE", "RESIDENCE_PERMIT", "HEALTH_INSURANCE",
+  "HEALTHCARE_PROVIDER", "CHAMBER_OF_COMMERCE", "INTERNAL_ID", "IMEI", "VIN",
+]);
+
+/** A value that is no identifier, masked as a fixed shape: `*****`, or
+ *  `*****@***.**` for an e-mail address, whatever its length. */
+function maskedWhole(kind: string, c: string): string {
+  return kind === "EMAIL" ? `${c.repeat(5)}@${c.repeat(3)}.${c.repeat(2)}` : c.repeat(5);
+}
 const ALNUM = /[\p{L}\p{N}]/u;
 
 function countAlnum(value: string): number {
@@ -1191,11 +1206,13 @@ export interface RedactOptions {
   excludeTypes?: string[] | null;
   /**
    * What replaces a detected value: `"label"` (the default, `[EMAIL]`),
-   * `"mask"` (every letter and digit replaced by `maskChar`, separators kept:
-   * `**** **** ****`) or `"partial"` (as `"mask"`, showing the last four letters
-   * or digits of a value that has at least eight: `**** **** **** 7034`). Not
-   * reversible; cannot be combined with `tokenize` or `referentialIntegrity`
-   * (rules-engine#218).
+   * `"mask"` (an identifier, such as a card, account, phone or ID number, in its
+   * own format with every letter and digit replaced by `maskChar`:
+   * `**** **** ****`; any other value as `*****`, or `*****@***.**` for an
+   * e-mail address, whatever its length) or `"partial"` (as `"mask"`, showing
+   * the last four letters or digits of an identifier that has at least eight:
+   * `**** **** **** 7034`). Not reversible; cannot be combined with `tokenize`
+   * or `referentialIntegrity` (rules-engine#218, #293).
    */
   maskStyle?: "label" | "mask" | "partial" | null;
   /** The character `"mask"` and `"partial"` write; default `"*"`. */
@@ -1403,10 +1420,15 @@ export class EuRedact {
       masking = null;
     } else {
       const c = char ?? "*";
-      masking = style === "mask"
-        ? { labelFor: (_det, value) => maskedValue(value, c, 0), key: `mask:${c}` }
-        : { labelFor: (_det, value) => maskedValue(value, c, countAlnum(value) >= PARTIAL_MINIMUM ? PARTIAL_VISIBLE : 0),
-            key: `partial:${c}` };
+      const visible = style === "partial" ? PARTIAL_VISIBLE : 0;
+      masking = {
+        labelFor: (det, value) => {
+          const kind = String(det.entityType);
+          if (!IDENTIFIER_TYPES.has(kind)) return maskedWhole(kind, c);
+          return maskedValue(value, c, countAlnum(value) >= PARTIAL_MINIMUM ? visible : 0);
+        },
+        key: `${style}:${c}`,
+      };
     }
     if (masking !== null && (options.tokenize || options.referentialIntegrity)) {
       throw new Error("maskStyle and replacement choose the replacement themselves; "
