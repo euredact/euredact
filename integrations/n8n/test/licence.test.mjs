@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { pkg } from "./helpers.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const gleif = read("../../../euredact-ts/src/rules/bicGleif.ts");
+const gleif = read("../vendor/euredact-ts/src/rules/bicGleif.ts");
 const NOTICE = JSON.parse(gleif.match(/^export const NOTICE = (".*");$/m)[1]);
 const VERSION = JSON.parse(gleif.match(/^export const VERSION = (".*");$/m)[1]);
 const LICENSE = read("../LICENSE");

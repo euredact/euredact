@@ -15,7 +15,7 @@ import { test } from "node:test";
 
 import { context, params, run, service } from "./helpers.mjs";
 
-const VECTORS = JSON.parse(readFileSync(new URL("../../../conformance/vectors.json", import.meta.url), "utf8")).cases;
+const VECTORS = JSON.parse(readFileSync(new URL("../vendor/conformance/vectors.json", import.meta.url), "utf8")).cases;
 const UNSUPPORTED = ["allowlistDomains", "allowPatterns"];
 
 function unsupported(v) {

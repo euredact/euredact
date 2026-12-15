@@ -21,6 +21,11 @@ release is named with it, since detection changes arrive through it.
 
 ### Changed
 
+- **Its own repository** *(rules-engine#285)*. The node is published from
+  github.com/euredact/n8n-nodes-euredact, laid out as n8n's starter is, as
+  n8n's verification asks. It is still developed in the euRedact monorepo and
+  exported there, with the core files it compiles in under `vendor/`. n8n's
+  linter (`n8n-node lint`) passes in strict mode.
 - **Countries is an option** *(rules-engine#277)*. It is under **Options** in
   every mode, not a field of its own, as n8n's linter asks of any field that is
   not required, and it is optional in every mode.

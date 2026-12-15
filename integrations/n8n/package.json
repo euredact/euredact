@@ -17,14 +17,17 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/euredact/euredact.git",
-    "directory": "integrations/n8n"
+    "url": "git+https://github.com/euredact/n8n-nodes-euredact.git"
+  },
+  "bugs": {
+    "url": "https://github.com/euredact/n8n-nodes-euredact/issues"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "node scripts/build.mjs && node --test test/*.test.mjs",
     "scan": "npx -y @n8n/scan-community-package@1.6.1 .",
+    "lint": "n8n-node lint",
     "e2e": "python3 e2e/run.py"
   },
   "files": [
