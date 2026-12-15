@@ -213,7 +213,9 @@ current n8n release meets.
 This repository, github.com/euredact/n8n-nodes-euredact, is where the node is
 published from: a tag `vX.Y.Z` runs `.github/workflows/publish.yml`. The node is
 developed in the euRedact monorepo, under `integrations/n8n`, and exported here
-by its `scripts/export.sh`. At build time it compiles in the euRedact core from
+by its `scripts/export.sh`. A release is a tag `n8n-vX.Y.Z` in the monorepo:
+its workflow `n8n-release.yml` exports the node here, pushes `main` and the tag
+`vX.Y.Z`, and that tag publishes it. At build time it compiles in the euRedact core from
 `vendor/euredact-ts/src`: the files the node uses, copied from the monorepo
 (see `vendor/README.md`).
 

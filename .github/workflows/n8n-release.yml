@@ -1,0 +1,92 @@
+name: Release n8n node
+
+# n8n-nodes-euredact is published from its own repository,
+# github.com/euredact/n8n-nodes-euredact, which n8n's verification asks for.
+# The node is developed here, in integrations/n8n. This workflow exports it
+# there (rules-engine#285, #289).
+#
+# On a tag `n8n-vX.Y.Z` (the commit whose integrations/n8n/package.json
+# declares X.Y.Z), or by hand from the Actions tab, it:
+# 1. runs integrations/n8n/scripts/export.sh into a checkout of that
+#    repository: tests, n8n's linter in strict mode, n8n's scanner;
+# 2. commits and pushes its main;
+# 3. with a version, pushes the tag vX.Y.Z there. That repository's own
+#    publish.yml then publishes to npm with provenance, after its `release`
+#    environment's reviewers approve.
+#
+# The deploy key N8N_REPO_DEPLOY_KEY is the write key of n8n-nodes-euredact
+# only; it is a secret of this repository's `release` environment, so a run
+# waits for its reviewers before it can push. Its pushes, unlike
+# GITHUB_TOKEN's, start workflows there and may change workflow files.
+on:
+  push:
+    tags: ["n8n-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to tag and publish, e.g. 0.1.3. Empty: export and push main only."
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
+        with:
+          path: monorepo
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
+        with:
+          repository: euredact/n8n-nodes-euredact
+          ssh-key: ${{ secrets.N8N_REPO_DEPLOY_KEY }}
+          path: n8n-nodes-euredact
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5
+        with:
+          node-version: 26
+      - name: The version to release, and that it is the one package.json declares
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          declared=$(node -p "require('./monorepo/integrations/n8n/package.json').version")
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            want="${GITHUB_REF_NAME#n8n-v}"
+          else
+            want="${INPUT_VERSION}"
+          fi
+          if [ -n "$want" ] && [ "$want" != "$declared" ]; then
+            echo "release $want, but integrations/n8n/package.json declares $declared"; exit 1
+          fi
+          if [ -n "$want" ] && git -C n8n-nodes-euredact rev-parse -q --verify "refs/tags/v$want" >/dev/null; then
+            echo "n8n-nodes-euredact already has the tag v$want"; exit 1
+          fi
+          echo "version=$want" >> "$GITHUB_OUTPUT"
+      - name: Export
+        run: monorepo/integrations/n8n/scripts/export.sh n8n-nodes-euredact
+      - name: Commit, push, and tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        working-directory: n8n-nodes-euredact
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          source=$(git -C ../monorepo rev-parse HEAD)
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing changed since the last export"
+          else
+            git commit -q -m "n8n-nodes-euredact${VERSION:+ $VERSION}, from euredact/rules-engine ${source}"
+            git push origin HEAD:main
+          fi
+          if [ -n "$VERSION" ]; then
+            git tag -a "v$VERSION" -m "n8n-nodes-euredact $VERSION, from euredact/rules-engine ${source}"
+            git push origin "v$VERSION"
+          fi

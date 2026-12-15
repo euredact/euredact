@@ -18,6 +18,8 @@
 set -euo pipefail
 
 dest=${1:?usage: export.sh <checkout of n8n-nodes-euredact>}
+# Absolute: the checks below run from inside it.
+dest=$(cd "$dest" && pwd)
 here=$(cd "$(dirname "$0")/.." && pwd)
 monorepo=$(cd "$here/../.." && pwd)
 

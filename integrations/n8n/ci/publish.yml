@@ -7,7 +7,8 @@ name: Publish
 # and reaches this repository as .github/workflows/publish.yml through
 # scripts/export.sh (rules-engine#285). Change it there, not here.
 #
-# Triggered by a tag `vX.Y.Z` on the commit whose package.json declares X.Y.Z.
+# Triggered by a tag `vX.Y.Z` on the commit whose package.json declares X.Y.Z,
+# which the monorepo's n8n-release.yml pushes after exporting (rules-engine#289).
 # workflow_dispatch republishes from a branch.
 on:
   push:
