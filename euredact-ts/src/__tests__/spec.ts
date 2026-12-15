@@ -599,10 +599,11 @@ test("custom patterns: listed in order, removed by name (rules-engine#223)", () 
 
 const MDOC = "IBAN BE68 5390 0754 7034, mail jan@example.be, postcode 1000 Brussel.";
 
-// The e-mail address is masked whole: its tail gives part of it away (rules-engine#293).
+// The e-mail address and the postcode are no identifiers: a fixed shape each,
+// whatever their length (rules-engine#293).
 test("maskStyle: partial shows the last four of a long identifier only", () =>
   assert.equal(new EuRedact().redact(MDOC, { countries: ["BE"], maskStyle: "partial" }).redactedText,
-    "IBAN **** **** **** 7034, mail ***@*******.**, postcode **** Brussel."));
+    "IBAN **** **** **** 7034, mail *****@***.**, postcode ***** Brussel."));
 test("maskStyle: a replacement function gets the detection", () =>
   assert.equal(new EuRedact().redact(MDOC, { countries: ["BE"], replacement: (d) => `<${String(d.entityType).toLowerCase()}>` }).redactedText,
     "IBAN <bank_account>, mail <email>, postcode <postal_code> Brussel."));

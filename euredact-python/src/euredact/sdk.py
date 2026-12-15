@@ -54,19 +54,27 @@ _SENSITIVE_TYPES = frozenset({"MEDICAL_CONDITION", "SENSITIVE_ATTRIBUTE", "BIOME
 
 
 _MASK_STYLES = ("label", "mask", "partial")
-#: How many letters and digits "partial" shows, and how many a value must
-#: have for any to be shown: a four-digit postcode is masked whole.
+#: How many letters and digits "partial" shows of an identifier, and how many
+#: it must have for any to be shown.
 _PARTIAL_VISIBLE = 4
 _PARTIAL_MINIMUM = 8
-#: The types whose last four "partial" shows: identifiers whose ending is
-#: routinely printed so people can recognise them (a card's, an account's).
-#: Every other type, a name, an e-mail address, a custom type, is masked whole:
-#: the tail of a name gives part of it away (rules-engine#293).
-_PARTIAL_TYPES = frozenset({
+#: Identifiers: the types "mask" and "partial" mask in their own format, and
+#: whose last four "partial" shows, as a card's or an account's ending is
+#: printed so people can recognise it. Every other value is masked as a fixed
+#: shape that tells nothing of its length (rules-engine#293).
+_IDENTIFIER_TYPES = frozenset({
     "CREDIT_CARD", "BANK_ACCOUNT", "IBAN", "PHONE", "NATIONAL_ID", "SSN", "TAX_ID",
     "VAT", "PASSPORT", "DRIVERS_LICENSE", "RESIDENCE_PERMIT", "HEALTH_INSURANCE",
     "HEALTHCARE_PROVIDER", "CHAMBER_OF_COMMERCE", "INTERNAL_ID", "IMEI", "VIN",
 })
+
+
+def _masked_whole(kind: object, char: str) -> str:
+    """A value that is no identifier, masked as a fixed shape: ``*****``, or
+    ``*****@***.**`` for an e-mail address, whatever its length."""
+    if kind == "EMAIL":
+        return f"{char * 5}@{char * 3}.{char * 2}"
+    return char * 5
 
 
 def _check_masking(mask_style: object, mask_char: object, replacement: object) -> None:
@@ -122,14 +130,15 @@ def _masker(
     if mask_style in (None, "label"):
         return None
     char = mask_char or "*"
-    if mask_style == "mask":
-        return _Masking(lambda _det, value: _masked(value, char, 0), f"mask:{char}")
-    def partial(det: Detection, value: str) -> str:
+    visible = _PARTIAL_VISIBLE if mask_style == "partial" else 0
+
+    def label(det: Detection, value: str) -> str:
         kind = getattr(det.entity_type, "value", det.entity_type)
-        shown = (kind in _PARTIAL_TYPES
-                 and sum(c.isalnum() for c in value) >= _PARTIAL_MINIMUM)
-        return _masked(value, char, _PARTIAL_VISIBLE if shown else 0)
-    return _Masking(partial, f"partial:{char}")
+        if kind not in _IDENTIFIER_TYPES:
+            return _masked_whole(kind, char)
+        shown = sum(c.isalnum() for c in value) >= _PARTIAL_MINIMUM
+        return _masked(value, char, visible if shown else 0)
+    return _Masking(label, f"{mask_style}:{char}")
 
 
 def _region_label_source(region: list[Detection], start: int, end: int) -> Detection:
@@ -1339,13 +1348,15 @@ class EuRedact:
                 the text sent to the service -- this decides what comes back,
                 not what may leave.
             mask_style: What replaces a detected value: ``"label"`` (the
-                default, ``[EMAIL]``), ``"mask"`` (every letter and digit
-                replaced by *mask_char*, separators kept: ``**** **** ****``)
-                or ``"partial"`` (as ``"mask"``, showing the last four letters
-                or digits of an identifier that has at least eight:
-                ``BE** **** **** 7034``; a card, account, phone or ID number,
-                not a name or an e-mail address, which are masked whole). Not reversible; cannot be combined
-                with *tokenize* or *referential_integrity* (rules-engine#218).
+                default, ``[EMAIL]``), ``"mask"`` (an identifier, such as a
+                card, account, phone or ID number, in its own format with every
+                letter and digit replaced by *mask_char*: ``**** **** ****``;
+                any other value as ``*****``, or ``*****@***.**`` for an e-mail
+                address, whatever its length) or ``"partial"`` (as ``"mask"``,
+                showing the last four letters or digits of an identifier that
+                has at least eight: ``BE** **** **** 7034``). Not reversible;
+                cannot be combined with *tokenize* or *referential_integrity*
+                (rules-engine#218, #293).
             mask_char: The character ``"mask"`` and ``"partial"`` write;
                 default ``"*"``.
             replacement: A function of the :class:`Detection` returning the
