@@ -11,7 +11,17 @@ export function uuid(): string {
   return randomUUID();
 }
 
+function notBundled(): Promise<never> {
+  return Promise.reject(new Error("the n8n node sends through its own transport; CloudClient is not bundled"));
+}
+
 export class CloudClient {
+  // The transport's two methods, typed for sdk.ts, which the node's own
+  // repository typechecks against this file (rules-engine#285). Never reached:
+  // the constructor throws.
+  redact: (...args: unknown[]) => Promise<never> = notBundled;
+  groupPeople: (...args: unknown[]) => Promise<never> = notBundled;
+
   constructor() {
     throw new Error("the n8n node sends through its own transport; CloudClient is not bundled");
   }

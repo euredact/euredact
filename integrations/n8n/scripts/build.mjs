@@ -1,7 +1,7 @@
 // Builds the node into dist/ with the euRedact core bundled in.
 //
 // n8n Cloud accepts only community nodes without runtime dependencies, so the
-// rules engine from ../../euredact-ts/src is compiled into each entry point
+// rules engine from vendor/euredact-ts/src is compiled into each entry point
 // rather than depended on. Two of its modules are swapped for build-time
 // substitutes (scripts/shims/), because the n8n scanner lints every .js file in
 // the package and forbids what they use (rules-engine#242):
@@ -24,13 +24,17 @@
 // bundled. LICENSE carries the same text (scripts/refresh_bic_registry.py).
 
 import { build } from "esbuild";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
-const core = resolve(root, "../../euredact-ts/src");
+// The core's sources: in the euRedact monorepo a symlink to euredact-ts/src, in
+// the node's own repository the files the node uses (scripts/export.sh,
+// rules-engine#285). esbuild resolves symlinks, so the shims are matched on the
+// real path.
+const core = realpathSync(resolve(root, "vendor/euredact-ts/src"));
 const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 
 const SHIMS = [

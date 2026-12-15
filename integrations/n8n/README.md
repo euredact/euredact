@@ -210,14 +210,19 @@ current n8n release meets.
 
 ## Development
 
-The node lives in the euRedact rules-engine repository, under
-`integrations/n8n`, and bundles the core from `euredact-ts/src` at build time:
+This repository, github.com/euredact/n8n-nodes-euredact, is where the node is
+published from: a tag `vX.Y.Z` runs `.github/workflows/publish.yml`. The node is
+developed in the euRedact monorepo, under `integrations/n8n`, and exported here
+by its `scripts/export.sh`. At build time it compiles in the euRedact core from
+`vendor/euredact-ts/src`: the files the node uses, copied from the monorepo
+(see `vendor/README.md`).
 
 ```bash
-npm install
+npm ci
 npm run typecheck
 npm test        # builds dist/ and runs every unit suite on it (below)
 npm run scan    # n8n's community-package scanner on this directory
+npm install --no-save @n8n/node-cli@1.5.6 && npm run lint   # n8n's linter
 npm run e2e     # the node in a real n8n (Docker), against a local fake gateway
 ```
 

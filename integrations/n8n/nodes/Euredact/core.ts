@@ -5,8 +5,8 @@
  * which would pull in the fetch-based cloud clients (rules-engine#242).
  */
 
-export { EuRedact, restore, type CloudTransport, type RestoreSource } from "../../../../euredact-ts/src/sdk";
-export { EntityType, type Detection, type Person, type RedactResult, type Review } from "../../../../euredact-ts/src/types";
+export { EuRedact, restore, type CloudTransport, type RestoreSource } from "../../vendor/euredact-ts/src/sdk";
+export { EntityType, type Detection, type Person, type RedactResult, type Review } from "../../vendor/euredact-ts/src/types";
 export {
   CloudError,
   InferenceFailedError,
@@ -14,7 +14,7 @@ export {
   QuotaExceededError,
   RateLimitedError,
   TooLargeError,
-} from "../../../../euredact-ts/src/cloud/errors";
+} from "../../vendor/euredact-ts/src/cloud/errors";
 export {
   cloudErrorFor,
   failedJobError,
@@ -24,5 +24,5 @@ export {
   type Grouping,
   toResult,
   type WireResult,
-} from "../../../../euredact-ts/src/cloud/wire";
-export { VERSION as SDK_VERSION } from "../../../../euredact-ts/src/version";
+} from "../../vendor/euredact-ts/src/cloud/wire";
+export { VERSION as SDK_VERSION } from "../../vendor/euredact-ts/src/version";

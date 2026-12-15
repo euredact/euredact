@@ -1,0 +1,61 @@
+name: Publish
+
+# n8n-nodes-euredact, published to npm with a provenance statement, which n8n
+# needs to verify a community node.
+#
+# This file lives in the euRedact monorepo as integrations/n8n/ci/publish.yml
+# and reaches this repository as .github/workflows/publish.yml through
+# scripts/export.sh (rules-engine#285). Change it there, not here.
+#
+# Triggered by a tag `vX.Y.Z` on the commit whose package.json declares X.Y.Z.
+# workflow_dispatch republishes from a branch.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # The job waits for the environment's reviewers. The npm trusted publisher
+    # for n8n-nodes-euredact must name this repository, this workflow file and
+    # environment "release".
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      # OIDC trusted publishing needs npm 11+.
+      - run: npm install -g npm@11.6.2
+      - run: npm ci
+      - name: The tag names the version package.json declares
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          test "${GITHUB_REF_NAME}" = "v${version}" || {
+            echo "tag ${GITHUB_REF_NAME} does not match package.json version ${version}"; exit 1; }
+      - run: npm run typecheck
+      # Builds dist/ with the bundled core and runs the node on it.
+      - run: npm test
+      # n8n's linter, with its default configuration (eslint.config.mjs). The
+      # CLI is installed for this step only: it is not a devDependency.
+      - run: npm install --no-save @n8n/node-cli@1.5.6 && npx n8n-node lint
+      # n8n's own scanner, on exactly what is about to be published.
+      - run: npx -y @n8n/scan-community-package@1.6.1 .
+      - name: Publish to npm unless the version is already there
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          if npm view "n8n-nodes-euredact@${version}" version >/dev/null 2>&1; then
+            echo "n8n-nodes-euredact@${version} is already on the registry; skipping publish."
+          else
+            npm publish --access public --provenance
+          fi
