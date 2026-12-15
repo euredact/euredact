@@ -714,8 +714,20 @@ says "she" or a surname has less to go on than the whole letter; how much that
 costs has not been measured yet. Cut at your document's real boundaries with
 `splitter` where it has them.
 
-Options the service cannot honour reject rather than being ignored: no
-`countries` (cloud mode needs at least one; several are fine, rules-engine#209),
+`countries` takes one country, several (at most 16, rules-engine#209), or none.
+With none, the local pass runs every country's patterns, as local mode does,
+and the request carries the countries it inferred from the original text,
+strongest first, at most 16: the masked text leaves the service little to
+infer from. If it inferred none, the request carries no country and the
+service infers its own (rules-engine#279). Inferred countries go with
+`"countries_inferred": true`, so the service records them as inferred, not
+declared; a `cloudClient` transport that ignores `countriesInferred` sends the countries
+without the flag. A country you give always wins.
+The result's `inferredCountries` is the SDK's own inference. `CloudClient.redact(text)`, which has
+no local pass, sends no country when given none; its result carries the
+service's `inferredCountries`, `[code, score]` pairs strongest first.
+
+Options the service cannot honour reject rather than being ignored:
 `countryHint`, `context`/`chunkOffset` and `referentialIntegrity`.
 `tokenize`, `allowlist` and `allowlistDomains` are honoured: the SDK applies
 them locally, after the response, to its own spans and the service's.
@@ -1241,7 +1253,7 @@ try {
   key you hold.
 - **Limits** checked before anything is masked or uploaded: 5,000 documents,
   unique `customId`s of 1-64 characters from `A-Z a-z 0-9 _ . : -` (the
-  gateway's rule, exported as `CUSTOM_ID`), one to 16 countries each, a 128 MB body. The 5,000-token limit
+  gateway's rule, exported as `CUSTOM_ID`), up to 16 countries each (none: the service infers them), a 128 MB body. The 5,000-token limit
   per document is **not** checked by the SDK: it is counted by the model's
   tokenizer on the gateway. A document over it comes back as `too_long`, whose
   message says so; split it and submit the parts.

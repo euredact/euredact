@@ -126,6 +126,19 @@ test("what is sent is what cloud mode sends", async () => {
   assert.equal(gateway.uploaded[0].text, maskForCloud(TEXT, local.detections)[0]);
 });
 
+test("a document without a country is sent with the ones inferred", async () => {
+  // As in cloud mode (rules-engine#279): the countries the local pass inferred;
+  // with none inferred, no field, and the service infers its own.
+  const { gateway, batches } = setup();
+  await batches.create([{ customId: "doc-0", text: TEXT }, { customId: "doc-1", text: "Jan Peeters belde over de bestelling." }]);
+  const [inferred, nothing] = gateway.uploaded;
+  assert.deepEqual(inferred.countries, ["BE"]);
+  assert.equal(inferred.countries_inferred, true);
+  const local = new EuRedact().redact(TEXT, { detectDates: true, cache: false });
+  assert.equal(inferred.text, maskForCloud(TEXT, local.detections)[0]);
+  assert.ok(!("countries" in nothing) && !("country" in nothing) && !("countries_inferred" in nothing));
+});
+
 test("works without a global crypto, as on Node 18 (rules-engine#196)", async () => {
   // In an ES module on Node < 19 the global does not exist; 1.0.0 called
   // crypto.randomUUID() there and every batch call threw ReferenceError.
@@ -154,8 +167,7 @@ test("works without a global crypto, as on Node 18 (rules-engine#196)", async ()
 for (const [name, input, message] of [
   ["duplicate", [{ customId: "a", text: "x", countries: ["BE"] }, { customId: "a", text: "x", countries: ["BE"] }], /duplicate customId/],
   ["long id", [{ customId: "a".repeat(65), text: "x", countries: ["BE"] }], /customId must be 1-64 characters/],
-  ["no country", [{ customId: "a", text: "x" }], /one country or up to 16/],
-  ["seventeen countries", [{ customId: "a", text: "x", countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }], /one country or up to 16/],
+  ["seventeen countries", [{ customId: "a", text: "x", countries: Array.from({ length: 17 }, (_, i) => `C${i}`) }], /at most 16 countries/],
   ["empty", [], /at least one document/],
 ] as const) {
   test(`limits are checked before anything is sent: ${name}`, async () => {
@@ -171,6 +183,7 @@ test("a document may name several countries", async () => {
   const { gateway, batches } = setup();
   await batches.create([{ customId: "a", text: TEXT, countries: ["be", "NL", "BE"] }]);
   assert.deepEqual(gateway.uploaded[0].countries, ["BE", "NL"]);
+  assert.ok(!("countries_inferred" in gateway.uploaded[0]));
 });
 
 test("more than the document limit is refused", async () => {

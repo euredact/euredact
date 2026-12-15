@@ -66,8 +66,8 @@ export interface Cipher {
 export interface BatchDocument {
   customId: string;
   text: string;
-  /** Exactly one, as in cloud mode. */
-  countries: string[];
+  /** One, several (at most 16), or none for the service to infer, as in cloud mode. */
+  countries?: string[];
   language?: string;
 }
 
@@ -344,10 +344,11 @@ export class Batches {
       }
       seen.add(customId);
       if (typeof doc.text !== "string") throw new BatchError(`document ${number}: text must be a string`);
-      // One country or several, as in cloud mode (rules-engine#209).
+      // One country, several, or none for the service to infer, as in cloud
+      // mode (rules-engine#209, rules-engine#279).
       const countries = [...new Set((doc.countries ?? []).map(c => String(c).trim().toUpperCase()))];
-      if (countries.length < 1 || countries.length > MAX_COUNTRIES) {
-        throw new BatchError(`document ${number}: one country or up to ${MAX_COUNTRIES} are needed, as in cloud mode`);
+      if (countries.length > MAX_COUNTRIES) {
+        throw new BatchError(`document ${number}: at most ${MAX_COUNTRIES} countries, as in cloud mode`);
       }
       checked.push({ customId, text: doc.text, countries, language: doc.language ?? "" });
     });
@@ -358,9 +359,15 @@ export class Batches {
     for (const { customId, text, countries, language } of checked) {
       // The same local pass as redactAsync(..., { mode: "cloud" }): dates on, no
       // allowlist, no tokens. What is sent is what cloud mode would send.
-      const local = engine.redact(text, { countries, detectDates: true, cache: false });
+      const local = engine.redact(text, { countries: countries.length > 0 ? countries : null, detectDates: true, cache: false });
       const [masked] = maskForCloud(text, local.detections);
-      const line: Record<string, unknown> = { custom_id: customId, text: masked, countries };
+      const line: Record<string, unknown> = { custom_id: customId, text: masked };
+      // Without countries, the ones the local pass inferred, as in cloud mode;
+      // none inferred, no field (rules-engine#279).
+      const sent = countries.length > 0 ? countries : local.inferredCountries.map(([code]) => code).slice(0, MAX_COUNTRIES);
+      if (sent.length > 0) line.countries = sent;
+      // So the service stores them as inferred (rules-engine#279).
+      if (sent.length > 0 && countries.length === 0) line.countries_inferred = true;
       if (language) line.language = language;
       lines.push(JSON.stringify(line));
       const cp = utf16ToCodePoints(text);

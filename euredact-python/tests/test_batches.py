@@ -110,6 +110,7 @@ def test_only_masked_text_is_uploaded(batches, gateway):
     body = gateway.raw_bodies[0].decode()
     assert IBAN not in body and "[BANK_ACCOUNT]" in body
     assert gateway.uploaded[0]["countries"] == ["BE"]
+    assert "countries_inferred" not in gateway.uploaded[0]
 
 
 def test_the_local_file_is_private_and_holds_what_mapping_needs(batches, tmp_path):
@@ -130,11 +131,26 @@ def test_what_is_sent_is_what_cloud_mode_sends(batches, gateway):
     assert gateway.uploaded[0]["text"] == _mask_for_cloud(TEXT, local.detections)[0]
 
 
+def test_a_document_without_a_country_is_sent_with_the_ones_inferred(batches, gateway):
+    """As in cloud mode (rules-engine#279): the local pass runs every
+    country's patterns and sends the countries it inferred; with none
+    inferred, no field, and the service infers its own."""
+    from euredact.sdk import EuRedact, _mask_for_cloud
+    batches.create([{"custom_id": "doc-0", "text": TEXT},
+                    {"custom_id": "doc-1", "text": "Jan Peeters belde over de bestelling."}])
+    inferred, nothing = gateway.uploaded
+    assert inferred["countries"] == ["BE"] and "country" not in inferred
+    assert inferred["countries_inferred"] is True
+    local = EuRedact().redact(TEXT, detect_dates=True, cache=False)
+    assert inferred["text"] == _mask_for_cloud(TEXT, local.detections)[0]
+    assert "countries" not in nothing and "country" not in nothing
+    assert "countries_inferred" not in nothing
+
+
 @pytest.mark.parametrize("docs,message", [
     ([{"custom_id": "a", "text": "x", "countries": ["BE"]}] * 2, "duplicate custom_id"),
     ([{"custom_id": "a" * 65, "text": "x", "countries": ["BE"]}], "custom_id must be 1-64 characters"),
-    ([{"custom_id": "a", "text": "x"}], "one country or up to 16"),
-    ([{"custom_id": "a", "text": "x", "countries": [f"C{i}" for i in range(17)]}], "one country or up to 16"),
+    ([{"custom_id": "a", "text": "x", "countries": [f"C{i}" for i in range(17)]}], "at most 16 countries"),
     ([{"text": "x", "countries": ["BE"]}], "custom_id must be 1-64 characters"),
     ([], "at least one document"),
 ])

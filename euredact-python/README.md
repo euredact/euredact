@@ -1239,8 +1239,20 @@ subclass `RateLimitedError` (429 from the rate limit, after retries);
 `TooLargeError` (413, oversized input with `chunking="off"`); `NotFoundError` (404); `ResultExpiredError` (410); and `CloudError` for
 the rest, with `status` and `detail`.
 
-Options the service cannot honour raise rather than being ignored: no
-`countries` (cloud mode needs at least one; several are fine, rules-engine#209),
+`countries` takes one country, several (at most 16, rules-engine#209), or none.
+With none, the local pass runs every country's patterns, as local mode does,
+and the request carries the countries it inferred from the original text,
+strongest first, at most 16: the masked text leaves the service little to
+infer from. If it inferred none, the request carries no country and the
+service infers its own (rules-engine#279). Inferred countries go with
+`"countries_inferred": true`, so the service records them as inferred, not
+declared; a `cloud_client` that does not take `countries_inferred` gets the countries
+without the flag. A country you give always wins.
+The result's `inferred_countries` is the SDK's own inference. `CloudClient.redact(text)`, which has
+no local pass, sends no country when given none; its result carries the
+service's `inferred_countries`, `[code, score]` pairs strongest first.
+
+Options the service cannot honour raise rather than being ignored:
 `country_hint`, `context`/`chunk_offset` and `referential_integrity`. `tokenize`, `allowlist` and `allowlist_domains` are honoured: the SDK applies them to
 the spans the service returns and rebuilds the text from those.
 
@@ -1331,8 +1343,8 @@ except CloudError as exc:
   off the event loop.
 - **Limits** checked before anything is masked or uploaded: at most 5,000
   documents, unique `custom_id`s of 1-64 characters from `A-Z a-z 0-9 _ . : -`
-  (the gateway's rule, `euredact.cloud.batches.CUSTOM_ID`), one to 16 countries
-  per document, and a 128 MB body. The 5,000-token limit per document is **not** checked by the
+  (the gateway's rule, `euredact.cloud.batches.CUSTOM_ID`), up to 16 countries
+  per document (none: the service infers them), and a 128 MB body. The 5,000-token limit per document is **not** checked by the
   SDK: it is counted by the model's tokenizer on the gateway, which the SDK does
   not have, and no character count decides it reliably. A document over it
   comes back as an error with code `too_long`, whose message says so; split
