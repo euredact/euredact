@@ -1111,6 +1111,11 @@ def restore(text: str, tokens: Mapping[str, str] | RedactResult) -> str:
     - its :attr:`RedactResult.tokens` alone, as stored apart: every token gets
       its exact value back, wherever it stands.
 
+    Either way, tokens are found in any case (``person_name_lk8sa``), and a
+    person's id followed by form letters the tokens do not have
+    (``PERSON_NAME_LK8Sz``) becomes the person's full name, as in a sentence
+    the reply changed, letters and all (rules-engine#295).
+
     Sentences are cut at line breaks and after ``.``, ``!`` or ``?`` followed
     by whitespace, in both texts alike, and compared with their surrounding
     whitespace trimmed.
@@ -1120,20 +1125,39 @@ def restore(text: str, tokens: Mapping[str, str] | RedactResult) -> str:
     mapping: Mapping[str, str] = tokens.tokens if isinstance(tokens, RedactResult) else tokens
     if not mapping:
         return text
+    names = _person_names(mapping, people)
+    # A person's id followed by form letters it does not have (a model
+    # changed or added one) is the person all the same (rules-engine#295).
+    bare_ids = sorted((t for t in names if not _FORM_LETTERS.search(t)), key=len, reverse=True)
     # Longest first so a token that is a prefix of another (custom pattern
-    # names allow it) cannot be matched short. The replacement is a callable
-    # so backslashes and group references in the original values are literal.
-    pattern = re.compile("|".join(
-        re.escape(t) for t in sorted(mapping, key=len, reverse=True)))
-    names = _person_names(mapping, people) if isinstance(redacted, str) else {}
-    if not names:
-        return pattern.sub(lambda m: mapping[m.group(0)], text)
+    # names allow it) cannot be matched short; an id with unknown letters
+    # comes after the id's own forms and before the id alone. Any case
+    # matches, since a model may change it (rules-engine#295). The
+    # replacement is a callable so backslashes and group references in the
+    # original values are literal.
+    alternatives = [(len(t), re.escape(t)) for t in mapping]
+    alternatives += [(len(b) + 0.5, re.escape(b) + "[a-z]+") for b in bare_ids]
+    pattern = re.compile("|".join(a for _, a in sorted(alternatives, key=lambda a: -a[0])),
+                         re.IGNORECASE)
+    by_lower: dict[str, str] = {}
+    for t in mapping:
+        by_lower.setdefault(t.lower(), t)
+
+    def value(found: str, values: Mapping[str, str]) -> str:
+        token = found if found in mapping else by_lower.get(found.lower())
+        if token is not None:
+            return values[token]
+        low = found.lower()
+        return names[next(b for b in bare_ids if low.startswith(b.lower()))]
+
+    if not names or not isinstance(redacted, str):
+        return pattern.sub(lambda m: value(m.group(0), mapping), text)
     kept = {s.strip(_WS) for s in _sentences(redacted)[::2]}
     pieces = _sentences(text)
     for i in range(0, len(pieces), 2):
         sentence = pieces[i]
         values = mapping if sentence.strip(_WS) in kept else {**mapping, **names}
-        pieces[i] = pattern.sub(lambda m, v=values: v[m.group(0)], sentence)
+        pieces[i] = pattern.sub(lambda m, v=values: value(m.group(0), v), sentence)
     return "".join(pieces)
 
 
@@ -1728,6 +1752,10 @@ class EuRedact:
                 text, detections, masking or self._label_for(False, token_mapper)),
             detections=detections,
             source="cloud",
+            # Nothing inferred from the original text and so no country sent:
+            # the service's inference is the only one there is (rules-engine#295).
+            inferred_countries=(remote.inferred_countries if not codes and remote.inferred_countries
+                                else local.inferred_countries),
             cloud=remote.cloud,
             review=_review_onto_original(
                 remote.review, masked, text, labels,

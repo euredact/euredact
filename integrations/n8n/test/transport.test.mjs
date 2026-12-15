@@ -181,6 +181,9 @@ for (const [base, url] of [
   ["http://localhost:8080", "http://localhost:8080/v1/redact"],
   ["http://127.0.0.1:8080", "http://127.0.0.1:8080/v1/redact"],
   ["", "https://api.euredact.dev/v1/redact"],
+  // Without a scheme, https:// is meant (rules-engine#295).
+  ["gw.example.com", "https://gw.example.com/v1/redact"],
+  ["api.euredact.dev/", "https://api.euredact.dev/v1/redact"],
 ]) {
   test(`base URL ${JSON.stringify(base)} sends to ${url}`, async () => {
     const svc = service();
@@ -189,7 +192,7 @@ for (const [base, url] of [
   });
 }
 
-for (const base of ["http://gw.example.com", "ftp://gw.example.com", "gw.example.com"]) {
+for (const base of ["http://gw.example.com", "ftp://gw.example.com"]) {
   test(`base URL ${base} is refused before anything is sent`, async () => {
     const svc = service();
     const [[out]] = await run(context([{}], cloud(), { svc, credentials: { apiKey: "k", baseUrl: base, tokenKey: "" }, continueOnFail: true }));

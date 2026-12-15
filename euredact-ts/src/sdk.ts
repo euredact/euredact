@@ -562,6 +562,11 @@ export interface RestoreSource {
  * - its `RedactResult.tokens` alone, as stored apart: every token gets its
  *   exact value back, wherever it stands.
  *
+ * Either way, tokens are found in any case (`person_name_lk8sa`), and a
+ * person's id followed by form letters the tokens do not have
+ * (`PERSON_NAME_LK8Sz`) becomes the person's full name, as in a sentence the
+ * reply changed, letters and all (rules-engine#295).
+ *
  * Sentences are cut at line breaks and after `.`, `!` or `?` followed by
  * whitespace, in both texts alike, and compared with their surrounding
  * whitespace trimmed.
@@ -571,18 +576,33 @@ export function restore(text: string, tokens: Record<string, string> | RestoreSo
   const mapping: Record<string, string> = source ? source.tokens : (tokens as Record<string, string>);
   const keys = Object.keys(mapping);
   if (keys.length === 0) return text;
+  const names = personNames(mapping, source?.people);
+  // A person's id followed by form letters it does not have (a model changed
+  // or added one) is the person all the same (rules-engine#295).
+  const bareIds = Object.keys(names).filter(t => !FORM_LETTERS.test(t)).sort((a, b) => b.length - a.length);
   // Longest first so a token that is a prefix of another (custom pattern names
-  // allow it) cannot be matched short. The replacement is a function so `$&`
-  // and friends in the original values are literal.
-  keys.sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(keys.map(escapeRegExp).join("|"), "g");
-  const names = source ? personNames(mapping, source.people) : {};
-  if (Object.keys(names).length === 0) return text.replace(pattern, m => mapping[m]);
-  const kept = new Set(sentences(source!.redactedText).filter((_, i) => i % 2 === 0).map(s => s.replace(EDGE_SPACE, "")));
+  // allow it) cannot be matched short; an id with unknown letters comes after
+  // the id's own forms and before the id alone. Any case matches, since a
+  // model may change it (rules-engine#295). The replacement is a function so
+  // `$&` and friends in the original values are literal.
+  const alternatives: [number, string][] = keys.map(t => [t.length, escapeRegExp(t)]);
+  for (const b of bareIds) alternatives.push([b.length + 0.5, escapeRegExp(b) + "[a-z]+"]);
+  alternatives.sort((a, b) => b[0] - a[0]);
+  const pattern = new RegExp(alternatives.map(a => a[1]).join("|"), "gi");
+  const byLower = new Map<string, string>();
+  for (const t of keys) if (!byLower.has(t.toLowerCase())) byLower.set(t.toLowerCase(), t);
+  const value = (found: string, useNames: boolean): string => {
+    const token = found in mapping ? found : byLower.get(found.toLowerCase());
+    if (token !== undefined) return useNames ? names[token] ?? mapping[token] : mapping[token];
+    const low = found.toLowerCase();
+    return names[bareIds.find(b => low.startsWith(b.toLowerCase()))!];
+  };
+  if (!source || Object.keys(names).length === 0) return text.replace(pattern, m => value(m, false));
+  const kept = new Set(sentences(source.redactedText).filter((_, i) => i % 2 === 0).map(s => s.replace(EDGE_SPACE, "")));
   const pieces = sentences(text);
   for (let i = 0; i < pieces.length; i += 2) {
     const exact = kept.has(pieces[i].replace(EDGE_SPACE, ""));
-    pieces[i] = pieces[i].replace(pattern, m => (exact ? mapping[m] : names[m] ?? mapping[m]));
+    pieces[i] = pieces[i].replace(pattern, m => value(m, !exact));
   }
   return pieces.join("");
 }
@@ -1582,6 +1602,9 @@ export class EuRedact {
     }
     return {
       ...local,
+      // Nothing inferred from the original text and so no country sent: the
+      // service's inference is the only one there is (rules-engine#295).
+      ...(codes.length === 0 && remote.inferredCountries.length > 0 ? { inferredCountries: remote.inferredCountries } : {}),
       redactedText: applyReplacements(text, people, masking?.labelFor ?? this.labelFor(false, tokenMapper)),
       detections: people,
       source: "cloud",

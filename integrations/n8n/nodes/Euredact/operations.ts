@@ -67,6 +67,15 @@ export function detectionJson(d: Detection) {
 }
 
 /**
+ * The countries the text appears to belong to, strongest first, for a node
+ * given none (rules-engine#295): inferred from the identifiers in the text, or
+ * in cloud mode, when they give nothing to go on, by the service.
+ */
+export function countriesJson(result: RedactResult) {
+	return result.inferredCountries.map(([country, score]) => ({ country, score }));
+}
+
+/**
  * The service's review of a cloud result, for a review process
  * (rules-engine#178, #283): the probability that something was missed, whether
  * the Workspace's review setting marks the document, the kinds of data

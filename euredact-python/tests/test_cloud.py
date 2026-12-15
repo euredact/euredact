@@ -1059,3 +1059,19 @@ def test_cloud_mode_reports_the_inference_from_the_original_text():
     local = euredact.EuRedact().redact(text, detect_dates=True, cache=False)
     assert result.inferred_countries == local.inferred_countries
     assert result.inferred_countries and result.inferred_countries[0][0] == "BE"
+
+
+def test_with_nothing_to_infer_locally_the_service_inference_is_reported():
+    """No signal in the original text, so no country is sent and the service
+    infers one: that is the result's inference (rules-engine#295)."""
+    text = "Sofie Janssens woont in Gent en werkt bij de bakker op de hoek."
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return _response(200, {**SUCCESS, "entities": [], "inferred_countries": [["BE", 0.874]]})
+    with _client(handler) as client:
+        result = euredact.EuRedact(cloud_client=client).redact(text, mode="cloud", cache=False)
+    assert euredact.EuRedact().redact(text, detect_dates=True, cache=False).inferred_countries == ()
+    assert "country" not in sent[0] and "countries" not in sent[0]
+    assert result.inferred_countries == (("BE", 0.874),)

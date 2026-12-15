@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "restore(text, result) (rules-engine#248). result = {redacted_text, tokens, people}; with \"as\": \"tokens\", restore(text, tokens) instead. Sentences cut at line breaks and after . ! ? followed by whitespace, compared trimmed: a sentence the redacted text has restores exact forms, a changed one gives a person's tokens the person's name (people, else the fullest written form: most words, the first on a tie). Both SDKs must give `expect`.",
+  "description": "restore(text, result) (rules-engine#248). result = {redacted_text, tokens, people}; with \"as\": \"tokens\", restore(text, tokens) instead. Sentences cut at line breaks and after . ! ? followed by whitespace, compared trimmed: a sentence the redacted text has restores exact forms, a changed one gives a person's tokens the person's name (people, else the fullest written form: most words, the first on a tie). Tokens match in any case, and a person's id followed by form letters it does not have gives the person's name (rules-engine#295). Both SDKs must give `expect`.",
   "cases": [
     {
       "id": "identical-text-restores-every-form-exactly",
@@ -294,6 +294,109 @@
       ],
       "text": "PERSON_NAME_K7Q2a asked for a refund. The refund for PERSON_NAME_K7Q2b was sent today.",
       "expect": "Jana Nováková asked for a refund. The refund for Novákové was sent today."
+    },
+    {
+      "id": "an-unknown-form-letter-names-the-person",
+      "note": "rules-engine#295: a model wrote a letter the person does not have. The person's name, not the id's value with the letter glued on.",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2z it was approved.",
+      "expect": "Jana Nováková asked for a refund. We told Jana Nováková it was approved."
+    },
+    {
+      "id": "a-mapping-alone-names-the-person-for-an-unknown-letter",
+      "note": "rules-engine#295: without people, the fullest written form.",
+      "as": "tokens",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "Dear PERSON_NAME_K7Q2xy, your refund was sent to EMAIL_B4XZ.",
+      "expect": "Dear Jana Nováková, your refund was sent to jana@example.cz."
+    },
+    {
+      "id": "tokens-in-another-case-are-restored",
+      "note": "rules-engine#295: a model lower- or upper-cased the tokens; each gets its exact value back.",
+      "as": "tokens",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "We told person_name_k7q2b and PERSON_NAME_K7Q2A, at Email_B4xz.",
+      "expect": "We told Novákové and Jana Nováková, at jana@example.cz."
+    },
+    {
+      "id": "a-known-form-wins-over-an-unknown-one",
+      "note": "rules-engine#295: a known form followed by a letter is that form, the letter kept, as any glued token.",
+      "as": "tokens",
+      "redacted": "PERSON_NAME_K7Q2a asked for a refund. We told PERSON_NAME_K7Q2b it was approved.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2a": "Jana Nováková",
+        "PERSON_NAME_K7Q2b": "Novákové",
+        "EMAIL_B4XZ": "jana@example.cz"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "PERSON_NAME_K7Q2bs refund.",
+      "expect": "Novákovés refund."
+    },
+    {
+      "id": "a-keyed-form-with-a-changed-letter-names-the-person",
+      "note": "rules-engine#295: keyed forms carry five letters; one changed is an unknown form.",
+      "as": "tokens",
+      "redacted": "PERSON_NAME_K7Q2qwert asked. We told PERSON_NAME_K7Q2zxcvb.",
+      "tokens": {
+        "PERSON_NAME_K7Q2": "Jana Nováková",
+        "PERSON_NAME_K7Q2qwert": "Jana Nováková",
+        "PERSON_NAME_K7Q2zxcvb": "Novákové"
+      },
+      "people": [
+        {
+          "entity": 1,
+          "name": "Jana Nováková",
+          "token": "PERSON_NAME_K7Q2"
+        }
+      ],
+      "text": "We told PERSON_NAME_K7Q2zxcvc.",
+      "expect": "We told Jana Nováková."
     }
   ]
 }

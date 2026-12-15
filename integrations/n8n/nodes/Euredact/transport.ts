@@ -42,7 +42,8 @@ const IDENTITY = {
 
 /** Plain http only to this machine, as the SDK's configure() allows. */
 export function checkBaseUrl(baseUrl: string): string {
-	const url = baseUrl.replace(/\/+$/, '');
+	// Without a scheme, https:// is meant: "api.euredact.dev" (rules-engine#295).
+	const url = baseUrl.replace(/\/+$/, '').replace(/^(?![a-z][a-z0-9+.-]*:\/\/)/i, 'https://');
 	const m = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url);
 	const scheme = m?.[1].toLowerCase();
 	const host = m?.[2].toLowerCase() ?? '';
