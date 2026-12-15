@@ -9,12 +9,22 @@ release is named with it, since detection changes arrive through it.
 
 - **Countries is an option** *(rules-engine#277)*. It is under **Options** in
   every mode, not a field of its own, as n8n's linter asks of any field that is
-  not required. Cloud mode still needs a country at run time until the service
-  accepts a request without one, and its message now says where to add it.
+  not required, and it is optional in every mode.
   - **Existing workflows:** Countries set as a field is no longer read. Add it
     again under Options.
   - **Required fields:** Look For, Replacement and Same Token in Every Item are
     marked required. They always hold a value, so nothing changes in use.
+- **Cloud mode without a country** *(rules-engine#281)*. The node no longer
+  refuses it.
+  - **Inferred locally:** it sends the countries the local rules inferred from
+    the original text, strongest first, at most 16, with
+    `"countries_inferred": true`, so the service records them as inferred. The
+    masked text it sends leaves the service little to infer from.
+  - **Nothing inferred:** it sends no country, and the service infers its own.
+  - **A country you give** is sent as before, without the flag.
+  - **Needs the gateway change euredact-inference#470.** Until it is deployed,
+    the service refuses a text that shows no country, and the node says so:
+    "The euRedact service needs a country for this text".
 - **Scanner pin:** `npm run scan` runs `@n8n/scan-community-package` 1.6.1,
   the version n8n's review uses.
 

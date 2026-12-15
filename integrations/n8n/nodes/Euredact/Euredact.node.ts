@@ -333,7 +333,7 @@ export class Euredact implements INodeType {
 						options: COUNTRY_OPTIONS,
 						default: [],
 						description:
-							'The countries the text belongs to. Local rules: improves ranking. Cloud mode: the service needs at least one for now, and takes several for a document that spans them (at most 16).',
+							'The countries the text belongs to, at most 16. Optional: without any, the rules look for every country, and cloud mode sends the countries they inferred from the text.',
 						displayOptions: { show: { '/operation': ['check', 'detect', 'redact'] } },
 					},
 					{
@@ -465,13 +465,9 @@ export class Euredact implements INodeType {
 
 				const mode = this.getNodeParameter('mode', i) as Mode;
 				const countries = countryCodes(options.countries ?? []);
-				if (mode === 'cloud' && countries.length === 0) {
-					throw new NodeOperationError(this.getNode(), "Cloud mode needs at least one of 'Countries'", {
-						itemIndex: i,
-						description:
-							"Add 'Countries' under Options: the country the text belongs to, or several for a document that spans them (at most 16). Local rules accept none.",
-					});
-				}
+				// No country in cloud mode: the core sends the countries its local
+				// pass inferred, flagged as inferred, or none for the service to
+				// infer (rules-engine#281, #279).
 				let sdk = engines[mode];
 				if (sdk === undefined) {
 					const transport =

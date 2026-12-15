@@ -239,10 +239,14 @@ def build(mode: str, cred: dict) -> tuple[dict, list[dict]]:
         checks.append({"kind": "error", "node": name, "message": "Local rules cannot find the selected types",
                        "outputs": 2})
     else:
-        name = b.eu("redact no country", {**base, "countries": [], "operation": "redact",
-                                          "replacement": "label", "options": {}},
+        # Seventeen countries: one more than a request takes. A request
+        # without one is no error any more (rules-engine#281).
+        many = ["AT", "BE", "BG", "CH", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR",
+                "HU", "IE", "IS"]
+        name = b.eu("redact 17 countries", {**base, "countries": many, "operation": "redact",
+                                            "replacement": "label", "options": {}},
                     onError="continueRegularOutput", **extra)
-        checks.append({"kind": "error", "node": name, "message": "Cloud mode needs at least one of 'Countries'"})
+        checks.append({"kind": "error", "node": name, "message": "cloud mode takes at most 16 countries"})
     return b.workflow(), checks
 
 

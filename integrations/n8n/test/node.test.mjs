@@ -149,9 +149,9 @@ test("an error from the service is a NodeApiError, or the item's error with cont
 
 test("every item is processed, in order, and a bad one fails alone with continue on fail", async () => {
   const texts = ["mail a@example.nl", "Bas Verhoeven belt", "mail c@example.nl"];
-  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: texts[i], mode: "cloud", replacement: "label", options: { countries: i === 1 ? "" : "NL" } }), { continueOnFail: true });
+  const c = context(texts.map((t) => ({ t })), (i) => ({ operation: "redact", text: i === 1 ? 42 : texts[i], mode: "cloud", replacement: "label", options: { countries: "NL" } }), { continueOnFail: true });
   const [out] = await run(c);
-  assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Cloud mode needs at least one of 'Countries'", "mail [EMAIL]"]);
+  assert.deepEqual(out.map((o) => o.json.redacted ?? o.json.error), ["mail [EMAIL]", "Text must be a string", "mail [EMAIL]"]);
   assert.deepEqual(out.map((o) => o.pairedItem.item), [0, 1, 2]);
 });
 
@@ -377,6 +377,39 @@ test("Check with tokens writes people beside the mapping, as Redact does", async
   assert.deepEqual(found.json.people.map((p) => [p.entity, p.name]), [[1, "Bas Verhoeven"]]);
   const [[back]] = await run(context([{}], { operation: "restore", text: `Groeten, ${found.json.people[0].token}.`, tokens: found.json, options: {} }));
   assert.equal(back.json.restored, "Groeten, Bas Verhoeven.");
+});
+
+test("cloud mode without a country sends the countries it inferred, flagged as inferred", async () => {
+  // rules-engine#281: the masked text leaves the service little to infer from.
+  const c = context([{}], { operation: "redact", text: "Bel 06 41 27 33 90 of NL91 ABNA 0417 1643 00.", mode: "cloud", replacement: "label", options: {} });
+  await run(c);
+  const body = c.svc.calls[0].body;
+  assert.equal(body.country, "NL");
+  assert.equal(body.countries_inferred, true);
+});
+
+test("cloud mode with nothing to infer sends no country and no flag", async () => {
+  const c = context([{}], { operation: "redact", text: "Bas Verhoeven belde over de bestelling.", mode: "cloud", replacement: "label", options: {} });
+  const [[item]] = await run(c);
+  const body = c.svc.calls[0].body;
+  assert.ok(!("country" in body) && !("countries" in body) && !("countries_inferred" in body));
+  assert.equal(item.json.redacted, "[PERSON_NAME] belde over de bestelling.");
+});
+
+test("a gateway that refuses a request without a country says what to do", async () => {
+  // Before euredact-inference#470 the gateway answers 422 when no country is sent.
+  const svc = service({ first: { statusCode: 422, headers: {}, body: { detail: [
+    { type: "value_error", loc: ["body"], msg: "Value error, country or countries is required" }] } } });
+  const c = context([{}], { operation: "redact", text: "Bas Verhoeven belde over de bestelling.", mode: "cloud", replacement: "label", options: {} }, { svc, continueOnFail: true });
+  const [[item]] = await run(c);
+  assert.equal(item.json.error, "The euRedact service needs a country for this text");
+});
+
+test("a country the user gives is sent without the inferred flag", async () => {
+  const c = context([{}], { operation: "redact", text: "Bel 06 41 27 33 90 of NL91 ABNA 0417 1643 00.", mode: "cloud", replacement: "label", options: { countries: ["BE"] } });
+  await run(c);
+  assert.equal(c.svc.calls[0].body.country, "BE");
+  assert.ok(!("countries_inferred" in c.svc.calls[0].body));
 });
 
 test("cloud mode takes several countries: masked locally for all, and all sent", async () => {

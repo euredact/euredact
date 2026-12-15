@@ -65,6 +65,13 @@ LONG = "\n\n".join(
     + "Het dossier werd besproken en de volgende stappen werden vastgelegd. " * 4
     for i in range(70))
 #: Texts that make the fake gateway answer late, or refuse once; with emoji.
+#: Cloud mode without a country: one with a Dutch phone and IBAN to infer
+#: from, one with nothing to infer (rules-engine#281).
+NO_COUNTRY = [
+    "Bel Bas Verhoeven op +31 6 4127 3390 of NL91 ABNA 0417 1643 00.",
+    "Anna de Wit belde over de bestelling.",
+]
+
 ODD = [
     "[[slow]] Bas Verhoeven 👋 belt over 𝔡𝔦𝔞 en diabetes, mail bas@example.nl ✉️",
     "[[busy]] Anna de Wit 📞 mail anna@example.nl",
@@ -158,6 +165,13 @@ def workflows():
                  400, credentials=cred)]),
         matrix.build("rules", cred)[0],
         matrix.build("cloud", cred)[0],
+        # No country (rules-engine#281): the node sends the countries it
+        # inferred, flagged; with nothing inferred, none.
+        workflow("e2eCloud6", [
+            items_code("mail", NO_COUNTRY),
+            node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
+                                      "replacement": "label", "options": {}},
+                 400, credentials=cred)]),
         workflow("e2eCloud2", [
             items_code("mail", MAILS),
             node("r1", "Redact", EU, {"operation": "redact", "text": "={{ $json.mail }}", "mode": "cloud",
@@ -413,6 +427,20 @@ def run_suite(image: str, keep: bool) -> list[str]:
         check("cloud: same token for a person in every item", bas[0] == bas[1], bas)
         check("cloud: restore puts every value back",
               [b["restored"] for b in back] == [f"Antwoord: {m}" for m in MAILS], back)
+
+        # 3b. Cloud without a country (rules-engine#281).
+        seen.clear()
+        run = n8n.execute("e2eCloud6")
+        out = outputs(run, "Redact")
+        sent = [r["body"] for r in seen if r["path"] == "/v1/redact"]
+        check("no country: the countries inferred locally are sent, flagged as inferred",
+              len(sent) == 2 and sent[0].get("country") == "NL" and sent[0].get("countries_inferred") is True,
+              sent)
+        check("no country: with nothing inferred, no country and no flag",
+              len(sent) == 2 and not ({"country", "countries", "countries_inferred"} & set(sent[1])), sent)
+        check("no country: both items are redacted",
+              [o.get("redacted") for o in out] == ["Bel [PERSON_NAME] op [PHONE] of [BANK_ACCOUNT].",
+                                                   "[PERSON_NAME] belde over de bestelling."], out)
 
         # 10. The matrix: every operation in many configurations, both modes.
         cred = {"euredactApi": {"id": "eurLocal1", "name": "euRedact local"}}
