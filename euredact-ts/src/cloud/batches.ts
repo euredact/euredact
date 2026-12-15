@@ -362,7 +362,10 @@ export class Batches {
       const local = engine.redact(text, { countries: countries.length > 0 ? countries : null, detectDates: true, cache: false });
       const [masked] = maskForCloud(text, local.detections);
       const line: Record<string, unknown> = { custom_id: customId, text: masked };
-      if (countries.length > 0) line.countries = countries;
+      // Without countries, the ones the local pass inferred, as in cloud mode;
+      // none inferred, no field (rules-engine#279).
+      const sent = countries.length > 0 ? countries : local.inferredCountries.map(([code]) => code).slice(0, MAX_COUNTRIES);
+      if (sent.length > 0) line.countries = sent;
       if (language) line.language = language;
       lines.push(JSON.stringify(line));
       const cp = utf16ToCodePoints(text);

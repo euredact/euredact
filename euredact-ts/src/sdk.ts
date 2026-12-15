@@ -1489,7 +1489,13 @@ export class EuRedact {
     const [masked, labels] = maskForCloud(text, local.detections);
     // The client converts the service's code-point offsets to UTF-16 units of
     // the text it sent, so everything from here on is in one unit.
-    const codes = [...new Set((countries ?? []).map(c => c.trim().toUpperCase()))];
+    // The caller's countries; without any, the ones the local pass inferred
+    // from the original text, strongest first: the masked text leaves the
+    // service little to infer from. None inferred: no country, and the
+    // service infers its own (rules-engine#279).
+    const codes = countries
+      ? [...new Set(countries.map(c => c.trim().toUpperCase()))]
+      : local.inferredCountries.map(([code]) => code).slice(0, 16);
     // `countries` only for several, so a transport written for one keeps
     // working; neither without one.
     const where = codes.length === 0 ? {} : codes.length === 1 ? { country: codes[0] } : { country: codes[0], countries: codes };

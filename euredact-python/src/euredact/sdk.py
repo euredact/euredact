@@ -1634,7 +1634,12 @@ class EuRedact:
                 allowed={}, domains={}, detect_dates=True, cache=cache,
             )
             masked, labels = _mask_for_cloud(text, local.detections)
-            codes = list(dict.fromkeys(c.strip().upper() for c in countries or []))
+            # The caller's countries; without any, the ones the local pass
+            # inferred from the original text, strongest first: the masked
+            # text leaves the service little to infer from. None inferred:
+            # no country, and the service infers its own (rules-engine#279).
+            codes = (list(dict.fromkeys(c.strip().upper() for c in countries)) if countries
+                     else [code for code, _score in local.inferred_countries][:MAX_COUNTRIES])
             # `countries=` only for several, so a client written for one
             # country keeps working; neither without one.
             where = ({} if not codes else {"country": codes[0]} if len(codes) == 1

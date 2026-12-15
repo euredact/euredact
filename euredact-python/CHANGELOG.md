@@ -20,8 +20,11 @@ narrative lives. Sections here use that vocabulary
   and batches, none is accepted:
   - the local pass runs every country's patterns, as local mode does with no
     countries;
-  - the request carries neither `country` nor `countries`, and the service
-    infers them, as local mode does (euredact-inference#469);
+  - the request carries the countries that pass inferred from the original
+    text, strongest first, at most 16, since the masked text leaves the
+    service little to infer from; if it inferred none, no country field, and
+    the service infers its own (euredact-inference#469). `CloudClient` alone,
+    without a local pass, sends no country when given none;
   - one to 16 countries behave as before, and 17 still raise;
   - the result's inferred countries are the SDK's own, made on the original
     text. A `CloudClient` result carries the service's, read from the

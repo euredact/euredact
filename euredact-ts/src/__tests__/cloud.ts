@@ -574,12 +574,27 @@ testAsync("one country is sent as before", () =>
 // ── No country: the service infers them (rules-engine#279) ──────────────────
 
 for (const countries of [undefined, []]) {
-  testAsync(`cloud mode without a country sends none: ${JSON.stringify(countries)}`, () =>
+  // The local pass infers them from the original text, which the masked text
+  // no longer shows, and sends those (decision 2026-12-15).
+  testAsync(`cloud mode without a country sends the ones it inferred: ${JSON.stringify(countries)}`, () =>
     withWire({}, async wire => {
       await new EuRedact().redactAsync(LEDGER, { countries, mode: "cloud" });
+      assert.equal(wire.sent[0].country, "NL");
+      assert.ok(!("countries" in wire.sent[0]));
+    }));
+  // Nothing to infer from: no field, and the service infers its own.
+  testAsync(`cloud mode with nothing inferred sends no country: ${JSON.stringify(countries)}`, () =>
+    withWire({}, async wire => {
+      await new EuRedact().redactAsync("Nick Bols called about the order.", { countries, mode: "cloud" });
       assert.ok(!("country" in wire.sent[0]) && !("countries" in wire.sent[0]));
     }));
 }
+
+testAsync("the caller's country wins over the inference", () =>
+  withWire({}, async wire => {
+    await new EuRedact().redactAsync(LEDGER, { countries: ["BE"], mode: "cloud" });
+    assert.equal(wire.sent[0].country, "BE");
+  }));
 
 testAsync("without a country the local pass runs every country", () =>
   withWire({}, async wire => {

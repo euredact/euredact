@@ -126,14 +126,16 @@ test("what is sent is what cloud mode sends", async () => {
   assert.equal(gateway.uploaded[0].text, maskForCloud(TEXT, local.detections)[0]);
 });
 
-test("a document without a country is sent without one", async () => {
-  // The service infers the countries, as in cloud mode (rules-engine#279).
+test("a document without a country is sent with the ones inferred", async () => {
+  // As in cloud mode (rules-engine#279): the countries the local pass inferred;
+  // with none inferred, no field, and the service infers its own.
   const { gateway, batches } = setup();
-  await batches.create([{ customId: "doc-0", text: TEXT }]);
-  const [line] = gateway.uploaded;
-  assert.ok(!("countries" in line) && !("country" in line));
+  await batches.create([{ customId: "doc-0", text: TEXT }, { customId: "doc-1", text: "Jan Peeters belde over de bestelling." }]);
+  const [inferred, nothing] = gateway.uploaded;
+  assert.deepEqual(inferred.countries, ["BE"]);
   const local = new EuRedact().redact(TEXT, { detectDates: true, cache: false });
-  assert.equal(line.text, maskForCloud(TEXT, local.detections)[0]);
+  assert.equal(inferred.text, maskForCloud(TEXT, local.detections)[0]);
+  assert.ok(!("countries" in nothing) && !("country" in nothing));
 });
 
 test("works without a global crypto, as on Node 18 (rules-engine#196)", async () => {

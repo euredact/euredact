@@ -503,12 +503,28 @@ def test_a_client_takes_countries_too():
 # -- no country: the service infers them (rules-engine#279) -------------------
 
 @pytest.mark.parametrize("countries", [None, []])
-def test_cloud_mode_without_a_country_sends_none(wire, countries):
-    """No country is a request without one, not a refusal: the gateway infers
-    the countries, as local mode does (euredact-inference#469)."""
+def test_cloud_mode_without_a_country_sends_the_ones_it_inferred(wire, countries):
+    """No country is not a refusal: the local pass infers them from the
+    original text, which the masked text no longer shows, and sends those
+    (decision 2026-12-15, rules-engine#279)."""
     euredact.EuRedact().redact(DOC, countries=countries, mode="cloud")
     [body] = wire.sent
+    assert body["country"] == "BE" and "countries" not in body
+
+
+@pytest.mark.parametrize("countries", [None, []])
+def test_cloud_mode_with_nothing_inferred_sends_no_country(wire, countries):
+    """Nothing to infer from: no country field, and the service infers its
+    own (euredact-inference#469)."""
+    euredact.EuRedact().redact("Bas Verhoeven called about the order.", countries=countries,
+                               mode="cloud")
+    [body] = wire.sent
     assert "country" not in body and "countries" not in body
+
+
+def test_the_callers_country_wins_over_the_inference(wire):
+    euredact.EuRedact().redact(DOC, countries=["NL"], mode="cloud")
+    assert wire.sent[0]["country"] == "NL" and "countries" not in wire.sent[0]
 
 
 def test_without_a_country_the_local_pass_runs_every_country():

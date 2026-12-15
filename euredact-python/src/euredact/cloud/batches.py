@@ -474,8 +474,12 @@ class Batches(_BaseClient):
             )
             masked, _labels = _mask_for_cloud(text, local.detections)
             line = {"custom_id": custom_id, "text": masked}
-            if countries:
-                line["countries"] = countries
+            # Without countries, the ones the local pass inferred, as in cloud
+            # mode; none inferred, no field (rules-engine#279).
+            sent = countries or [
+                code for code, _score in local.inferred_countries][:MAX_COUNTRIES]
+            if sent:
+                line["countries"] = sent
             if language:
                 line["language"] = language
             lines.append(json.dumps(line, ensure_ascii=False).encode("utf-8"))

@@ -716,12 +716,13 @@ costs has not been measured yet. Cut at your document's real boundaries with
 
 `countries` takes one country, several (at most 16, rules-engine#209), or none.
 With none, the local pass runs every country's patterns, as local mode does,
-and the request carries no country: the service infers them
-(rules-engine#279). The result's `inferredCountries` is the SDK's own inference,
-made on the original text, identifiers included. The service infers from the
-masked text it receives; `CloudClient` results carry that as
-`inferredCountries`, `[code, score]` pairs strongest first, for a request sent without
-a country.
+and the request carries the countries it inferred from the original text,
+strongest first, at most 16: the masked text leaves the service little to
+infer from. If it inferred none, the request carries no country and the
+service infers its own (rules-engine#279). A country you give always wins.
+The result's `inferredCountries` is the SDK's own inference. `CloudClient.redact(text)`, which has
+no local pass, sends no country when given none; its result carries the
+service's `inferredCountries`, `[code, score]` pairs strongest first.
 
 Options the service cannot honour reject rather than being ignored:
 `countryHint`, `context`/`chunkOffset` and `referentialIntegrity`.
