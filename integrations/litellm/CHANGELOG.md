@@ -12,9 +12,11 @@ All notable changes to `litellm-euredact`.
     reversible tokens. This covers message content, system prompts and
     earlier tool calls' arguments, on `/v1/chat/completions`, `/v1/responses`
     and `/v1/messages`.
-  - **Restore:** the reply gets the original values back. That includes a
-    streamed chat reply, which still arrives in pieces, and the arguments of a
-    tool call the model makes, kept as valid JSON.
+  - **Restore:** the reply gets the original values back. That includes
+    streamed replies on all three endpoints, which still arrive in pieces, and
+    the arguments of a tool call the model makes, kept as valid JSON. The
+    guardrail restores streams itself, because LiteLLM's own streaming path
+    drops a guardrail's change on `/v1/responses` and `/v1/messages`.
   - **Check:** `pii_entities_config` sets `MASK` or `BLOCK` per euRedact type.
     A request with a `BLOCK` type is refused with HTTP 400, naming only the
     type.

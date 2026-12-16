@@ -30,6 +30,7 @@ from litellm.integrations.custom_guardrail import CustomGuardrail
 from litellm.types.guardrails import GuardrailEventHooks
 
 from litellm_euredact._version import __version__
+from litellm_euredact.streaming import restore_stream
 
 MASK, BLOCK = "MASK", "BLOCK"
 #: The key of ``pii_entities_config`` that sets every type not named.
@@ -131,9 +132,11 @@ class EuredactGuardrail(CustomGuardrail):
             GuardrailEventHooks.pre_call, GuardrailEventHooks.during_call, GuardrailEventHooks.post_call,
             GuardrailEventHooks.logging_only])
         super().__init__(**kwargs)
-        # Rewrite streamed replies as they arrive (chat completions); other
-        # endpoints restore the reply once it is complete.
-        self.streaming_transform_mode = "incremental_diff"
+        # Streamed replies are restored by this guardrail's own
+        # async_post_call_streaming_iterator_hook, on every endpoint: LiteLLM's
+        # unified path drops a rewrite on /v1/responses and /v1/messages. With
+        # this flag LiteLLM calls that hook for those streams too.
+        self.mask_response_content = True
 
         if euredact_mode not in ("rules", "cloud"):
             raise ValueError(f"euredact_mode must be 'rules' or 'cloud', not {euredact_mode!r}")
@@ -273,19 +276,21 @@ class EuredactGuardrail(CustomGuardrail):
         # original values.
         for call in calls:
             _set_arguments(call, _in_json_strings_sync(_arguments(call), lambda t: restore(t, tokens)))
-        if not texts:
-            return inputs
-        restored, held = [], []
-        for text in texts:
-            whole = restore(text, tokens)
-            cut = len(text) - _unfinished_tail(text, tokens)
-            restored.append(whole)
-            # In the restored text's characters: what a streamed reply must
-            # hold back until the token at its end is complete.
-            held.append(len(whole) - len(restore(text[:cut], tokens)))
-        inputs["texts"] = restored
-        inputs["stream_holdback_chars"] = held
+        if texts:
+            inputs["texts"] = [restore(text, tokens) for text in texts]
         return inputs
+
+    async def async_post_call_streaming_iterator_hook(self, user_api_key_dict, response, request_data):
+        """A streamed reply restored as it arrives, on chat completions,
+        responses and Anthropic messages (see :mod:`litellm_euredact.streaming`)."""
+        call_id = self._call_id(request_data or {}, None)
+        tokens = self._mappings.get(call_id) if (self.output_parse_pii and call_id) else {}
+        if not tokens:
+            async for item in response:
+                yield item
+            return
+        async for item in restore_stream(response, tokens):
+            yield item
 
 
 def _arguments(call: object) -> object:

@@ -195,17 +195,106 @@ def test_the_unfinished_tail(text, held):
     assert _unfinished_tail(text, PEOPLE) == held
 
 
-async def test_a_streamed_reply_only_ever_grows_and_ends_restored():
-    """LiteLLM's incremental stream emits each round's text minus the
-    holdback, and refuses a round that would take back what it sent."""
-    g, data = guard(), call()
-    g._mappings.add("call-1", PEOPLE)
-    reply = "Beste PERSON_NAME_K7Q2a, we mailen EMAIL_B4XZ. Groet aan PERSON_NAME_K7Q2b."
-    sent = ""
-    for end in range(1, len(reply) + 1):
-        out = await response(g, [reply[:end]], data)
-        text, hold = out["texts"][0], out["stream_holdback_chars"][0]
-        release = text[: len(text) - (0 if end == len(reply) else hold)]
-        assert release.startswith(sent), (reply[:end], sent, release)
-        sent = max(sent, release, key=len)
-    assert sent == f"Beste Bas Verhoeven, we mailen {EMAIL}. Groet aan Verhoeven."
+# The three shapes a streamed reply reaches the guardrail in. Each reply is cut
+# into pieces of every size from 1 to 9 characters, so tokens split anywhere.
+REPLY = "Beste PERSON_NAME_K7Q2a, we mailen EMAIL_B4XZ. Groet aan PERSON_NAME_K7Q2b."
+RESTORED = f"Beste Bas Verhoeven, we mailen {EMAIL}. Groet aan Verhoeven."
+
+
+def pieces(text, size):
+    return [text[i:i + size] for i in range(0, len(text), size)]
+
+
+async def stream_of(items):
+    for item in items:
+        yield item
+
+
+async def collect(g, items, data):
+    return [x async for x in g.async_post_call_streaming_iterator_hook(None, stream_of(items), data)]
+
+
+def guard_with_people(call_id="call-1"):
+    g = guard()
+    g._mappings.add(call_id, PEOPLE)
+    return g, call(call_id)
+
+
+@pytest.mark.parametrize("size", range(1, 10))
+async def test_a_streamed_chat_reply_is_restored_in_pieces(size):
+    from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices
+    g, data = guard_with_people()
+    chunks = [ModelResponseStream(choices=[StreamingChoices(index=0, delta=Delta(content=p))])
+              for p in pieces(REPLY, size)]
+    finish = StreamingChoices(index=0, delta=Delta(), finish_reason="stop")
+    chunks.append(ModelResponseStream(choices=[finish]))
+    out = await collect(g, chunks, data)
+    assert len(out) == len(chunks), "no chunk is added or dropped"
+    assert "".join(c.choices[0].delta.content or "" for c in out) == RESTORED
+    # Released as it comes: the first piece already carries text.
+    assert out[0].choices[0].delta.content or size < len("Beste ")
+
+
+@pytest.mark.parametrize("size", range(1, 10))
+async def test_a_streamed_responses_reply_is_restored_in_pieces(size):
+    from litellm.types.llms.openai import OutputTextDeltaEvent, OutputTextDoneEvent, ResponsesAPIStreamEvents
+    g, data = guard_with_people()
+    events = [OutputTextDeltaEvent(type=ResponsesAPIStreamEvents.OUTPUT_TEXT_DELTA, item_id="m",
+                                   output_index=0, content_index=0, delta=p) for p in pieces(REPLY, size)]
+    events.append(OutputTextDoneEvent(type=ResponsesAPIStreamEvents.OUTPUT_TEXT_DONE, item_id="m",
+                                      output_index=0, content_index=0, text=REPLY))
+    out = await collect(g, events, data)
+    assert "".join(e.delta for e in out[:-1]) == RESTORED
+    assert out[-1].text == RESTORED
+
+
+def sse(data, event):
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
+
+
+@pytest.mark.parametrize("size", range(1, 10))
+async def test_a_streamed_anthropic_reply_is_restored_in_pieces(size):
+    g, data = guard_with_people()
+    frames = [sse({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                  "content_block_start")]
+    frames += [sse({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": p}},
+                   "content_block_delta") for p in pieces(REPLY, size)]
+    frames.append(sse({"type": "content_block_stop", "index": 0}, "content_block_stop"))
+    # The bytes arrive cut at arbitrary places, not at frame boundaries.
+    raw = b"".join(frames)
+    out = await collect(g, [raw[i:i + 37] for i in range(0, len(raw), 37)], data)
+    text = ""
+    for frame in b"".join(out).decode().split("\n\n"):
+        for line in frame.splitlines():
+            if line.startswith("data: "):
+                d = json.loads(line[6:])
+                if d.get("type") == "content_block_delta":
+                    text += d["delta"]["text"]
+    assert text == RESTORED
+
+
+async def test_streamed_tool_call_arguments_are_restored_as_valid_json():
+    from litellm.types.utils import (
+        ChatCompletionDeltaToolCall,
+        Delta,
+        Function,
+        ModelResponseStream,
+        StreamingChoices,
+    )
+    g = guard()
+    g._mappings.add("call-1", {"PERSON_NAME_K7Q2a": 'Bas "de Bouwer" Verhoeven'})
+    args = json.dumps({"name": "PERSON_NAME_K7Q2a"})
+    chunks = [ModelResponseStream(choices=[StreamingChoices(index=0, delta=Delta(tool_calls=[
+        ChatCompletionDeltaToolCall(index=0, function=Function(arguments=p))]))]) for p in pieces(args, 4)]
+    finish = StreamingChoices(index=0, delta=Delta(), finish_reason="tool_calls")
+    chunks.append(ModelResponseStream(choices=[finish]))
+    out = await collect(g, chunks, call())
+    joined = "".join(c.choices[0].delta.tool_calls[0].function.arguments
+                     for c in out if c.choices[0].delta.tool_calls)
+    assert json.loads(joined) == {"name": 'Bas "de Bouwer" Verhoeven'}
+
+
+async def test_a_stream_without_a_mapping_passes_unchanged():
+    g = guard()
+    items = [b"event: ping\ndata: {}\n\n"]
+    assert await collect(g, items, call("unknown")) == items

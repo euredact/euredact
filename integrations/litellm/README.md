@@ -123,9 +123,9 @@ same name: `mode`, `pii_entities_config` (with euRedact's types),
 - **One person, one token.** In Cloud mode, the forms of one person's name share
   a token, with a letter for each form (`PERSON_NAME_K7Q2a`, `…b`). The model
   sees they are one person, and each form comes back in the reply.
-- **Streamed replies stay streamed** on `/v1/chat/completions`. The guardrail
+- **Streamed replies stay streamed**, on all three endpoints. The guardrail
   holds back only text at the end that could still turn out to be a token.
-  Presidio collects the whole reply first.
+  Presidio collects the whole chat reply first.
 
 ## What it covers
 
@@ -138,17 +138,22 @@ It works through LiteLLM's unified guardrail hook, on `/v1/chat/completions`,
   makes gets the original values back, as valid JSON, since your client runs
   it.
 
-Tested in the real LiteLLM proxy (1.112) with a mock model:
+Streamed replies are restored by the guardrail itself, on all three endpoints.
+LiteLLM's own streaming path writes a guardrail's change into the stream only
+on `/v1/chat/completions`.
 
-- redact and restore, on all three endpoints;
-- a streamed reply on `/v1/chat/completions`, which still arrives in pieces;
-- a tool call the model makes;
-- `BLOCK`, together with `scan_raw_request`;
-- what LiteLLM hands a logging callback (the request, the reply and the
-  standard logging payload): none of it contains an original value.
+Tested live, in LiteLLM proxy 1.112 with Cloud mode and Mistral
+(`mistral-small-latest`):
 
-Not yet tested end to end: streamed replies on `/v1/responses` and
-`/v1/messages`, because LiteLLM's mock model does not stream those endpoints.
+- the model saw only tokens, and the client got the original values back on
+  all three endpoints, streamed and not;
+- a streamed reply still arrives in pieces;
+- a tool call the model made had the original values in its arguments;
+- in a second turn, the model saw the same tokens as in the first;
+- `BLOCK`, together with `scan_raw_request`, refused the request with HTTP 400;
+- nothing LiteLLM handed a logging callback contained an original value.
+
+`make litellm` runs the same cases with a mock model, without keys.
 
 ## Caveats
 
@@ -161,6 +166,10 @@ Not yet tested end to end: streamed replies on `/v1/responses` and
   its reply go through the same worker, so restoring is not affected.
 - **Tokens hide gender** as well as names, so a model has to guess salutations
   such as "Herr" or "Frau". Ask for gender-neutral replies in the prompt.
+- **A model may garble a token.** With a `token_key`, a person's token is long
+  (`PERSON_NAME_` and 17 characters). Twice in testing, Mistral wrote one
+  without its `PERSON_NAME_` prefix or only its last letters, and such a token
+  cannot be restored. Check replies before relying on them.
 
 ## Development
 
