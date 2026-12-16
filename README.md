@@ -468,6 +468,7 @@ conformance/        Shared test vectors, run by both SDKs
 euredact-python/    Python SDK (pip install euredact)
 euredact-ts/        TypeScript/Node.js SDK (npm install euredact)
 integrations/n8n/   n8n community node (n8n-nodes-euredact), with the core bundled
+integrations/litellm/  LiteLLM proxy guardrail (litellm-euredact), on the Python SDK
 ```
 
 ## Integrations
@@ -475,6 +476,7 @@ integrations/n8n/   n8n community node (n8n-nodes-euredact), with the core bundl
 | Integration | Package | Where |
 |---|---|---|
 | n8n | `n8n-nodes-euredact` | [`integrations/n8n`](integrations/n8n/README.md): Detect, Redact and Restore, with the rules running on the n8n instance |
+| LiteLLM | `litellm-euredact` (not yet on PyPI) | [`integrations/litellm`](integrations/litellm/README.md): a proxy guardrail that redacts requests, restores replies and refuses blocked types |
 
 Each integration sends `X-Euredact-Client` with its reserved name (see the
 SDK READMEs' "Integration names") and ships from this repository.

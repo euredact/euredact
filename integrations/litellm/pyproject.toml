@@ -1,0 +1,49 @@
+[build-system]
+# Bounded as the SDK's is (euredact-python/pyproject.toml): the publishing
+# action validates the metadata version this backend emits.
+requires = ["hatchling>=1.27,<1.33"]
+build-backend = "hatchling.build"
+
+[project]
+name = "litellm-euredact"
+version = "0.1.0"
+description = "euRedact guardrail for the LiteLLM proxy: redacts personal data before the model, restores it in the reply"
+requires-python = ">=3.11"
+license = "MIT"
+readme = "README.md"
+authors = [{ name = "JNJS" }]
+keywords = ["litellm", "guardrail", "pii", "redaction", "gdpr", "euredact"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Security",
+]
+dependencies = [
+    # Restore in any case and with unknown form letters, cloud mode without a
+    # country, inferred countries and review flags arrive in 1.3.
+    "euredact>=1.3.0",
+    "litellm>=1.112.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.urls]
+Homepage = "https://euredact.dev"
+Repository = "https://github.com/euredact/litellm-euredact"
+Issues = "https://github.com/euredact/litellm-euredact/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/litellm_euredact"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = ["e2e: runs the LiteLLM proxy (slower)"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]

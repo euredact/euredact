@@ -23,7 +23,7 @@ TSDIR    = euredact-ts
 PYTHONPATH_ := $(CURDIR)/$(PYDIR)/src
 
 .DEFAULT_GOAL := help
-.PHONY: help check verify test-py test-ts lint conformance sweep sweep-full parity eval regression-corpus bench clean n8n n8n-e2e
+.PHONY: help check verify test-py test-ts lint conformance sweep sweep-full parity eval regression-corpus bench clean n8n n8n-e2e litellm
 
 help:
 	@echo "euRedact checks"
@@ -43,6 +43,7 @@ help:
 	@echo "  make bench         latency, both runtimes"
 	@echo "  make n8n           the n8n node: typecheck, build, tests, n8n's scanner (needs npm)"
 	@echo "  make n8n-e2e       the n8n node in a real n8n, against a local fake gateway (needs Docker)"
+	@echo "  make litellm       the LiteLLM guardrail: lint, tests, the real proxy with a mock model (needs uv)"
 	@echo
 	@echo "  EUREDACT_CORPUS=<dir>  where the generated datasets live"
 
@@ -62,6 +63,17 @@ n8n:
 n8n-e2e:
 	@echo "==> n8n node in n8n (Docker)"
 	@cd integrations/n8n && npm ci --silent && python3 e2e/run.py
+
+# The LiteLLM guardrail, on the Python SDK from this checkout, including the
+# real LiteLLM proxy with a mock model. Not part of check: it installs litellm
+# and its proxy (about 750 MB) into a venv of its own.
+LITELLM_VENV ?= $(HOME)/.cache/euredact/venvs/litellm-dev
+litellm:
+	@echo "==> LiteLLM guardrail (integrations/litellm)"
+	@test -x $(LITELLM_VENV)/bin/python || uv venv -q --python 3.12 $(LITELLM_VENV)
+	@VIRTUAL_ENV=$(LITELLM_VENV) uv pip install -q -r integrations/litellm/requirements-dev.txt -e $(PYDIR)
+	@VIRTUAL_ENV=$(LITELLM_VENV) uv pip install -q --no-deps -e integrations/litellm
+	@cd integrations/litellm && ruff check src tests && $(LITELLM_VENV)/bin/python -m pytest -q -p no:warnings
 
 lint:
 	@echo "==> ruff"
