@@ -14,6 +14,7 @@ the metadata to its logging integrations.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -23,9 +24,10 @@ import time
 from typing import Literal, Mapping
 
 from euredact import EntityType, EuRedact, restore
-from euredact.cloud.client import CloudClient
+from euredact.cloud.client import CloudClient, CloudError, QuotaExceededError, RateLimitedError
 from euredact.cloud.config import CLIENT_HEADER, DEFAULT_BASE_URL, CloudConfig
-from litellm.exceptions import BlockedPiiEntityError
+from litellm._logging import verbose_proxy_logger
+from litellm.exceptions import BlockedPiiEntityError, GuardrailRaisedException
 from litellm.integrations.custom_guardrail import CustomGuardrail
 from litellm.types.guardrails import GuardrailEventHooks
 
@@ -48,6 +50,32 @@ TOKEN_INSTRUCTION = (
     "replace it with a name or value of your own, and do not guess anything about the "
     "person from it, such as their gender."
 )
+
+
+#: What ``unreachable_fallback`` may say, LiteLLM's names (its generic
+#: guardrail API) and euRedact's own: ``rules`` falls back to Local Rules.
+FALLBACKS = ("fail_closed", "fail_open", "rules")
+#: Requests in flight to the service when the account does not say its plan's
+#: cap: the gateway's default. More would only queue there.
+DEFAULT_CONCURRENCY = 2
+
+
+def explain(error: BaseException) -> str:
+    """What went wrong with the euRedact service, for the client: the status
+    and what to do, never the text or the key."""
+    status = getattr(error, "status", None)
+    if isinstance(error, RateLimitedError):
+        return "euRedact is rate-limiting this API key; try again shortly"
+    if isinstance(error, QuotaExceededError):
+        return "the euRedact daily quota is used up"
+    return {
+        401: "the euRedact API key was not accepted",
+        402: "the euRedact budget does not cover this request",
+        413: "the text is too long for euRedact",
+        422: "euRedact refused the request as invalid; check the guardrail's countries",
+        502: "euRedact could not process the text",
+        503: "euRedact has no capacity right now; try again later",
+    }.get(status, "euRedact could not be reached" if status is None else f"euRedact answered HTTP {status}")
 
 
 def _from_env(value: object) -> object:
@@ -120,8 +148,10 @@ class EuredactGuardrail(CustomGuardrail):
     - ``output_parse_pii``: restore the original values in the reply (default
       true).
     - ``exclude_types``, ``allowlist``: types and values never redacted.
-    - ``on_cloud_error``: ``block`` (default) refuses the request when the
-      service cannot be reached; ``rules`` falls back to the local rules.
+    - ``unreachable_fallback``: when the euRedact service cannot be reached or
+      refuses the call, ``fail_closed`` (default) refuses the request with
+      HTTP 503 and says why, ``fail_open`` lets it through unmasked, ``rules``
+      falls back to the local rules.
     - ``token_instruction``: tell the model to keep the tokens exactly as
       written (default true), after the system prompt or else at the end of
       the newest user message. False leaves the request as redacted; a string
@@ -139,7 +169,7 @@ class EuredactGuardrail(CustomGuardrail):
         output_parse_pii: bool = True,
         exclude_types: list[str] | None = None,
         allowlist: list[str] | None = None,
-        on_cloud_error: Literal["block", "rules"] = "block",
+        unreachable_fallback: Literal["fail_closed", "fail_open", "rules"] = "fail_closed",
         token_instruction: bool | str = True,
         mapping_ttl_seconds: float = 600,
         **kwargs: object,
@@ -156,18 +186,26 @@ class EuredactGuardrail(CustomGuardrail):
 
         if euredact_mode not in ("rules", "cloud"):
             raise ValueError(f"euredact_mode must be 'rules' or 'cloud', not {euredact_mode!r}")
-        if on_cloud_error not in ("block", "rules"):
-            raise ValueError(f"on_cloud_error must be 'block' or 'rules', not {on_cloud_error!r}")
+        if unreachable_fallback not in FALLBACKS:
+            raise ValueError(f"unreachable_fallback must be one of {', '.join(FALLBACKS)}, "
+                             f"not {unreachable_fallback!r}")
         self.euredact_mode = euredact_mode
         self.countries = [countries] if isinstance(countries, str) else countries
         self.output_parse_pii = output_parse_pii
         self.exclude_types = exclude_types
         self.allowlist = allowlist
-        self.on_cloud_error = on_cloud_error
+        self.unreachable_fallback = unreachable_fallback
         self.token_instruction = (TOKEN_INSTRUCTION if token_instruction is True
                                   else token_instruction or None)
         self.actions = self._actions(pii_entities_config or {})
         self.masks = MASK in self.actions.values()
+        hooks = kwargs.get("event_hook")
+        hooks = hooks if isinstance(hooks, (list, tuple)) else [hooks]
+        if self.masks and "during_call" in {str(getattr(h, "value", h)) for h in hooks}:
+            # It runs beside the model call, so the model would get the text
+            # unmasked; it can only refuse.
+            raise ValueError("mode during_call cannot mask what the model receives: use pre_call, "
+                             "or set pii_entities_config ALL: BLOCK for a check that only refuses")
         token_key = _from_env(token_key)
         if token_key is not None and len(str(token_key)) < 16:
             raise ValueError("token_key must be at least 16 characters")
@@ -183,7 +221,9 @@ class EuredactGuardrail(CustomGuardrail):
             config = CloudConfig(api_key=str(key), base_url=_https(str(base)),
                                  headers={CLIENT_HEADER: f"litellm/{__version__}"})
             self._cloud = EuRedact(cloud_client=CloudClient(config))
+            self._config = config
         self._mappings = _Mappings(mapping_ttl_seconds)
+        self._concurrency: tuple[float, int] | None = None
 
     @staticmethod
     def _actions(config: Mapping[str, str]) -> dict[str, str]:
@@ -213,10 +253,43 @@ class EuredactGuardrail(CustomGuardrail):
             return await self._rules.aredact(text, mode="rules", **options)
         try:
             return await self._cloud.aredact(text, mode="cloud", **options)
-        except Exception:
-            if self.on_cloud_error == "block":
-                raise
-            return await self._rules.aredact(text, mode="rules", **options)
+        except CloudError as error:
+            if self.unreachable_fallback == "rules":
+                return await self._rules.aredact(text, mode="rules", **options)
+            if self.unreachable_fallback == "fail_open":
+                # Counts and types only: never the text.
+                verbose_proxy_logger.critical(
+                    "euRedact guardrail %s: %s (HTTP %s); fail_open lets the text through unmasked",
+                    self.guardrail_name, explain(error), getattr(error, "status", None))
+                return None
+            raise GuardrailRaisedException(
+                guardrail_name=self.guardrail_name, status_code=503, should_wrap_with_default_message=False,
+                message=f"euRedact guardrail {self.guardrail_name}: {explain(error)}. "
+                        "The request was not sent to the model.") from error
+
+    async def _parallel(self) -> int:
+        """How many texts go to the service at once: the account's plan cap
+        (``/v1/account``, read once every ten minutes), else the gateway's
+        default. Local rules run one text at a time."""
+        if self._cloud is None:
+            return 1
+        now = time.monotonic()
+        if self._concurrency is None or now - self._concurrency[0] > 600:
+            cap = DEFAULT_CONCURRENCY
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=10) as client:
+                    answer = await client.get(
+                        f"{self._config.base_url}/v1/account",
+                        headers={"Authorization": f"Bearer {self._config.api_key}", **self._config.headers})
+                if answer.status_code == 200:
+                    value = ((answer.json() or {}).get("limits") or {}).get("max_concurrent")
+                    if isinstance(value, int) and value > 0:
+                        cap = value
+            except Exception as error:  # the default is safe: more would only queue
+                verbose_proxy_logger.debug("euRedact guardrail: plan cap not read (%s)", type(error).__name__)
+            self._concurrency = (now, cap)
+        return self._concurrency[1]
 
     async def apply_guardrail(self, inputs, request_data, input_type, logging_obj=None):
         texts = list(inputs.get("texts") or [])
@@ -237,9 +310,13 @@ class EuredactGuardrail(CustomGuardrail):
         # every message of the request, so the model sees one person.
         token_key = self._token_key or secrets.token_bytes(32)
         tokens = {}
+        slots = asyncio.Semaphore(await self._parallel())
 
         async def redact(text):
-            result = await self._redact(text, countries, token_key)
+            async with slots:
+                result = await self._redact(text, countries, token_key)
+            if result is None:  # fail_open: through as it is
+                return text
             for detection in result.detections:
                 kind = getattr(detection.entity_type, "value", detection.entity_type)
                 if self.actions.get(kind, MASK) == BLOCK:
@@ -247,10 +324,12 @@ class EuredactGuardrail(CustomGuardrail):
             tokens.update(result.tokens)
             return result.redacted_text
 
-        redacted = [await redact(text) for text in texts]
+        # At once, up to the plan's cap: a conversation of twenty messages is
+        # not twenty calls one after the other.
+        redacted = list(await asyncio.gather(*(redact(text) for text in texts)))
         # The arguments of earlier tool calls in the conversation, which the
         # model sees as well.
-        arguments = [await _in_json_strings(_arguments(call), redact) for call in calls]
+        arguments = list(await asyncio.gather(*(_in_json_strings(_arguments(c), redact) for c in calls)))
         if not self.masks:
             return inputs
         if tokens and call_id:
@@ -296,8 +375,9 @@ class EuredactGuardrail(CustomGuardrail):
                 put(_replace_values(text, tokens))
             elif text:
                 masked = await self._redact(text, self.countries, token_key)
-                put(masked.redacted_text)
-                tokens.update(masked.tokens)
+                if masked is not None:
+                    put(masked.redacted_text)
+                    tokens.update(masked.tokens)
         if tokens:
             # The reply of every endpoint, and the standard logging payload,
             # which LiteLLM built before this hook from the same request and

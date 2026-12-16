@@ -1,8 +1,9 @@
 # litellm-euredact
 
-A [LiteLLM proxy](https://docs.litellm.ai/docs/simple_proxy) guardrail that keeps
-personal data away from the models behind it. euRedact replaces personal data
-in the request with tokens, and puts the original values back in the reply:
+A [LiteLLM proxy](https://docs.litellm.ai/docs/simple_proxy) guardrail that
+detects and masks personal data before a request reaches the model. euRedact
+replaces the personal data it finds in the request with tokens, and puts the
+original values back in the reply:
 
 ```
 client:  "Ik ben Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00. Waar blijft mijn geld?"
@@ -54,7 +55,7 @@ guardrails:
 | `pre_call` | Redacts the request before the model sees it, or refuses it (`BLOCK`). |
 | `post_call` | Restores the original values in the reply. |
 | `logging_only` | Masks what LiteLLM hands its logging integrations (Langfuse, Datadog and others). Without it, those integrations get the original values: LiteLLM logs the request as the client sent it, and the reply as restored. Together with `pre_call`, the logged copy shows the same tokens the model saw. |
-| `during_call` | Checks the request while the model runs. It can only refuse, not redact. |
+| `during_call` | Checks the request while the model runs. It can only refuse, not mask, so it is accepted only for a check (`pii_entities_config: {ALL: BLOCK}`); otherwise the proxy does not start the guardrail. |
 
 Settings:
 
@@ -70,7 +71,7 @@ Settings:
 | `exclude_types` | none | euRedact types that are never redacted. |
 | `allowlist` | none | Values that are never redacted, such as your own company name. |
 | `token_instruction` | `true` | Tells the model to keep every token exactly as written, and not to make up a name or value for one. The instruction goes after the system prompt, or at the end of the newest user message if there is none. `false` turns it off. A string replaces the wording; `{example}` in it becomes a token from the request. |
-| `on_cloud_error` | `block` | What happens when the euRedact service cannot be reached: `block` refuses the request, `rules` falls back to Local Rules. |
+| `unreachable_fallback` | `fail_closed` | What happens when the euRedact service cannot be reached or refuses the call (see below): `fail_closed` refuses the request, `fail_open` lets it through unmasked, `rules` falls back to Local Rules. The first two are LiteLLM's own names. |
 | `mapping_ttl_seconds` | `600` | How long the guardrail keeps a call's tokens and their original values, waiting for the reply. |
 
 ### Refuse instead of redact
@@ -100,6 +101,35 @@ request:
       pii_entities_config:
         ALL: BLOCK
 ```
+
+### When the euRedact service fails
+
+With `fail_closed`, the client gets HTTP 503, with what went wrong and "The
+request was not sent to the model". The message never includes the text or the
+key.
+
+| The service | The message says |
+|---|---|
+| cannot be reached, or does not answer in time | euRedact could not be reached |
+| refuses the API key (401) | the euRedact API key was not accepted |
+| refuses for the budget (402) | the euRedact budget does not cover this request |
+| refuses for the daily quota (429) | the euRedact daily quota is used up |
+| is still rate-limiting after three retries (429) | euRedact is rate-limiting this API key |
+| finds the text too long, even split into parts (413) | the text is too long for euRedact |
+| refuses the request as invalid (422) | euRedact refused the request as invalid; check the guardrail's countries |
+| fails to process the text (502) | euRedact could not process the text |
+| has no capacity, after three retries (503) | euRedact has no capacity right now |
+
+With `fail_open`, the request goes to the model unmasked. The proxy logs this
+as critical, with the reason and never the text.
+
+### How many requests at once
+
+The texts of one request (each message, each earlier tool call) go to the
+euRedact service at the same time, up to your plan's concurrency, which the
+guardrail reads from your account every ten minutes. If the account does not
+state it, the guardrail sends two at a time. More would only wait in the
+service's queue.
 
 ### Per request
 

@@ -7,9 +7,15 @@ exercised through a mapping built by hand.
 
 import copy
 import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from litellm.exceptions import BlockedPiiEntityError
+from euredact import EuRedact
+from euredact.cloud.client import CloudError, QuotaExceededError, RateLimitedError
+from euredact.types import RedactResult
+from litellm.exceptions import BlockedPiiEntityError, GuardrailRaisedException
 
 from litellm_euredact import EuredactGuardrail
 from litellm_euredact.guardrail import _unfinished_tail
@@ -339,3 +345,122 @@ async def test_a_stream_without_a_mapping_passes_unchanged():
     g = guard()
     items = [b"event: ping\ndata: {}\n\n"]
     assert await collect(g, items, call("unknown")) == items
+
+
+# -- When the euRedact service fails, and how many calls run at once ----------
+
+
+class FakeCloud:
+    """Stands in for the SDK's cloud client: raises *error*, or answers with
+    nothing found after *delay* seconds, counting the calls in flight."""
+
+    def __init__(self, error=None, delay=0.0):
+        self.error, self.delay = error, delay
+        self.in_flight = self.most = self.calls = 0
+        self.lock = threading.Lock()
+
+    def redact(self, text, **kw):
+        with self.lock:
+            self.calls += 1
+            self.in_flight += 1
+            self.most = max(self.most, self.in_flight)
+        try:
+            if self.error is not None:
+                raise self.error
+            time.sleep(self.delay)
+            return RedactResult(redacted_text=text, detections=[], source="cloud")
+        finally:
+            with self.lock:
+                self.in_flight -= 1
+
+
+def cloud_guard(fake, **kw):
+    g = guard(euredact_mode="cloud", api_key="erk_test_not_a_key", **kw)
+    g._cloud = EuRedact(cloud_client=fake)
+    g._concurrency = (time.monotonic(), 2)
+    return g
+
+
+FAILURES = [
+    (CloudError("connection refused"), "could not be reached"),
+    (CloudError("authentication failed", status=401), "API key was not accepted"),
+    (CloudError("payment required", status=402), "budget does not cover"),
+    (QuotaExceededError("quota", status=429), "daily quota is used up"),
+    (RateLimitedError("slow down", status=429), "rate-limiting"),
+    (CloudError("too large", status=413), "too long"),
+    (CloudError("invalid", status=422), "check the guardrail's countries"),
+    (CloudError("inference failed", status=502), "could not process"),
+    (CloudError("no gpu", status=503), "no capacity"),
+]
+
+
+@pytest.mark.parametrize("error, says", FAILURES, ids=[s for _, s in FAILURES])
+async def test_fail_closed_refuses_with_a_reason_and_without_the_text(error, says):
+    g = cloud_guard(FakeCloud(error))
+    with pytest.raises(GuardrailRaisedException) as raised:
+        await request(g, [TICKET], call())
+    message = str(raised.value)
+    assert raised.value.status_code == 503 and says in message
+    assert "not sent to the model" in message
+    assert IBAN not in message and "erk_test" not in message
+
+
+async def test_fail_open_lets_the_text_through_unmasked():
+    g = cloud_guard(FakeCloud(CloudError("connection refused")), unreachable_fallback="fail_open")
+    assert (await request(g, [TICKET], call()))["texts"] == [TICKET]
+
+
+async def test_the_rules_fallback_masks_with_local_rules():
+    g = cloud_guard(FakeCloud(CloudError("connection refused")), unreachable_fallback="rules")
+    out = (await request(g, [TICKET], call()))["texts"][0]
+    assert IBAN not in out and "BANK_ACCOUNT_" in out
+
+
+async def test_texts_go_to_the_service_at_once_up_to_the_cap_and_keep_their_order():
+    fake = FakeCloud(delay=0.1)
+    g = cloud_guard(fake)
+    g._concurrency = (time.monotonic(), 3)
+    texts = [f"Bericht {i}" for i in range(8)]
+    started = time.monotonic()
+    out = (await request(g, texts, call()))["texts"]
+    assert out == texts and fake.calls == 8
+    assert fake.most == 3
+    assert time.monotonic() - started < 0.8 * 0.1 * 8
+
+
+class _Account(BaseHTTPRequestHandler):
+    body = {}
+
+    def do_GET(self):
+        data = json.dumps(type(self).body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.mark.parametrize("body, cap", [
+    ({"limits": {"max_concurrent": 4}}, 4),
+    ({"usage": {}}, 2),                      # a gateway that does not say yet
+])
+async def test_the_cap_is_the_accounts_plan(body, cap):
+    _Account.body = body
+    server = HTTPServer(("127.0.0.1", 0), _Account)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        g = guard(euredact_mode="cloud", api_key="erk_test_not_a_key",
+                  api_base=f"http://127.0.0.1:{server.server_port}")
+        assert await g._parallel() == cap
+    finally:
+        server.shutdown()
+
+
+def test_during_call_cannot_mask():
+    with pytest.raises(ValueError, match="during_call cannot mask"):
+        EuredactGuardrail(guardrail_name="e", event_hook=["during_call"])
+    # A check that only refuses may run beside the model call.
+    EuredactGuardrail(guardrail_name="e", event_hook="during_call", pii_entities_config={"ALL": "BLOCK"})

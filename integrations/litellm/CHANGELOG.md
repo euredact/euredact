@@ -28,7 +28,16 @@ All notable changes to `litellm-euredact`.
   - **Logging:** with `logging_only`, what LiteLLM hands its logging
     integrations carries the tokens the model saw, never the original values.
   - **Settings:** Local Rules or Cloud mode, countries (also per request), a
-    token key for tokens that stay the same across calls, ignored types, an
-    allowlist, and what to do when the euRedact service cannot be reached.
+    token key for tokens that stay the same across calls, ignored types and an
+    allowlist.
+  - **When the service fails:** `unreachable_fallback`, with LiteLLM's names.
+    `fail_closed` refuses with HTTP 503 and says why (unreachable, key, budget,
+    quota, rate limit, size, validation, inference, capacity), never including
+    the text. `fail_open` lets the text through unmasked. `rules` falls back to
+    Local Rules.
+  - **At once:** the texts of a request go to the service in parallel, up to
+    the plan's concurrency as the account states it, otherwise two at a time.
+  - **`during_call`:** refused at startup unless the guardrail only blocks,
+    since running beside the model call it cannot mask.
   - **The mapping:** kept in the guardrail's memory, per call. It is never put
     in request metadata.
