@@ -17,7 +17,7 @@ from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
-from typing import Callable, Iterator, Mapping
+from typing import Callable, Iterable, Iterator, Mapping, Sequence
 
 from euredact.cache import ResultCache
 from euredact.normalizer import map_offset_to_original, normalize
@@ -317,6 +317,38 @@ def _span_onto_original(
                       source=DetectionSource.CLOUD, country=None)
     placed = _onto_original([probe], masked, text, labels)
     return (placed[0].start, placed[0].end) if placed else (start, end)
+
+
+#: The review block's content flags and the types behind each, as the gateway
+#: has them (euredact-inference core/confidence.py, CONTENT_FLAGS), pinned by
+#: ``conformance/review_flags.json``.
+_CONTENT_FLAGS: dict[str, frozenset[str]] = {
+    "health": frozenset({"MEDICAL_CONDITION", "HEALTH_INSURANCE"}),
+    "special_category": frozenset({"SENSITIVE_ATTRIBUTE"}),
+    "biometric": frozenset({"BIOMETRIC_REF"}),
+    "identifiers": frozenset({"NATIONAL_ID", "PASSPORT", "TAX_ID", "SSN",
+                              "DRIVERS_LICENSE", "RESIDENCE_PERMIT"}),
+    "financial": frozenset({"BANK_ACCOUNT", "CREDIT_CARD"}),
+}
+
+
+def _review_flags(service: Sequence[str], types: Iterable[str]) -> tuple[str, ...]:
+    """The kinds of data redacted in a result: the service's flags, and those
+    of every type redacted, the ones the local rules masked before the call
+    included. The service sees those only as placeholders, so it never flags
+    them (rules-engine#297). The table's flags in its order, then any service
+    flag it does not know, in the service's order."""
+    present = set(types)
+    known = [f for f, members in _CONTENT_FLAGS.items() if f in service or present & members]
+    return (*known, *(f for f in dict.fromkeys(service) if f not in _CONTENT_FLAGS))
+
+
+def _with_redacted_flags(review: Review | None, detections: Sequence[Detection]) -> Review | None:
+    """*review* with :func:`_review_flags` over *detections*, the result's."""
+    if review is None:
+        return None
+    return replace(review, flags=_review_flags(
+        review.flags, (_type_label(d.entity_type) for d in detections)))
 
 
 def _review_onto_original(
@@ -1729,11 +1761,11 @@ class EuRedact:
             detections=detections,
             source="cloud",
             cloud=remote.cloud,
-            review=_review_onto_original(
+            review=_with_redacted_flags(_review_onto_original(
                 remote.review, masked, text, labels,
                 keep=lambda spans: _exempt(
                     text, _cut_allowlisted(text, spans, allowed)[0], allowed, domains,
-                    excluded, patterns)[0]),
+                    excluded, patterns)[0]), detections),
             tokens=token_mapper.tokens if token_mapper is not None else {},
             exempted=exempted,
             people=people,

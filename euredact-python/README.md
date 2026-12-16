@@ -542,7 +542,9 @@ what it finds *(rules-engine#178)*:
   ```
 
 Both are `None` for a rules-only result, a model without calibration, or an
-older service. The same fields come back from `Jobs` and `Batches`; spans in
+older service. `flags` covers every type redacted in the result, including the
+ones the local rules masked before the call, which the service saw only as
+placeholders. The same fields come back from `Jobs` and `Batches`; spans in
 `review.uncertain` are in the same offsets as `detections`.
 
 **A score is a review aid, never a reason to unmask.** It covers what the

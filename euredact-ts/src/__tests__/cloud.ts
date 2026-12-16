@@ -11,7 +11,7 @@
  */
 
 import assert from "node:assert/strict";
-import { EuRedact, maskForCloud, restore } from "../sdk.js";
+import { CONTENT_FLAGS, EuRedact, maskForCloud, restore, reviewFlags } from "../sdk.js";
 import { redact, redactAsync } from "../index.js";
 import { CloudClient } from "../cloud/client.js";
 import { configure, reset, requireSecureBaseUrl } from "../cloud/config.js";
@@ -730,6 +730,35 @@ testAsync("scores and the review land on the original", () =>
     assert.deepEqual([u.start, u.end, u.text, u.score],
       [LEDGER.indexOf("Nick Bols"), LEDGER.indexOf("Nick Bols") + 9, "Nick Bols", 0.62]);
   }));
+
+// The IBAN is masked before the call, so the service sees a placeholder and
+// flags nothing; live on 2026-12-15 a review came back with flags [] for a text
+// whose IBAN was redacted (rules-engine#297).
+testAsync("the review flags what the local rules masked", () =>
+  withWire({
+    found: { "Nick Bols": "PERSON_NAME" },
+    review: () => ({ score: 0.1, recommended: false, basis: "off", flags: [], uncertain: [] }),
+  }, async wire => {
+    const r = await new EuRedact().redactAsync(LEDGER, cloudNL);
+    assert.ok(!wire.text().includes("NL91"));
+    assert.deepEqual(r.review!.flags, ["financial"]);
+    // An excluded type is not redacted, so it is not flagged.
+    const kept = await new EuRedact().redactAsync(LEDGER, { ...cloudNL, excludeTypes: ["BANK_ACCOUNT"] });
+    assert.deepEqual(kept.review!.flags, []);
+  }));
+
+const FLAGS = JSON.parse(
+  readFileSync(new URL("../../../conformance/review_flags.json", import.meta.url), "utf8"),
+) as { flags: Record<string, string[]>; cases: { id: string; types: string[]; service: string[]; expect: string[] }[] };
+
+test("the flag table is the gateway's", () => {
+  // conformance/review_flags.json, which the Python SDK checks too.
+  assert.deepEqual(Object.fromEntries(Object.entries(CONTENT_FLAGS).map(([f, t]) => [f, [...t].sort()])), FLAGS.flags);
+  assert.deepEqual(Object.keys(CONTENT_FLAGS), Object.keys(FLAGS.flags));
+});
+for (const c of FLAGS.cases) {
+  test(`review flags: ${c.id}`, () => assert.deepEqual(reviewFlags(c.service, c.types), c.expect));
+}
 
 // An allowlisted value or an excluded type was still listed as uncertain
 // (rules-engine#203).

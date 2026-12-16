@@ -223,6 +223,9 @@ def test_a_batch_line_carries_its_scores_and_review_onto_the_original(batches, g
     [uncertain] = result.review.uncertain
     assert (uncertain.start, uncertain.text, uncertain.score) == (TEXT.find(NAME), NAME, 0.7)
     assert (result.review.score, result.review.basis) == (0.2, "off")
+    # The IBAN the local rules masked is flagged, though the service saw only
+    # its placeholder (rules-engine#297).
+    assert result.review.flags == ("financial",)
 
 
 def test_resolved_once_then_a_text_free_receipt(batches, gateway, tmp_path):

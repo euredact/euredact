@@ -221,6 +221,44 @@ function spanOntoOriginal(
   return placed.length ? [placed[0].start, placed[0].end] : [start, end];
 }
 /**
+ * The review block's content flags and the types behind each, as the gateway
+ * has them (euredact-inference core/confidence.py, CONTENT_FLAGS), pinned by
+ * `conformance/review_flags.json`.
+ * @internal Exported for the conformance test.
+ */
+export const CONTENT_FLAGS: Record<string, readonly string[]> = {
+  health: ["MEDICAL_CONDITION", "HEALTH_INSURANCE"],
+  special_category: ["SENSITIVE_ATTRIBUTE"],
+  biometric: ["BIOMETRIC_REF"],
+  identifiers: ["NATIONAL_ID", "PASSPORT", "TAX_ID", "SSN", "DRIVERS_LICENSE", "RESIDENCE_PERMIT"],
+  financial: ["BANK_ACCOUNT", "CREDIT_CARD"],
+};
+
+/**
+ * The kinds of data redacted in a result: the service's flags, and those of
+ * every type redacted, the ones the local rules masked before the call
+ * included. The service sees those only as placeholders, so it never flags
+ * them (rules-engine#297). The table's flags in its order, then any service
+ * flag it does not know, in the service's order.
+ * @internal Exported for the conformance test.
+ */
+export function reviewFlags(service: readonly string[], types: Iterable<string>): string[] {
+  const present = new Set(types);
+  const known = Object.entries(CONTENT_FLAGS)
+    .filter(([flag, members]) => service.includes(flag) || members.some(t => present.has(t)))
+    .map(([flag]) => flag);
+  return [...known, ...new Set(service.filter(f => !(f in CONTENT_FLAGS)))];
+}
+
+/**
+ * `review` with {@link reviewFlags} over `detections`, the result's.
+ * @internal Shared with cloud/batches.ts.
+ */
+export function withRedactedFlags(review: Review | null, detections: readonly Detection[]): Review | null {
+  return review ? { ...review, flags: reviewFlags(review.flags, detections.map(d => String(d.entityType))) } : null;
+}
+
+/**
  * The service's review block with its uncertain spans in the original's
  * offsets, placed as every other cloud span is (rules-engine#178).
  * @internal Shared with cloud/batches.ts.
@@ -1588,9 +1626,9 @@ export class EuRedact {
       tokens: tokenMapper ? tokenMapper.tokens : {},
       exempted,
       ...(remote.cloud ? { cloud: remote.cloud } : {}),
-      review: reviewOntoOriginal(remote.review, masked, text, labels, CloudError,
+      review: withRedactedFlags(reviewOntoOriginal(remote.review, masked, text, labels, CloudError,
         spans => exempt(text, cutAllowlisted(text, spans, allowed)[0], allowed, domains, excluded,
-          this.patternsFor(options))[0]),
+          this.patternsFor(options))[0]), people),
       ...(grouping && options.tokenize ? { people: named } : {}),
     };
   }

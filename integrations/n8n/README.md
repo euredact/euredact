@@ -107,7 +107,7 @@ uncertain documents to a person. Check, Detect and Redact write `review`:
 | `score` | The calibrated probability, 0 to 1, that the document still holds a value the model did not redact. `null` if the service sent none. |
 | `recommended` | Whether your Workspace's review setting marks this document for review. Always `false` unless review is turned on for the Workspace (it is off by default). |
 | `basis` | Which rule decided `recommended`: `off`, `threshold`, `budget` or `warming_up`. |
-| `flags` | The kinds of data redacted: `health`, `special_category`, `biometric`, `identifiers`, `financial`. A missing flag means nothing of that kind was redacted, not that none is there. |
+| `flags` | The kinds of data redacted: `health`, `special_category`, `biometric`, `identifiers`, `financial`. They cover everything redacted, including the identifiers the local rules masked before the call. A missing flag means nothing of that kind was redacted, not that none is there. |
 | `uncertain` | The spans the model labelled low confidence: `{ type, start, end, score }`. Only Detect adds their `text`. Check and Redact leave the values out, because their output may go on to a model. |
 
 Detect also gives each detection its `confidence` label (`high`, `medium` or

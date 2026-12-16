@@ -234,6 +234,9 @@ test("a batch line carries its scores and review onto the original", async () =>
   const u = result.review!.uncertain[0];
   assert.deepEqual([u.start, u.text, u.score], [TEXT.indexOf(NAME), NAME, 0.7]);
   assert.deepEqual([result.review!.score, result.review!.basis], [0.2, "off"]);
+  // The IBAN the local rules masked is flagged, though the service saw only
+  // its placeholder (rules-engine#297).
+  assert.deepEqual(result.review!.flags, ["financial"]);
 });
 
 test("resolved once, then a text-free receipt", async () => {

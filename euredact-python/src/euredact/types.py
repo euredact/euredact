@@ -308,8 +308,10 @@ class Review:
 
     flags: tuple[str, ...] = ()
     """The kinds of data redacted in the document: "health",
-    "special_category", "biometric", "identifiers", "financial". A missing
-    flag means nothing of that kind was redacted, not that none is there."""
+    "special_category", "biometric", "identifiers", "financial". The service's
+    flags and those of every type in the result, the ones the local rules
+    masked before the call included (rules-engine#297). A missing flag means
+    nothing of that kind was redacted, not that none is there."""
 
     uncertain: tuple[Detection, ...] = ()
     """The cloud spans the service labelled "low", in this result's offsets."""

@@ -21,7 +21,7 @@
 
 import type { Detection, RedactResult, Review } from "../types.js";
 import { DetectionSource } from "../types.js";
-import { EuRedact, applyReplacements, maskForCloud, ontoOriginal, reviewOntoOriginal } from "../sdk.js";
+import { EuRedact, applyReplacements, maskForCloud, ontoOriginal, reviewOntoOriginal, withRedactedFlags } from "../sdk.js";
 import { defaultBatchStore, gzip, sha256Hex } from "../platform.js";
 import { MAX_COUNTRIES, cloudErrorFor, codePointOffsets, isInteger, toCloudInfo, toResult, uuid } from "./client.js";
 import { SDK_HEADER, SDK_NAME, getConfig, requireSecureBaseUrl, type CloudConfig } from "./config.js";
@@ -617,7 +617,7 @@ export class Batches {
         // A batch line carries the model and anything unplaced; it has no job
         // id and no usage of its own (the batch carries those).
         cloud: toCloudInfo({ model_version: result.model_version, unlocated: result.unlocated }),
-        review,
+        review: withRedactedFlags(review, detections),
       },
     };
   }

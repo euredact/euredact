@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "description": "review.flags in a cloud result (rules-engine#297): the kinds of data redacted in the result, every type counted, the ones the local rules masked before the call too. `flags` is the gateway's table (euredact-inference core/confidence.py CONTENT_FLAGS); both SDKs carry it and must equal it. A case gives the result's detection types and the service's flags; `expect` is the result's flags: the table's flags in table order, then any service flag the table does not know, in the service's order.",
+  "flags": {
+    "health": [
+      "HEALTH_INSURANCE",
+      "MEDICAL_CONDITION"
+    ],
+    "special_category": [
+      "SENSITIVE_ATTRIBUTE"
+    ],
+    "biometric": [
+      "BIOMETRIC_REF"
+    ],
+    "identifiers": [
+      "DRIVERS_LICENSE",
+      "NATIONAL_ID",
+      "PASSPORT",
+      "RESIDENCE_PERMIT",
+      "SSN",
+      "TAX_ID"
+    ],
+    "financial": [
+      "BANK_ACCOUNT",
+      "CREDIT_CARD"
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-locally-masked-iban-is-financial",
+      "note": "Live 2026-12-15: an IBAN the rules masked came back with flags [].",
+      "types": [
+        "PERSON_NAME",
+        "BANK_ACCOUNT",
+        "EMAIL"
+      ],
+      "service": [],
+      "expect": [
+        "financial"
+      ]
+    },
+    {
+      "id": "the-service-flags-stay",
+      "types": [
+        "PERSON_NAME"
+      ],
+      "service": [
+        "health"
+      ],
+      "expect": [
+        "health"
+      ]
+    },
+    {
+      "id": "local-and-service-flags-merge-in-table-order",
+      "types": [
+        "NATIONAL_ID",
+        "CREDIT_CARD"
+      ],
+      "service": [
+        "health"
+      ],
+      "expect": [
+        "health",
+        "identifiers",
+        "financial"
+      ]
+    },
+    {
+      "id": "no-flag-twice",
+      "types": [
+        "BANK_ACCOUNT",
+        "CREDIT_CARD"
+      ],
+      "service": [
+        "financial"
+      ],
+      "expect": [
+        "financial"
+      ]
+    },
+    {
+      "id": "an-unknown-service-flag-is-kept-last",
+      "types": [
+        "PASSPORT"
+      ],
+      "service": [
+        "future_kind",
+        "health"
+      ],
+      "expect": [
+        "health",
+        "identifiers",
+        "future_kind"
+      ]
+    },
+    {
+      "id": "types-without-a-flag-add-none",
+      "types": [
+        "PERSON_NAME",
+        "EMAIL",
+        "PHONE",
+        "IP_ADDRESS"
+      ],
+      "service": [],
+      "expect": []
+    }
+  ]
+}

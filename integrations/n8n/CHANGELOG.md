@@ -5,6 +5,13 @@ release is named with it, since detection changes arrive through it.
 
 ## Unreleased
 
+### Fixed
+
+- **`review.flags` covers what the local rules masked** *(rules-engine#297)*.
+  The flags came from the service alone, which sees the identifiers the local
+  rules masked only as placeholders. A text whose IBAN was redacted had no
+  `financial` flag. Now `flags` covers everything redacted.
+
 ### Changed
 
 - **Mask and Partial hide what they mask** *(rules-engine#293)*. They masked
