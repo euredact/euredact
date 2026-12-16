@@ -179,6 +179,9 @@ test("Base URL: empty means euRedact Cloud, in the node and in the credential's 
   assert.equal(baseUrl(undefined), "https://api.euredact.dev");
   assert.equal(baseUrl("https://gw.example.com/euredact/"), "https://gw.example.com/euredact");
   assert.equal(baseUrl("https://gw.example.com"), "https://gw.example.com");
+  assert.equal(baseUrl("api.euredact.dev"), "https://api.euredact.dev");
+  assert.equal(baseUrl("gw.example.com/euredact/"), "https://gw.example.com/euredact");
+  assert.equal(baseUrl("http://localhost:8080"), "http://localhost:8080");
   assert.equal(cred.test.request.url, "/v1/account");
 });
 

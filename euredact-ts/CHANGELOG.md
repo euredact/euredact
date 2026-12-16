@@ -41,8 +41,9 @@ narrative lives. Sections here use that vocabulary
     without a local pass, sends no country when given none;
   - one to 16 countries behave as before, and 17 still raise;
   - the result's inferred countries are the SDK's own, made on the original
-    text. A `CloudClient` result carries the service's, read from the
-    answer's `inferred_countries`.
+    text; when that pass found none, and so none was sent, the service's
+    (rules-engine#295). A `CloudClient` result carries the service's, read
+    from the answer's `inferred_countries`.
 
   Before, cloud mode refused a missing country before sending anything ("the
   service does not yet take a request without one"). Until the gateway change
@@ -50,6 +51,17 @@ narrative lives. Sections here use that vocabulary
   `CloudError`.
 
 ### Fixed
+
+- **Restore: tokens in another case, and a form letter that doesn't exist**
+  *(rules-engine#295)*. In live tests of the n8n node, a token a model
+  lower-cased (`person_name_k7q2a`) was left in the reply. A person's token
+  with a letter the mapping doesn't have (`PERSON_NAME_K7Q2z` where only
+  `…a` exists) came back as the id's value with the letter glued on: "Bas
+  Verhoevenz". Now `restore` finds tokens in any case, and a person's id
+  followed by unknown form letters becomes the person's full name, as in a
+  sentence the reply changed. A known form followed by a letter is still
+  that form with the letter kept (`EMAIL_K7Q2s`, `PERSON_NAME_K7Q2bs`).
+  Cases in `conformance/restore_people.json`.
 
 - **`review.flags` covers what the local rules masked** *(rules-engine#297)*.
   The service builds the flags from the entities it applied itself. An IBAN,

@@ -638,6 +638,26 @@ testAsync("cloud mode reports the inference from the original text", async () =>
   assert.equal(result.inferredCountries[0]?.[0], "BE");
 });
 
+testAsync("with nothing to infer locally, the service's inference is reported", async () => {
+  // No signal in the original text, so no country is sent and the service
+  // infers one: that is the result's inference (rules-engine#295).
+  const text = "Sofie Janssens woont in Gent en werkt bij de bakker op de hoek.";
+  configure({ apiKey: "erk_test", baseUrl: "https://api.test" });
+  const client = new CloudClient();
+  const sent: Record<string, unknown>[] = [];
+  const impl: typeof fetch = async (_input, init) => {
+    sent.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ ...SUCCESS, entities: [], inferred_countries: [["BE", 0.874]] }),
+      { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const result = await new EuRedact({
+    cloudClient: { redact: (t: string, o: { country?: string; idempotencyKey?: string }) => client.redact(t, { ...o, fetchImpl: impl }) },
+  }).redactAsync(text, { mode: "cloud", cache: false });
+  assert.deepEqual(new EuRedact().redact(text, { detectDates: true, cache: false }).inferredCountries, []);
+  assert.equal("country" in sent[0] || "countries" in sent[0], false);
+  assert.deepEqual(result.inferredCountries, [["BE", 0.874]]);
+});
+
 testAsync("several countries are masked locally and sent", () =>
   withWire({}, async wire => {
     const text = "Werkgever NL, werknemer BE: rijksregisternummer 85.07.30-033.28, BSN 111222333.";

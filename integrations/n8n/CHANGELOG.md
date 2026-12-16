@@ -5,12 +5,40 @@ release is named with it, since detection changes arrive through it.
 
 ## Unreleased
 
+### Added
+
+- **Inferred countries** *(rules-engine#295)*. Without Countries, Check,
+  Detect and Redact write `inferredCountries`, as
+  `[{ "country": "BE", "score": 0.874 }]`, strongest first. The local rules
+  infer them from identifiers in the text. In Cloud mode, when the text has
+  none, the service infers them, since euredact-inference#470 is live. Not
+  in a tool's answer to an AI Agent.
+
 ### Fixed
 
+- **Base URL without `https://`** *(rules-engine#295)*. `api.euredact.dev`
+  failed the credential test with a bare "ERR_INVALID_URL", and the node
+  refused it. Without a scheme, `https://` is now assumed in both;
+  `http://` is still only for localhost.
+- **An empty Text says so** *(rules-engine#295)*. When the Text expression
+  gave nothing for an item, such as a webhook body without that field, the
+  item stopped with "Text must be a string". It now says "'Text' is empty"
+  and points at the expression.
+- **Restore** (from the core, rules-engine#295): tokens a model wrote in
+  another case are restored, and a person's token with a letter the mapping
+  doesn't have gets the person's full name, not the id's value with the
+  letter glued on.
 - **`review.flags` covers what the local rules masked** *(rules-engine#297)*.
   The flags came from the service alone, which sees the identifiers the local
   rules masked only as placeholders. A text whose IBAN was redacted had no
   `financial` flag. Now `flags` covers everything redacted.
+
+### Documentation
+
+- In the README: LLMs guess salutations because tokens hide gender; redact
+  before an AI Agent, not only through its tool, since in a live test a model
+  called the tool with text it made up; and in n8n 2.x, sub-workflows and
+  error workflows run only once published.
 
 ### Changed
 

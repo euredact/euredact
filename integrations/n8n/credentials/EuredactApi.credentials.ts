@@ -40,7 +40,7 @@ export class EuredactApi implements ICredentialType {
 			default: '',
 			placeholder: 'https://api.euredact.dev',
 			description:
-				'Leave empty for euRedact Cloud. Set it only for a gateway of your own (https).',
+				'Leave empty for euRedact Cloud. Set it only for a gateway of your own (https://, assumed when left out).',
 		},
 	];
 
@@ -55,8 +55,10 @@ export class EuredactApi implements ICredentialType {
 
 	test: ICredentialTestRequest = {
 		request: {
-			// Empty means euRedact Cloud, as in the node (transport.ts).
-			baseURL: '={{ ($credentials.baseUrl || "https://api.euredact.dev").replace(/\\/+$/, "") }}',
+			// Empty means euRedact Cloud and no scheme means https://, as in the
+			// node (transport.ts).
+			baseURL:
+				'={{ ($credentials.baseUrl || "https://api.euredact.dev").replace(/\\/+$/, "").replace(/^(?![a-z][a-z0-9+.-]*:\\/\\/)/i, "https://") }}',
 			url: '/v1/account',
 			method: 'GET',
 		},

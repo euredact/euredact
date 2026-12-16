@@ -162,6 +162,36 @@ test("cloud mode refuses a plain-http base URL and a job on another host", async
   await assert.rejects(run(context([{}], params, { svc })), /not on https:\/\/api\.test/);
 });
 
+test("an empty Text says so and where to look", async () => {
+  // A webhook body without the field the expression reads (rules-engine#295).
+  for (const operation of ["redact", "check", "detect"]) {
+    const c = context([{ body: {} }], { operation, text: undefined, mode: "rules", replacement: "label", options: {} });
+    await assert.rejects(run(c), (e) => e.message === "'Text' is empty" && /\$json\.body\.text/.test(e.description), operation);
+  }
+});
+
+test("without countries, the node outputs the countries it inferred", async () => {
+  // rules-engine#295: from the text's identifiers; with countries given, none.
+  const text = "IBAN BE68 5390 0754 7034, rijksregisternummer 85.07.30-033.28";
+  for (const operation of ["redact", "check", "detect"]) {
+    const [[out]] = await run(context([{}], { operation, text, mode: "rules", replacement: "label", lookFor: "all", options: {} }));
+    assert.equal(out.json.inferredCountries[0].country, "BE", operation);
+    assert.equal(typeof out.json.inferredCountries[0].score, "number", operation);
+    const [[given]] = await run(context([{}], { operation, text, mode: "rules", replacement: "label", lookFor: "all", options: { countries: "BE" } }));
+    assert.equal("inferredCountries" in given.json, false, operation);
+  }
+});
+
+test("in cloud mode with nothing to infer locally, the service's countries are output", async () => {
+  // No country is sent, and the service infers one (rules-engine#295).
+  const text = "Sofie Janssens woont in Gent.";
+  const first = { statusCode: 200, headers: {}, body: { job_id: "job-1", status: "succeeded", redacted_text: text, entities: [], unlocated: [], inferred_countries: [["BE", 0.874]] } };
+  const c = context([{}], { operation: "redact", text, mode: "cloud", replacement: "label", options: {} }, { svc: service({ first }) });
+  const [[out]] = await run(c);
+  assert.equal("country" in c.svc.calls[0].body, false);
+  assert.deepEqual(out.json.inferredCountries, [{ country: "BE", score: 0.874 }]);
+});
+
 test("cloud mode without a credential says so", async () => {
   const params = { operation: "redact", text: DOC, mode: "cloud", replacement: "label", options: { countries: "NL" } };
   await assert.rejects(run(context([{}], params, { credentials: null })), /needs a euRedact credential/);
