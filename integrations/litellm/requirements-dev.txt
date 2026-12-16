@@ -1,0 +1,5 @@
+# What `make litellm` tests against. litellm is pinned to a release at least
+# two weeks old; raise it deliberately, with the end-to-end tests.
+litellm[proxy]==1.112.0
+pytest>=8
+pytest-asyncio>=0.23

@@ -1,0 +1,437 @@
+"""The euRedact guardrail for the LiteLLM proxy (rules-engine#301).
+
+Before the call it replaces the personal data in the request with reversible
+tokens (``PERSON_NAME_K7Q2a``), or refuses the request when a type set to
+``BLOCK`` is found. After the call it puts the original values back in the
+reply, streamed or not. It runs through LiteLLM's unified ``apply_guardrail``
+hook, so LiteLLM extracts and writes back the texts of every endpoint it
+supports (chat completions, responses, Anthropic messages).
+
+The mapping from tokens to original values stays in this object's memory,
+keyed by LiteLLM's call id, and never in the request's metadata: LiteLLM hands
+the metadata to its logging integrations.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from typing import Literal, Mapping
+
+from euredact import EntityType, EuRedact, restore
+from euredact.cloud.client import CloudClient
+from euredact.cloud.config import CLIENT_HEADER, DEFAULT_BASE_URL, CloudConfig
+from litellm.exceptions import BlockedPiiEntityError
+from litellm.integrations.custom_guardrail import CustomGuardrail
+from litellm.types.guardrails import GuardrailEventHooks
+
+from litellm_euredact._version import __version__
+
+MASK, BLOCK = "MASK", "BLOCK"
+#: The key of ``pii_entities_config`` that sets every type not named.
+ALL = "ALL"
+#: Form letters a person's token may carry: one, or five with a token key.
+_MAX_FORM_LETTERS = 5
+
+
+def _from_env(value: object) -> object:
+    """``os.environ/NAME`` read from the environment, as LiteLLM's own
+    settings are written; anything else as given."""
+    if isinstance(value, str) and value.startswith("os.environ/"):
+        return os.environ.get(value.removeprefix("os.environ/"))
+    return value
+
+
+def _https(url: str) -> str:
+    """A base URL without a scheme means https://, as in the n8n node
+    (rules-engine#295)."""
+    url = url.strip().rstrip("/")
+    return url if re.match(r"^[a-z][a-z0-9+.-]*://", url, re.IGNORECASE) else f"https://{url}"
+
+
+class _Mappings:
+    """Token mappings per LiteLLM call, held until the reply is restored.
+
+    In memory only, bounded by age and count: a call whose reply never comes
+    (a client that disconnects) must not keep its original values forever.
+    """
+
+    def __init__(self, ttl_seconds: float, max_calls: int = 10_000) -> None:
+        self._ttl = ttl_seconds
+        self._max = max_calls
+        self._store: dict[str, tuple[float, dict[str, str]]] = {}
+        self._lock = threading.Lock()
+
+    def add(self, call_id: str, tokens: Mapping[str, str]) -> None:
+        now = time.monotonic()
+        with self._lock:
+            for key in [k for k, (at, _) in self._store.items() if now - at > self._ttl]:
+                del self._store[key]
+            while len(self._store) >= self._max:
+                del self._store[next(iter(self._store))]
+            _, held = self._store.pop(call_id, (now, {}))
+            self._store[call_id] = (now, {**held, **tokens})
+
+    def get(self, call_id: str) -> dict[str, str]:
+        with self._lock:
+            entry = self._store.get(call_id)
+            if entry is None or time.monotonic() - entry[0] > self._ttl:
+                return {}
+            return entry[1]
+
+    def __len__(self) -> int:
+        return len(self._store)
+
+
+class EuredactGuardrail(CustomGuardrail):
+    """Redact before the model, restore after it, or refuse a request.
+
+    Settings, under the guardrail's ``litellm_params`` in ``config.yaml``:
+
+    - ``euredact_mode``: ``rules`` (default, everything stays on the proxy) or
+      ``cloud`` (the local rules first, then the euRedact service for names,
+      addresses, health data and the rest).
+    - ``countries``: the countries the texts belong to, e.g. ``["NL", "BE"]``.
+      Optional; also per request (``extra_body``).
+    - ``api_key``, ``api_base``: cloud mode. Default ``EUREDACT_API_KEY`` and
+      ``https://api.euredact.dev``.
+    - ``token_key``: a secret of at least 16 characters. The same value then
+      gets the same token in every call, so a conversation keeps one token per
+      person across turns. Without it, tokens are stable within one call.
+    - ``pii_entities_config``: ``MASK`` or ``BLOCK`` per euRedact type, with
+      ``ALL`` for every type not named (default ``MASK``). ``{ALL: BLOCK}``
+      checks a request without changing it.
+    - ``output_parse_pii``: restore the original values in the reply (default
+      true).
+    - ``exclude_types``, ``allowlist``: types and values never redacted.
+    - ``on_cloud_error``: ``block`` (default) refuses the request when the
+      service cannot be reached; ``rules`` falls back to the local rules.
+    """
+
+    def __init__(
+        self,
+        euredact_mode: Literal["rules", "cloud"] = "rules",
+        countries: list[str] | str | None = None,
+        api_key: str | None = None,
+        api_base: str | None = None,
+        token_key: str | None = None,
+        pii_entities_config: Mapping[str, str] | None = None,
+        output_parse_pii: bool = True,
+        exclude_types: list[str] | None = None,
+        allowlist: list[str] | None = None,
+        on_cloud_error: Literal["block", "rules"] = "block",
+        mapping_ttl_seconds: float = 600,
+        **kwargs: object,
+    ) -> None:
+        kwargs.setdefault("supported_event_hooks", [
+            GuardrailEventHooks.pre_call, GuardrailEventHooks.during_call, GuardrailEventHooks.post_call,
+            GuardrailEventHooks.logging_only])
+        super().__init__(**kwargs)
+        # Rewrite streamed replies as they arrive (chat completions); other
+        # endpoints restore the reply once it is complete.
+        self.streaming_transform_mode = "incremental_diff"
+
+        if euredact_mode not in ("rules", "cloud"):
+            raise ValueError(f"euredact_mode must be 'rules' or 'cloud', not {euredact_mode!r}")
+        if on_cloud_error not in ("block", "rules"):
+            raise ValueError(f"on_cloud_error must be 'block' or 'rules', not {on_cloud_error!r}")
+        self.euredact_mode = euredact_mode
+        self.countries = [countries] if isinstance(countries, str) else countries
+        self.output_parse_pii = output_parse_pii
+        self.exclude_types = exclude_types
+        self.allowlist = allowlist
+        self.on_cloud_error = on_cloud_error
+        self.actions = self._actions(pii_entities_config or {})
+        self.masks = MASK in self.actions.values()
+        token_key = _from_env(token_key)
+        if token_key is not None and len(str(token_key)) < 16:
+            raise ValueError("token_key must be at least 16 characters")
+        self._token_key = token_key
+
+        self._rules = EuRedact()
+        self._cloud = None
+        if euredact_mode == "cloud":
+            key = _from_env(api_key) or os.environ.get("EUREDACT_API_KEY")
+            if not key:
+                raise ValueError("euredact_mode 'cloud' needs api_key or EUREDACT_API_KEY")
+            base = _from_env(api_base) or os.environ.get("EUREDACT_BASE_URL") or DEFAULT_BASE_URL
+            config = CloudConfig(api_key=str(key), base_url=_https(str(base)),
+                                 headers={CLIENT_HEADER: f"litellm/{__version__}"})
+            self._cloud = EuRedact(cloud_client=CloudClient(config))
+        self._mappings = _Mappings(mapping_ttl_seconds)
+
+    @staticmethod
+    def _actions(config: Mapping[str, str]) -> dict[str, str]:
+        """``pii_entities_config`` checked and completed: every type's action."""
+        known = {t.value for t in EntityType}
+        actions = {}
+        for name, action in config.items():
+            # LiteLLM hands these over as its own PiiAction enum.
+            action = str(getattr(action, "value", action)).upper()
+            if action not in (MASK, BLOCK):
+                raise ValueError(f"pii_entities_config[{name!r}] must be MASK or BLOCK, not {action!r}")
+            if name != ALL and name not in known:
+                raise ValueError(f"pii_entities_config names an unknown euRedact type: {name!r}")
+            actions[name] = action
+        default = actions.pop(ALL, MASK)
+        return {**{t: default for t in known}, **actions}
+
+    def _call_id(self, request_data: Mapping[str, object], logging_obj: object) -> str | None:
+        return request_data.get("litellm_call_id") or getattr(logging_obj, "litellm_call_id", None)
+
+    async def _redact(self, text: str, countries: list[str] | None, token_key: str | bytes):
+        options = dict(countries=countries or None, exclude_types=self.exclude_types,
+                       allowlist=self.allowlist, cache=False)
+        if self.masks:
+            options.update(tokenize=True, token_key=token_key)
+        if self._cloud is None:
+            return await self._rules.aredact(text, mode="rules", **options)
+        try:
+            return await self._cloud.aredact(text, mode="cloud", **options)
+        except Exception:
+            if self.on_cloud_error == "block":
+                raise
+            return await self._rules.aredact(text, mode="rules", **options)
+
+    async def apply_guardrail(self, inputs, request_data, input_type, logging_obj=None):
+        texts = list(inputs.get("texts") or [])
+        calls = [c for c in inputs.get("tool_calls") or [] if isinstance(_arguments(c), str)]
+        if not texts and not calls:
+            return inputs
+        call_id = self._call_id(request_data, logging_obj)
+        if input_type == "request":
+            return await self._on_request(inputs, texts, calls, request_data, call_id)
+        return self._on_response(inputs, texts, calls, call_id)
+
+    async def _on_request(self, inputs, texts, calls, request_data, call_id):
+        extra = self.get_guardrail_dynamic_request_body_params(request_data) or {}
+        countries = extra.get("countries", self.countries)
+        if isinstance(countries, str):
+            countries = [countries]
+        # One key for the whole call: the same value gets the same token in
+        # every message of the request, so the model sees one person.
+        token_key = self._token_key or secrets.token_bytes(32)
+        tokens = {}
+
+        async def redact(text):
+            result = await self._redact(text, countries, token_key)
+            for detection in result.detections:
+                kind = getattr(detection.entity_type, "value", detection.entity_type)
+                if self.actions.get(kind, MASK) == BLOCK:
+                    raise BlockedPiiEntityError(entity_type=kind, guardrail_name=self.guardrail_name)
+            tokens.update(result.tokens)
+            return result.redacted_text
+
+        redacted = [await redact(text) for text in texts]
+        # The arguments of earlier tool calls in the conversation, which the
+        # model sees as well.
+        arguments = [await _in_json_strings(_arguments(call), redact) for call in calls]
+        if not self.masks:
+            return inputs
+        if tokens and call_id:
+            self._mappings.add(call_id, tokens)
+        if texts:
+            inputs["texts"] = redacted
+        for call, value in zip(calls, arguments):
+            _set_arguments(call, value)
+        return inputs
+
+    async def async_logging_hook(self, kwargs, result, call_type):
+        """Mask what LiteLLM hands its logging integrations (mode includes
+        logging_only). LiteLLM logs the request as the client sent it and
+        the reply as restored, so both carry the original values. With a
+        mapping from this call's redaction, each value goes back to its token,
+        as the model saw it; without one, the logged texts are redacted."""
+        tokens = dict(self._mappings.get(kwargs.get("litellm_call_id") or ""))
+        token_key = self._token_key or secrets.token_bytes(32)
+        for get, put in _logged_texts(kwargs, result):
+            text = get()
+            if tokens:
+                put(_replace_values(text, tokens))
+            elif text:
+                masked = await self._redact(text, self.countries, token_key)
+                put(masked.redacted_text)
+                tokens.update(masked.tokens)
+        if tokens:
+            # The reply of every endpoint, and the standard logging payload,
+            # which LiteLLM built before this hook from the same request and
+            # reply.
+            result = _replace_in(result, tokens)
+            if "standard_logging_object" in kwargs:
+                kwargs["standard_logging_object"] = _replace_in(kwargs["standard_logging_object"], tokens)
+        return kwargs, result
+
+    def _on_response(self, inputs, texts, calls, call_id):
+        tokens = self._mappings.get(call_id) if (self.output_parse_pii and call_id) else {}
+        if not tokens:
+            return inputs
+        # A tool call the model makes runs on the client's side, with the
+        # original values.
+        for call in calls:
+            _set_arguments(call, _in_json_strings_sync(_arguments(call), lambda t: restore(t, tokens)))
+        if not texts:
+            return inputs
+        restored, held = [], []
+        for text in texts:
+            whole = restore(text, tokens)
+            cut = len(text) - _unfinished_tail(text, tokens)
+            restored.append(whole)
+            # In the restored text's characters: what a streamed reply must
+            # hold back until the token at its end is complete.
+            held.append(len(whole) - len(restore(text[:cut], tokens)))
+        inputs["texts"] = restored
+        inputs["stream_holdback_chars"] = held
+        return inputs
+
+
+def _arguments(call: object) -> object:
+    """A tool call's arguments, from LiteLLM's dict or object form."""
+    function = call.get("function") if isinstance(call, dict) else getattr(call, "function", None)
+    return function.get("arguments") if isinstance(function, dict) else getattr(function, "arguments", None)
+
+
+def _set_arguments(call: object, value: str) -> None:
+    function = call.get("function") if isinstance(call, dict) else getattr(call, "function", None)
+    if isinstance(function, dict):
+        function["arguments"] = value
+    else:
+        function.arguments = value
+
+
+async def _in_json_strings(arguments: str, change) -> str:
+    """Tool-call *arguments* with *change* (async) applied to each string in
+    the JSON, so a value with a quote or a line break stays valid JSON; as
+    plain text when they do not parse."""
+    try:
+        parsed = json.loads(arguments)
+    except ValueError:
+        return await change(arguments)
+
+    async def walk(value):
+        if isinstance(value, str):
+            return await change(value) if value else value
+        if isinstance(value, dict):
+            return {k: await walk(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [await walk(v) for v in value]
+        return value
+
+    return json.dumps(await walk(parsed), ensure_ascii=False)
+
+
+def _in_json_strings_sync(arguments: str, change) -> str:
+    try:
+        parsed = json.loads(arguments)
+    except ValueError:
+        return change(arguments)
+
+    def walk(value):
+        if isinstance(value, str):
+            return change(value)
+        if isinstance(value, dict):
+            return {k: walk(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        return value
+
+    return json.dumps(walk(parsed), ensure_ascii=False)
+
+
+def _replace_values(text: str, tokens: Mapping[str, str]) -> str:
+    """*text* with every original value in *tokens* back as its token, the
+    longest first so a value inside another is not replaced short."""
+    for token, value in sorted(tokens.items(), key=lambda kv: len(kv[1]), reverse=True):
+        if value:
+            text = text.replace(value, token)
+    return text
+
+
+def _replace_in(value: object, tokens: Mapping[str, str], _seen: set | None = None) -> object:
+    """*value* with :func:`_replace_values` applied to every string in it:
+    dicts and lists rebuilt, LiteLLM's response objects (pydantic models)
+    changed in place, so every endpoint's reply shape is covered."""
+    if isinstance(value, str):
+        return _replace_values(value, tokens)
+    if isinstance(value, dict):
+        return {k: _replace_in(v, tokens, _seen) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_replace_in(v, tokens, _seen) for v in value)
+    fields = getattr(type(value), "model_fields", None)
+    if fields is not None:
+        seen = _seen if _seen is not None else set()
+        if id(value) in seen:
+            return value
+        seen.add(id(value))
+        names = set(fields) | set(getattr(value, "__pydantic_extra__", None) or {})
+        for name in names:
+            try:
+                current = getattr(value, name)
+                replaced = _replace_in(current, tokens, seen)
+                if replaced is not current:
+                    setattr(value, name, replaced)
+            except (AttributeError, TypeError, ValueError):
+                continue
+    return value
+
+
+def _logged_texts(kwargs: dict, result: object):
+    """Every text LiteLLM is about to log, as (getter, setter) pairs: the
+    request's messages and input, and the reply's message contents and
+    tool-call arguments."""
+    def item(container, key):
+        return (lambda: container[key]), (lambda v: container.__setitem__(key, v))
+
+    def attr(obj, name):
+        return (lambda: getattr(obj, name)), (lambda v: setattr(obj, name, v))
+
+    slots = []
+    for message in kwargs.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            slots.append(item(message, "content"))
+        elif isinstance(content, list):
+            slots += [item(part, "text") for part in content
+                      if isinstance(part, dict) and isinstance(part.get("text"), str)]
+    if isinstance(kwargs.get("input"), str):
+        slots.append(item(kwargs, "input"))
+    for choice in getattr(result, "choices", None) or []:
+        message = getattr(choice, "message", None) or getattr(choice, "delta", None)
+        if message is None:
+            continue
+        if isinstance(getattr(message, "content", None), str):
+            slots.append(attr(message, "content"))
+        for call in getattr(message, "tool_calls", None) or []:
+            function = getattr(call, "function", None)
+            if isinstance(getattr(function, "arguments", None), str):
+                slots.append(attr(function, "arguments"))
+    return slots
+
+
+def _unfinished_tail(text: str, tokens: Mapping[str, str]) -> int:
+    """How many characters at the end of *text* may still become a token.
+
+    A streamed reply arrives in pieces: ``PERSON_NA`` now, ``ME_K7Q2a`` next.
+    Whatever ends the text and could be the start of a token, in any case, is
+    held back until the next piece shows what it is. A person's complete token
+    is held too, since a form letter may still follow it; any other complete
+    token is released.
+    """
+    lowered = [t.lower() for t in tokens]
+    # A person's id: a token that others extend with form letters.
+    persons = [t for t in lowered
+               if any(o != t and o.startswith(t) and o[len(t):].isalpha() for o in lowered)]
+    longest = max(map(len, lowered)) + _MAX_FORM_LETTERS
+    low = text.lower()
+    for start in range(max(0, len(low) - longest), len(low)):
+        tail = low[start:]
+        if any(t != tail and t.startswith(tail) for t in lowered):
+            return len(low) - start
+        if any(tail.startswith(p) and tail[len(p):].isalpha() for p in persons):
+            return len(low) - start
+    return 0

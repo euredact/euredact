@@ -1,0 +1,176 @@
+# litellm-euredact
+
+A [LiteLLM proxy](https://docs.litellm.ai/docs/simple_proxy) guardrail that keeps
+personal data away from the models behind it. euRedact replaces personal data
+in the request with tokens, and puts the original values back in the reply:
+
+```
+client:  "Ik ben Bas Verhoeven, IBAN NL91 ABNA 0417 1643 00. Waar blijft mijn geld?"
+model:   "Ik ben PERSON_NAME_K7Q2a, IBAN BANK_ACCOUNT_RSPV9DC68CQH. Waar blijft mijn geld?"
+reply:   "Beste PERSON_NAME_K7Q2a, de terugbetaling naar BANK_ACCOUNT_RSPV9DC68CQH is verwerkt."
+client:  "Beste Bas Verhoeven, de terugbetaling naar NL91 ABNA 0417 1643 00 is verwerkt."
+```
+
+It can also refuse a request when it contains a type you mark `BLOCK`, for
+example a national ID number.
+
+- **Local Rules** run inside the proxy, and nothing is sent anywhere. They find
+  the identifiers of 31 European countries, with their checksums: IBANs,
+  national IDs, phone numbers, e-mail addresses and more.
+- **Cloud mode** also uses the euRedact service, which finds names, addresses,
+  health data and the other kinds a pattern cannot. It is sent only the text the
+  Local Rules have already masked.
+
+## Install
+
+```bash
+pip install litellm-euredact
+```
+
+Install it into the environment the proxy runs in. It needs euredact 1.3 or
+later.
+
+## Configure
+
+In the proxy's `config.yaml`:
+
+```yaml
+guardrails:
+  - guardrail_name: euredact
+    litellm_params:
+      guardrail: litellm_euredact.EuredactGuardrail
+      mode: [pre_call, post_call, logging_only]
+      default_on: true
+      euredact_mode: cloud                 # or rules (the default)
+      api_key: os.environ/EUREDACT_API_KEY
+      countries: ["NL", "BE"]
+      token_key: os.environ/EUREDACT_TOKEN_KEY
+```
+
+`mode` says where the guardrail runs:
+
+| Mode | What it does |
+|---|---|
+| `pre_call` | Redacts the request before the model sees it, or refuses it (`BLOCK`). |
+| `post_call` | Restores the original values in the reply. |
+| `logging_only` | Masks what LiteLLM hands its logging integrations (Langfuse, Datadog and others). Without it, those integrations get the original values: LiteLLM logs the request as the client sent it, and the reply as restored. Together with `pre_call`, the logged copy shows the same tokens the model saw. |
+| `during_call` | Checks the request while the model runs. It can only refuse, not redact. |
+
+Settings:
+
+| Setting | Default | Description |
+|---|---|---|
+| `euredact_mode` | `rules` | `rules`: Local Rules only, so nothing leaves the proxy. `cloud`: the euRedact service as well. |
+| `countries` | none | The countries the texts belong to, at most 16. Optional: without any, the rules look for every country, and Cloud mode infers them. Can also be set per request (see below). |
+| `api_key` | `EUREDACT_API_KEY` | For Cloud mode. `os.environ/NAME` reads an environment variable. |
+| `api_base` | `https://api.euredact.dev` | Set it only for a gateway of your own. Without a scheme, `https://` is assumed. `http://` is allowed only to localhost. |
+| `token_key` | none | A secret of at least 16 characters. With it, a value gets the same token in every call, so a conversation keeps one token per person across turns. Without it, a value keeps its token only within one call. |
+| `pii_entities_config` | every type `MASK` | `MASK` or `BLOCK` per euRedact type. `ALL` sets every type not named. |
+| `output_parse_pii` | `true` | Restore the original values in the reply. |
+| `exclude_types` | none | euRedact types that are never redacted. |
+| `allowlist` | none | Values that are never redacted, such as your own company name. |
+| `on_cloud_error` | `block` | What happens when the euRedact service cannot be reached: `block` refuses the request, `rules` falls back to Local Rules. |
+| `mapping_ttl_seconds` | `600` | How long the guardrail keeps a call's tokens and their original values, waiting for the reply. |
+
+### Refuse instead of redact
+
+```yaml
+      pii_entities_config:
+        NATIONAL_ID: BLOCK
+        PASSPORT: BLOCK
+```
+
+With this, everything is redacted as usual, but a request containing a national
+ID or passport number is refused. The client gets HTTP 400, which names the type
+and never the value. With `ALL: BLOCK` the guardrail becomes a check: it refuses
+any personal data and never changes a request.
+
+A blocking guardrail next to a redacting one must see the request as the client
+sent it. Otherwise it would see tokens where the other guardrail already
+replaced the values. LiteLLM's `scan_raw_request: true` gives it the original
+request:
+
+```yaml
+  - guardrail_name: euredact-check
+    litellm_params:
+      guardrail: litellm_euredact.EuredactGuardrail
+      mode: pre_call
+      scan_raw_request: true
+      pii_entities_config:
+        ALL: BLOCK
+```
+
+### Per request
+
+A request can name a guardrail with its own settings, in LiteLLM's usual way:
+
+```json
+{"model": "gpt-4o", "messages": [...],
+ "guardrails": [{"euredact": {"extra_body": {"countries": ["DE"]}}}]}
+```
+
+### Coming from Presidio
+
+Where a setting means the same as in LiteLLM's Presidio guardrail, it has the
+same name: `mode`, `pii_entities_config` (with euRedact's types),
+`output_parse_pii` and `logging_only`. What differs:
+
+- **Nothing to deploy.** Local Rules run inside the guardrail. Presidio needs
+  its analyzer and anonymizer containers.
+- **The mapping stays in the guardrail.** Presidio keeps its placeholder mapping
+  in the request's metadata, which LiteLLM hands its logging integrations.
+  litellm-euredact keeps it in memory, per call, for `mapping_ttl_seconds`.
+- **One person, one token.** In Cloud mode, the forms of one person's name share
+  a token, with a letter for each form (`PERSON_NAME_K7Q2a`, `…b`). The model
+  sees they are one person, and each form comes back in the reply.
+- **Streamed replies stay streamed** on `/v1/chat/completions`. The guardrail
+  holds back only text at the end that could still turn out to be a token.
+  Presidio collects the whole reply first.
+
+## What it covers
+
+It works through LiteLLM's unified guardrail hook, on `/v1/chat/completions`,
+`/v1/responses` and `/v1/messages`, and covers:
+
+- message content, both strings and text parts;
+- system prompts;
+- tool calls. An earlier call's arguments are redacted. A tool call the model
+  makes gets the original values back, as valid JSON, since your client runs
+  it.
+
+Tested in the real LiteLLM proxy (1.112) with a mock model:
+
+- redact and restore, on all three endpoints;
+- a streamed reply on `/v1/chat/completions`, which still arrives in pieces;
+- a tool call the model makes;
+- `BLOCK`, together with `scan_raw_request`;
+- what LiteLLM hands a logging callback (the request, the reply and the
+  standard logging payload): none of it contains an original value.
+
+Not yet tested end to end: streamed replies on `/v1/responses` and
+`/v1/messages`, because LiteLLM's mock model does not stream those endpoints.
+
+## Caveats
+
+- **LiteLLM skips a guardrail it cannot load.** This guardrail refuses some
+  settings at startup: an unknown type in `pii_entities_config`, a `token_key`
+  under 16 characters, or Cloud mode without a key. LiteLLM then logs "Skipping
+  guardrail … proxy is starting WITHOUT this guardrail", and the proxy runs
+  without it. Check the proxy's log after changing the configuration.
+- **Several proxy workers.** Each worker keeps its own mappings. A request and
+  its reply go through the same worker, so restoring is not affected.
+- **Tokens hide gender** as well as names, so a model has to guess salutations
+  such as "Herr" or "Frau". Ask for gender-neutral replies in the prompt.
+
+## Development
+
+The guardrail is developed in the euRedact monorepo, under
+`integrations/litellm`:
+
+```bash
+make litellm     # ruff, the unit tests, and the real proxy with a mock model
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
