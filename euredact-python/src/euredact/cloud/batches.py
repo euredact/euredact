@@ -700,6 +700,7 @@ class Batches(_BaseClient):
             _onto_original,
             _review_onto_original,
             _type_label,
+            _with_redacted_flags,
         )
 
         kind = result.get("type")
@@ -767,7 +768,7 @@ class Batches(_BaseClient):
                 # no job id and no usage of its own (the batch carries those).
                 cloud=_cloud_info({"model_version": result.get("model_version"),
                                    "unlocated": result.get("unlocated")}),
-                review=review,
+                review=_with_redacted_flags(review, detections),
             ),
         )
 

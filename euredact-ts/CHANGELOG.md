@@ -63,6 +63,16 @@ narrative lives. Sections here use that vocabulary
   that form with the letter kept (`EMAIL_K7Q2s`, `PERSON_NAME_K7Q2bs`).
   Cases in `conformance/restore_people.json`.
 
+- **`review.flags` covers what the local rules masked** *(rules-engine#297)*.
+  The service builds the flags from the entities it applied itself. An IBAN,
+  card or ID number the local rules masked reaches it only as a placeholder,
+  so it was never flagged. Live on 2026-12-15, a text whose IBAN was redacted
+  came back with `flags: []`, and a review process routing on `financial`
+  missed it. Now the result's flags are the service's plus those of every type
+  in the result, in cloud mode, split documents and batches. The table is the
+  gateway's, pinned by `conformance/review_flags.json`. A flag the SDK doesn't
+  know is kept.
+
 ## 1.2.0 (2026-12-09)
 
 ### Added

@@ -33,6 +33,7 @@ which both test suites run.
 
 ### Fixed
 - `restore` finds tokens in any case (`person_name_k7q2a`), and a person's id followed by form letters the tokens do not have (`PERSON_NAME_K7Q2z`, a letter a model changed) becomes the person's full name; the id's value was put back with the letter glued on ("Bas Verhoevenz"). *(rules-engine#295)*
+- `review.flags` in cloud mode, split documents and batches covers every type redacted in the result: the service's flags plus those of the types the local rules masked before the call, which the service saw only as placeholders and never flagged (an IBAN gave `flags: []`). *(rules-engine#297)*
 
 ## [1.2.0] - 2026-12-09
 

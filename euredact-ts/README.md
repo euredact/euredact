@@ -458,7 +458,9 @@ what it finds *(rules-engine#178)*:
   ```
 
 `review` is `null` (and spans have no `score`) for a model without
-calibration or an older service, and absent for a rules-only result. The same
+calibration or an older service, and absent for a rules-only result. `flags`
+covers every type redacted in the result, including the ones the local rules
+masked before the call, which the service saw only as placeholders. The same
 fields come back from `Jobs` and `Batches`; spans in `review.uncertain` are in
 the same offsets as `detections`.
 

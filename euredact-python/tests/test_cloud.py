@@ -948,6 +948,39 @@ def test_the_review_leaves_out_what_the_caller_left_alone(wire, kw):
     assert (result.review.score, result.review.recommended) == (0.4, True)
 
 
+def test_the_review_flags_what_the_local_rules_masked(wire):
+    """The IBAN is masked before the call, so the service sees a placeholder
+    and flags nothing; live on 2026-12-15 a review came back with flags []
+    for a text whose IBAN was redacted (rules-engine#297)."""
+    wire.found = {"Nick Bols": "PERSON_NAME"}
+    wire.review = lambda sent: {"score": 0.1, "recommended": False, "basis": "off",
+                                "flags": [], "uncertain": []}
+    result = euredact.EuRedact().redact(LEDGER, countries=["NL"], mode="cloud")
+    assert "NL91" not in wire.text
+    assert result.review.flags == ("financial",)
+    # An excluded type is not redacted, so it is not flagged.
+    kept = euredact.EuRedact().redact(LEDGER, countries=["NL"], mode="cloud",
+                                      exclude_types=["BANK_ACCOUNT"])
+    assert kept.review.flags == ()
+
+
+_FLAGS = json.loads((Path(__file__).resolve().parents[2] / "conformance"
+                     / "review_flags.json").read_text(encoding="utf-8"))
+
+
+def test_the_flag_table_is_the_gateways():
+    """``conformance/review_flags.json``, which the TypeScript SDK checks too."""
+    from euredact.sdk import _CONTENT_FLAGS
+    assert {f: sorted(t) for f, t in _CONTENT_FLAGS.items()} == _FLAGS["flags"]
+    assert list(_CONTENT_FLAGS) == list(_FLAGS["flags"])
+
+
+@pytest.mark.parametrize("case", _FLAGS["cases"], ids=lambda c: c["id"])
+def test_review_flags_conformance(case):
+    from euredact.sdk import _review_flags
+    assert list(_review_flags(case["service"], case["types"])) == case["expect"]
+
+
 def test_the_review_keeps_what_the_caller_did_not_leave_alone(wire):
     wire.found = {"Nick Bols": "PERSON_NAME"}
     wire.review = lambda sent: {

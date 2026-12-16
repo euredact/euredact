@@ -28,6 +28,10 @@ release is named with it, since detection changes arrive through it.
   another case are restored, and a person's token with a letter the mapping
   doesn't have gets the person's full name, not the id's value with the
   letter glued on.
+- **`review.flags` covers what the local rules masked** *(rules-engine#297)*.
+  The flags came from the service alone, which sees the identifiers the local
+  rules masked only as placeholders. A text whose IBAN was redacted had no
+  `financial` flag. Now `flags` covers everything redacted.
 
 ### Documentation
 
