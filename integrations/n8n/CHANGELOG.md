@@ -33,6 +33,17 @@ release is named with it, since detection changes arrive through it.
   rules masked only as placeholders. A text whose IBAN was redacted had no
   `financial` flag. Now `flags` covers everything redacted.
 
+### Development
+
+- **n8n's lint command runs in a fresh clone** *(rules-engine#299)*. n8n's
+  review asks submitters to check their package with
+  `npx @n8n/node-cli@latest lint`. In a fresh clone of
+  github.com/euredact/n8n-nodes-euredact, it failed with "Cannot find package
+  '@n8n/node-cli'", because n8n's default `eslint.config.mjs` imports it from
+  the project. The export now lists `@n8n/node-cli` 1.6.3 as a devDependency
+  there, as n8n-nodes-starter does. The monorepo leaves it out (680 MB an
+  install).
+
 ### Documentation
 
 - In the README: LLMs guess salutations because tokens hide gender; redact
