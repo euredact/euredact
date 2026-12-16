@@ -26,9 +26,9 @@ In n8n: **Settings → Community Nodes → Install**, and enter
 
 | Operation | What it does | Output |
 |---|---|---|
-| **Check** | Routes each item to the **Found** or **Not Found** output, and redacts its text from the same detection. | `personalData`: `{ found, count, types }`, the types found and never the values; `redacted`, the text as Redact writes it; with reversible tokens also `tokens`; in Cloud mode `review` |
-| **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule, confidence, score }`; in Cloud mode `review` |
-| **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping; in Cloud mode `review` |
+| **Check** | Routes each item to the **Found** or **Not Found** output, and redacts its text from the same detection. | `personalData`: `{ found, count, types }`, the types found and never the values; `redacted`, the text as Redact writes it; with reversible tokens also `tokens`; in Cloud mode `review`; without Countries `inferredCountries` |
+| **Detect** | Lists the personal data in the text, without changing it. | `detections`: an array of `{ type, text, start, end, source, rule, confidence, score }`; in Cloud mode `review`; without Countries `inferredCountries` |
+| **Redact** | Replaces the personal data in the text. | `redacted`: the text; with reversible tokens also `tokens`, the mapping; in Cloud mode `review`; without Countries `inferredCountries` |
 | **Restore** | Puts the original values back in place of the tokens a Redact step wrote. | `restored`: the text |
 
 Each output item keeps the input item's fields and adds the result. The
@@ -36,11 +36,18 @@ Each output item keeps the input item's fields and adds the result. The
 Fail is the exception: it is `{ error }` alone (see *Items, limits and
 errors*).
 
+Without **Countries**, Check, Detect and Redact also write `inferredCountries`:
+the countries the text appears to belong to, strongest first, as
+`[{ "country": "BE", "score": 0.874 }]`. The local rules infer them from
+identifiers in the text, such as an IBAN or a national ID number. In Cloud
+mode, when the text has none, the service infers them from the rest. An empty
+list means neither found anything to go on.
+
 ### Parameters
 
 | Parameter | Operations | Description |
 |---|---|---|
-| **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. |
+| **Text** | all | The text to process, usually an expression such as `{{ $json.body }}`. An expression that gives nothing for an item, because the field it reads is missing, stops that item with "'Text' is empty". |
 | **Mode** | Check, Detect, Redact | **Local Rules** (default) or **Cloud**. Cloud needs a euRedact credential. |
 | **Look For** | Check, Detect | What counts: **All Personal Data** (default); **Special Categories (GDPR Art. 9 and 10)**, meaning health data, biometric references and sensitive attributes such as origin, beliefs, politics, sexual orientation, union membership and criminal data; or **Selected Types**. Redact always replaces every type, except those under Ignore Types. |
 | **Types** | Check, Detect | With Selected Types: the types that count. |
@@ -53,7 +60,7 @@ Options:
 | Option | Description |
 |---|---|
 | **Allowlist** | Comma-separated values never to redact, such as your own company name. |
-| **Countries** | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional, at most 16. Local rules: improves ranking. Cloud mode: without any, the node sends the countries the local rules inferred from the text, marked as inferred, or none if the text shows none, for the service to infer. |
+| **Countries** | The countries the text belongs to, picked from the 31 the rules cover (an expression may give codes: `NL, BE`; `GB` and `GR` are read as `UK` and `EL`). Optional, at most 16. Local rules: improves ranking. Cloud mode: without any, the node sends the countries the local rules inferred from the text, marked as inferred, or none if the text shows none, for the service to infer. Either way the result's `inferredCountries` says which. |
 | **Detect Dates of Birth** | Local rules only. Off by default: most dates in business text are not birth dates. Cloud mode always masks the dates the rules can place before sending, as its model was trained on. |
 | **Group Name Forms** | Cloud and tokens only. The forms of one person's name share one token with a letter each (`PERSON_NAME_K7Q2a`, `PERSON_NAME_K7Q2b`). Turn it off for one token per exact text. |
 | **Ignore Types** | Entity types never reported or replaced, listed by name (Bank Account, Date of Birth, …). A type a later release adds is redacted until you add it here; that is deliberate. |
@@ -139,6 +146,15 @@ Cloud mode, Redact and Check write `people` beside `tokens`: each person's name 
 service decided it. Given only the mapping, Restore puts every form back
 exactly, wherever it stands.
 
+Tokens are found in any case, so `person_name_k7q2a` is restored too. A
+person's token with a letter the mapping doesn't have, such as
+`PERSON_NAME_K7Q2z`, gets the person's full name.
+
+Tokens hide a person's gender as well as their name, so an LLM has to guess
+salutations ("Herr" or "Frau", "Mr" or "Ms") and pronouns. To avoid wrong
+guesses, ask for gender-neutral replies in the prompt, such as "Dear …" or
+"Hello …" with the full name.
+
 The mapping and `people` hold the original values. They stay in your
 workflow's data, so treat them like the original text.
 
@@ -151,7 +167,7 @@ credential:
 |---|---|
 | **API Key** | Your euRedact API key, for cloud mode. Create one in the euRedact console. |
 | **Token Key** | Optional. A secret of at least 16 characters for Same Token in Every Item. Whoever holds it can test a guessed value against the tokens. |
-| **Base URL** | Leave it empty for euRedact Cloud (`https://api.euredact.dev`). Set it only for a gateway of your own, such as `https://gw.example.com/euredact`; it must be `https://`, or `http://` to localhost only. Every request goes there, the credential test included, and the node never follows a job to another host. |
+| **Base URL** | Leave it empty for euRedact Cloud (`https://api.euredact.dev`). Set it only for a gateway of your own, such as `https://gw.example.com/euredact`; it must be `https://`, or `http://` to localhost only. Without a scheme, `https://` is assumed: `gw.example.com` means `https://gw.example.com`. Every request goes there, the credential test included, and the node never follows a job to another host. |
 
 n8n stores the credential encrypted on your instance and adds the key to each
 request itself. Local rules need no credential.
@@ -180,6 +196,14 @@ The item entering the agent, with the fields of every step before it such as
 an earlier Redact's mapping or Restore's `restored`, is not passed through, and
 neither is binary data. On the canvas the node behaves as described above.
 
+Redact before the agent, not only through its tool. The agent's model reads
+its own input, the prompt and anything another tool fetches, before it decides
+to call euRedact. It also decides what to send the tool. In a live test, a
+model called the Check tool before it had fetched the ticket it was asked to
+check, with text it had made up. Put a Redact step in front of the AI Agent so
+the model never sees the personal data, and use the tool for text the agent
+produces itself.
+
 ## Items, limits and errors
 
 - **Items.** Every input item is processed in order, and each output item is
@@ -192,7 +216,7 @@ neither is binary data. On the canvas the node behaves as described above.
 - **Messages.** A refusal says what happened and what to do, as n8n's own
   nodes do: "The euRedact API key was not accepted [item 0]", with "Check the
   'API Key' in the euRedact credential…" below it. The same goes for a used-up
-  quota, no credit, a text too long for one request, an empty 'Tokens' field,
+  quota, no credit, a text too long for one request, an empty 'Text' or 'Tokens' field,
   and a service that still needs a country for a text that shows none. A document that takes longer than the
   service's synchronous window is polled until it is done.
 - **What leaves your instance.** In cloud mode, the request carries the text
@@ -204,6 +228,10 @@ neither is binary data. On the canvas the node behaves as described above.
   `X-Euredact-SDK: euredact-js/<core version>`. In local mode nothing is sent.
 
 ## Compatibility
+
+In n8n 2.x, a workflow another one calls by ID (**Execute Workflow**) and an
+error workflow run only once they are published. A sub-workflow or error
+workflow with euRedact in it that is saved but not published does not run.
 
 Tested with `n8n-workflow` 3.4. Requires Node.js 18 or later, which every
 current n8n release meets.

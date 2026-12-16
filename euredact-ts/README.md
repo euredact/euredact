@@ -723,7 +723,8 @@ service infers its own (rules-engine#279). Inferred countries go with
 `"countries_inferred": true`, so the service records them as inferred, not
 declared; a `cloudClient` transport that ignores `countriesInferred` sends the countries
 without the flag. A country you give always wins.
-The result's `inferredCountries` is the SDK's own inference. `CloudClient.redact(text)`, which has
+The result's `inferredCountries` is the SDK's own inference, or the service's when the SDK's
+pass found nothing and so sent no country. `CloudClient.redact(text)`, which has
 no local pass, sends no country when given none; its result carries the
 service's `inferredCountries`, `[code, score]` pairs strongest first.
 
@@ -1798,6 +1799,9 @@ string already in the document, so an LLM's reply to a tokenized prompt can
 itself be redacted without `restore()` putting the wrong value back.
 `restore()` replaces every occurrence, including a token an LLM glued to other
 characters (`EMAIL_P4RTs`) — leaving a token behind is the worse failure.
+Tokens are found in any case (`email_p4rt`), and a person's token with a form
+letter the mapping does not have (`PERSON_NAME_K7Q2z`, a letter a model changed)
+becomes the person's full name.
 
 ### Keyed tokens: the same token in every call
 
