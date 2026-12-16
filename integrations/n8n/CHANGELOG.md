@@ -42,7 +42,9 @@ release is named with it, since detection changes arrive through it.
   '@n8n/node-cli'", because n8n's default `eslint.config.mjs` imports it from
   the project. The export now lists `@n8n/node-cli` 1.6.3 as a devDependency
   there, as n8n-nodes-starter does. The monorepo leaves it out (680 MB an
-  install).
+  install). The publish workflow lints with it.
+- **Scanner pin:** `npm run scan`, the export and the publish workflow run
+  `@n8n/scan-community-package` 1.7.0, the current release.
 
 ### Documentation
 

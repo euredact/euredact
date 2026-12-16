@@ -71,7 +71,7 @@ used=$(npx tsc --noEmit --listFilesOnly -p . | sed -n "s#^$(pwd)/vendor/euredact
 npm run typecheck --silent
 npm test --silent
 npx n8n-node lint
-npx -y @n8n/scan-community-package@1.6.1 .
+npx -y @n8n/scan-community-package@1.7.0 .
 # The checkout keeps only what is committed.
 rm -rf node_modules dist
 
