@@ -69,6 +69,7 @@ Settings:
 | `output_parse_pii` | `true` | Restore the original values in the reply. |
 | `exclude_types` | none | euRedact types that are never redacted. |
 | `allowlist` | none | Values that are never redacted, such as your own company name. |
+| `token_instruction` | `true` | Tells the model to keep every token exactly as written, and not to make up a name or value for one. The instruction goes after the system prompt, or at the end of the newest user message if there is none. `false` turns it off. A string replaces the wording; `{example}` in it becomes a token from the request. |
 | `on_cloud_error` | `block` | What happens when the euRedact service cannot be reached: `block` refuses the request, `rules` falls back to Local Rules. |
 | `mapping_ttl_seconds` | `600` | How long the guardrail keeps a call's tokens and their original values, waiting for the reply. |
 
@@ -168,8 +169,13 @@ Tested live, in LiteLLM proxy 1.112 with Cloud mode and Mistral
   such as "Herr" or "Frau". Ask for gender-neutral replies in the prompt.
 - **A model may garble a token.** With a `token_key`, a person's token is long
   (`PERSON_NAME_` and 17 characters). Twice in testing, Mistral wrote one
-  without its `PERSON_NAME_` prefix or only its last letters, and such a token
-  cannot be restored. Check replies before relying on them.
+  without its `PERSON_NAME_` prefix, or wrote only its last letters, and such a
+  token cannot be restored. `token_instruction` is there for this. In a live
+  comparison (5 prompts, each run 4 times), Mistral's replies were complete 20
+  times out of 20 with the instruction, against 17 out of 20 without it. The
+  misses without it were placeholders the model made up (`[BEDRAG]`) and one
+  reply that left out the name. The sample is small. Check replies before
+  relying on them.
 
 ## Development
 

@@ -17,6 +17,11 @@ All notable changes to `litellm-euredact`.
     the arguments of a tool call the model makes, kept as valid JSON. The
     guardrail restores streams itself, because LiteLLM's own streaming path
     drops a guardrail's change on `/v1/responses` and `/v1/messages`.
+  - **Token instruction:** when the guardrail has put tokens in a request, it
+    tells the model to keep every token exactly as written, after the system
+    prompt or else at the end of the newest user message. It can be turned off
+    or reworded (`token_instruction`). Live with Mistral, replies were complete
+    20 times out of 20 with it, against 17 out of 20 without it.
   - **Check:** `pii_entities_config` sets `MASK` or `BLOCK` per euRedact type.
     A request with a `BLOCK` type is refused with HTTP 400, naming only the
     type.

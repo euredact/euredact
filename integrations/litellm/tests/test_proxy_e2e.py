@@ -19,6 +19,7 @@ import textwrap
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 from euredact import EuRedact
@@ -33,6 +34,10 @@ LOGGER = '''
 import json, os
 from litellm.integrations.custom_logger import CustomLogger
 class Recorder(CustomLogger):
+    def log_pre_api_call(self, model, messages, kwargs):
+        with open(os.environ["E2E_LOG"] + ".sent", "a") as f:
+            f.write(json.dumps(messages, default=str) + "\\n")
+
     async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
         slo = kwargs.get("standard_logging_object") or {}
         with open(os.environ["E2E_LOG"], "a") as f:
@@ -139,6 +144,11 @@ def test_chat_completions(proxy):
                                       {"role": "user", "content": TICKET}]})
     assert status == 200, body
     assert json.loads(body)["choices"][0]["message"]["content"] == RESTORED
+    # The model was sent the tokens, with the instruction to keep them, after
+    # the system prompt.
+    sent = json.loads(Path(str(proxy["log"]) + ".sent").read_text().splitlines()[-1])
+    assert IBAN not in json.dumps(sent)
+    assert "Write every placeholder exactly as it appears" in sent[0]["content"]
 
 
 def test_chat_completions_streamed(proxy):

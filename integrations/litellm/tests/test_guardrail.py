@@ -143,6 +143,47 @@ def test_cloud_settings_read_the_environment(monkeypatch):
     assert config.headers["X-Euredact-Client"].startswith("litellm/")
 
 
+INSTRUCTION = "Write every placeholder exactly as it appears"
+
+
+async def test_the_token_instruction_follows_the_system_prompt():
+    g = guard()
+    sent = {"texts": ["Je bent een helpdesk.", TICKET],
+            "structured_messages": [{"role": "system", "content": "Je bent een helpdesk."},
+                                    {"role": "user", "content": TICKET}]}
+    system, user = (await g.apply_guardrail(sent, call(), "request"))["texts"]
+    assert system.startswith("Je bent een helpdesk.\n\n") and INSTRUCTION in system
+    assert INSTRUCTION not in user
+    # It names a token of this request as its example.
+    example = next(w.strip(".,") for w in system.split() if w.startswith(("BANK_ACCOUNT_", "EMAIL_")))
+    assert example in user
+
+
+async def test_without_a_system_prompt_it_ends_the_newest_user_message():
+    g = guard()
+    texts = [TICKET, "Dank u.", f"Nog een vraag over {IBAN}."]
+    roles = [{"role": "user"}, {"role": "assistant"}, {"role": "user"}]
+    sent = {"texts": texts, "structured_messages": roles}
+    out = (await g.apply_guardrail(sent, call(), "request"))["texts"]
+    assert [INSTRUCTION in t for t in out] == [False, False, True]
+    assert out[2].startswith("Nog een vraag over BANK_ACCOUNT_")
+
+
+@pytest.mark.parametrize("kw, text", [
+    ({}, "Is de winkel open op zondag?"),                      # nothing tokenized
+    ({"token_instruction": False}, TICKET),                    # turned off
+    ({"pii_entities_config": {"ALL": "BLOCK"}}, "Is de winkel open op zondag?"),  # check mode
+])
+async def test_no_token_instruction(kw, text):
+    out = (await request(guard(**kw), [text], call()))["texts"][0]
+    assert INSTRUCTION not in out
+
+
+async def test_the_token_instruction_can_be_worded_differently():
+    out = (await request(guard(token_instruction="Houd {example} letterlijk."), [TICKET], call()))["texts"][0]
+    assert out.split("\n\n")[-1].startswith(("Houd BANK_ACCOUNT_", "Houd EMAIL_"))
+
+
 def tool_call(arguments):
     return {"id": "call_1", "type": "function", "function": {"name": "refund", "arguments": arguments}}
 

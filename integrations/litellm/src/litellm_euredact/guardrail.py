@@ -38,6 +38,17 @@ ALL = "ALL"
 #: Form letters a person's token may carry: one, or five with a token key.
 _MAX_FORM_LETTERS = 5
 
+#: Added to a request the guardrail put tokens in. Live, a model wrote a long
+#: token without its prefix, or only its last letters, which cannot be
+#: restored (rules-engine#301). ``{example}`` is a token from the request.
+TOKEN_INSTRUCTION = (
+    "The text contains placeholders for personal data, such as {example}. Write every "
+    "placeholder exactly as it appears, character for character, including its prefix "
+    "and its final letters. Never shorten, translate or rephrase a placeholder, never "
+    "replace it with a name or value of your own, and do not guess anything about the "
+    "person from it, such as their gender."
+)
+
 
 def _from_env(value: object) -> object:
     """``os.environ/NAME`` read from the environment, as LiteLLM's own
@@ -111,6 +122,10 @@ class EuredactGuardrail(CustomGuardrail):
     - ``exclude_types``, ``allowlist``: types and values never redacted.
     - ``on_cloud_error``: ``block`` (default) refuses the request when the
       service cannot be reached; ``rules`` falls back to the local rules.
+    - ``token_instruction``: tell the model to keep the tokens exactly as
+      written (default true), after the system prompt or else at the end of
+      the newest user message. False leaves the request as redacted; a string
+      replaces the wording, with ``{example}`` for a token from the request.
     """
 
     def __init__(
@@ -125,6 +140,7 @@ class EuredactGuardrail(CustomGuardrail):
         exclude_types: list[str] | None = None,
         allowlist: list[str] | None = None,
         on_cloud_error: Literal["block", "rules"] = "block",
+        token_instruction: bool | str = True,
         mapping_ttl_seconds: float = 600,
         **kwargs: object,
     ) -> None:
@@ -148,6 +164,8 @@ class EuredactGuardrail(CustomGuardrail):
         self.exclude_types = exclude_types
         self.allowlist = allowlist
         self.on_cloud_error = on_cloud_error
+        self.token_instruction = (TOKEN_INSTRUCTION if token_instruction is True
+                                  else token_instruction or None)
         self.actions = self._actions(pii_entities_config or {})
         self.masks = MASK in self.actions.values()
         token_key = _from_env(token_key)
@@ -238,10 +256,31 @@ class EuredactGuardrail(CustomGuardrail):
         if tokens and call_id:
             self._mappings.add(call_id, tokens)
         if texts:
+            if tokens and self.token_instruction:
+                self._instruct(redacted, inputs.get("structured_messages"), tokens)
             inputs["texts"] = redacted
         for call, value in zip(calls, arguments):
             _set_arguments(call, value)
         return inputs
+
+    def _instruct(self, texts: list[str], messages: object, tokens: Mapping[str, str]) -> None:
+        """Add the token instruction to *texts*, in place: after the system
+        prompt when the request has one, else at the end of the newest user
+        message. LiteLLM lists the texts in message order, the system prompt
+        first on every endpoint (``instructions`` on /v1/responses,
+        ``system`` on /v1/messages)."""
+        # A person's form as the example, the kind a model garbled.
+        example = next((t for t in tokens if t[-1].islower()), next(iter(tokens)))
+        note = self.token_instruction.replace("{example}", example)
+        roles = [m.get("role") if isinstance(m, dict) else getattr(m, "role", None)
+                 for m in (messages or [])]
+        if roles and roles[0] in ("system", "developer"):
+            texts[0] = f"{texts[0]}\n\n{note}"
+            return
+        at = len(texts) - 1
+        if len(roles) == len(texts) and "user" in roles:
+            at = max(i for i, role in enumerate(roles) if role == "user")
+        texts[at] = f"{texts[at]}\n\n{note}"
 
     async def async_logging_hook(self, kwargs, result, call_type):
         """Mask what LiteLLM hands its logging integrations (mode includes
