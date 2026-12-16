@@ -46,11 +46,11 @@ jobs:
       - run: npm run typecheck
       # Builds dist/ with the bundled core and runs the node on it.
       - run: npm test
-      # n8n's linter, with its default configuration (eslint.config.mjs). The
-      # CLI is installed for this step only: it is not a devDependency.
-      - run: npm install --no-save @n8n/node-cli@1.5.6 && npx n8n-node lint
+      # n8n's linter, with its default configuration (eslint.config.mjs), from
+      # the devDependency the export adds (rules-engine#299).
+      - run: npx n8n-node lint
       # n8n's own scanner, on exactly what is about to be published.
-      - run: npx -y @n8n/scan-community-package@1.6.1 .
+      - run: npx -y @n8n/scan-community-package@1.7.0 .
       - name: Publish to npm unless the version is already there
         run: |
           set -euo pipefail

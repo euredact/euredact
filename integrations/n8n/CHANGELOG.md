@@ -3,7 +3,12 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
-## Unreleased
+## 0.1.4 (2026-12-16)
+
+It bundles the euRedact core from the monorepo at this release: 1.2.0 plus
+the changes the SDKs release in 1.3, among them Cloud mode without a country
+(rules-engine#279), masking that hides a value's length (#293), Restore and
+inferred countries (#295) and review flags (#297).
 
 ### Added
 
@@ -32,6 +37,19 @@ release is named with it, since detection changes arrive through it.
   The flags came from the service alone, which sees the identifiers the local
   rules masked only as placeholders. A text whose IBAN was redacted had no
   `financial` flag. Now `flags` covers everything redacted.
+
+### Development
+
+- **n8n's lint command runs in a fresh clone** *(rules-engine#299)*. n8n's
+  review asks submitters to check their package with
+  `npx @n8n/node-cli@latest lint`. In a fresh clone of
+  github.com/euredact/n8n-nodes-euredact, it failed with "Cannot find package
+  '@n8n/node-cli'", because n8n's default `eslint.config.mjs` imports it from
+  the project. The export now lists `@n8n/node-cli` 1.6.3 as a devDependency
+  there, as n8n-nodes-starter does. The monorepo leaves it out (680 MB an
+  install). The publish workflow lints with it.
+- **Scanner pin:** `npm run scan`, the export and the publish workflow run
+  `@n8n/scan-community-package` 1.7.0, the current release.
 
 ### Documentation
 

@@ -10,12 +10,18 @@
 #   node uses;
 # - platform.ts and cloud/client.ts as the node's shims, which the build
 #   substitutes for them anyway;
-# - the publish workflow at .github/workflows/publish.yml.
+# - the publish workflow at .github/workflows/publish.yml;
+# - @n8n/node-cli as a devDependency, as in n8n-nodes-starter, so n8n's own
+#   `npx @n8n/node-cli lint` runs in a fresh clone there. The monorepo leaves it
+#   out: it is 680 MB an install (rules-engine#299).
 #
 # Then it checks the copy: npm ci, typecheck, the tests, n8n's linter in strict
 # mode and n8n's scanner. Nothing is committed or pushed: review `git status`
 # there, commit, push, and tag vX.Y.Z to publish.
 set -euo pipefail
+
+# The n8n linter's package, a devDependency of the export only.
+node_cli=1.6.3
 
 dest=${1:?usage: export.sh <checkout of n8n-nodes-euredact>}
 # Absolute: the checks below run from inside it.
@@ -52,6 +58,9 @@ dirty=$(git -C "$monorepo" status --porcelain -- integrations/n8n euredact-ts/sr
 printf 'euredact/rules-engine %s%s\n' "$commit" "${dirty:+ (with uncommitted changes)}" > "$dest/vendor/SOURCE"
 
 cd "$dest"
+# eslint.config.mjs, n8n's default byte for byte (strict mode), imports it.
+npm pkg set "devDependencies.@n8n/node-cli=$node_cli"
+npm install --package-lock-only --ignore-scripts --silent
 npm ci --silent
 # Only the core files the node's program uses: TypeScript's own list.
 used=$(npx tsc --noEmit --listFilesOnly -p . | sed -n "s#^$(pwd)/vendor/euredact-ts/src/##p")
@@ -61,11 +70,8 @@ used=$(npx tsc --noEmit --listFilesOnly -p . | sed -n "s#^$(pwd)/vendor/euredact
 
 npm run typecheck --silent
 npm test --silent
-# eslint.config.mjs must stay n8n's default, byte for byte (strict mode); its
-# @n8n/node-cli (680 MB) is installed for this step only.
-npm install --no-save --silent @n8n/node-cli@1.5.6
 npx n8n-node lint
-npx -y @n8n/scan-community-package@1.6.1 .
+npx -y @n8n/scan-community-package@1.7.0 .
 # The checkout keeps only what is committed.
 rm -rf node_modules dist
 

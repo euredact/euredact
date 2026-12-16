@@ -252,9 +252,14 @@ npm ci
 npm run typecheck
 npm test        # builds dist/ and runs every unit suite on it (below)
 npm run scan    # n8n's community-package scanner on this directory
-npm install --no-save @n8n/node-cli@1.5.6 && npm run lint   # n8n's linter
+npm run lint    # n8n's linter (or n8n's own: npx @n8n/node-cli@latest lint)
 npm run e2e     # the node in a real n8n (Docker), against a local fake gateway
 ```
+
+`@n8n/node-cli`, which `npm run lint` and n8n's `eslint.config.mjs` need, is a
+devDependency of this repository only. The export adds it, so the monorepo,
+where it is left out at 680 MB an install, has to install it first:
+`npm install --no-save @n8n/node-cli@1.6.3`.
 
 `npm test` runs, on the built bundle:
 
