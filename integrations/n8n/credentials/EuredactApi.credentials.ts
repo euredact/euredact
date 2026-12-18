@@ -13,7 +13,7 @@ export class EuredactApi implements ICredentialType {
 
 	icon: Icon = { light: 'file:../nodes/Euredact/euredact.svg', dark: 'file:../nodes/Euredact/euredact.dark.svg' };
 
-	documentationUrl = 'https://github.com/euredact/euredact/tree/main/integrations/n8n#credentials';
+	documentationUrl = 'https://euredact.dev/docs/n8n/credential';
 
 	properties: INodeProperties[] = [
 		{

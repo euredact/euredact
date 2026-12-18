@@ -3,6 +3,19 @@
 All notable changes to `n8n-nodes-euredact`. The euRedact core bundled in each
 release is named with it, since detection changes arrive through it.
 
+## 0.1.5 (2026-12-18)
+
+Bundles the same euRedact core as 0.1.4.
+
+### Fixed
+
+- **The Docs link opens euRedact's documentation** *(rules-engine#305)*. In
+  n8n, the node's Docs link opened the package's npm page. n8n takes the link
+  from the node's `documentationUrl` first and falls back to npm for a
+  community node without one. The node now sets
+  `https://euredact.dev/docs/n8n`, and the credential
+  `https://euredact.dev/docs/n8n/credential`. The codex file names both too.
+
 ## 0.1.4 (2026-12-16)
 
 It bundles the euRedact core from the monorepo at this release: 1.2.0 plus
