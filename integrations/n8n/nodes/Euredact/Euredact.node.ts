@@ -103,6 +103,10 @@ export class Euredact implements INodeType {
 		icon: { light: 'file:euredact.svg', dark: 'file:euredact.dark.svg' },
 		group: ['transform'],
 		version: 1,
+		// The node's Docs link. n8n takes it from here first, then from the
+		// codex, and for a community node without either opens its npm page
+		// (rules-engine#305).
+		documentationUrl: 'https://euredact.dev/docs/n8n',
 		// "Redact · Cloud" under the node on the canvas, not the raw value.
 		subtitle:
 			'={{ ({ check: "Check", detect: "Detect", redact: "Redact", restore: "Restore" })[$parameter["operation"]] + ($parameter["operation"] === "restore" ? "" : $parameter["mode"] === "cloud" ? " · Cloud" : " · Local rules") }}',

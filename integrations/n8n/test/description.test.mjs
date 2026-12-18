@@ -142,6 +142,12 @@ test("every operation has an action, as the node creator lists them", () => {
 test("the package, the node and its codex agree", () => {
   const codex = JSON.parse(readFileSync(new URL("../dist/nodes/Euredact/Euredact.node.json", import.meta.url), "utf8"));
   assert.equal(codex.node, `${pkg.name}.${desc.name}`);
+  // The Docs links go to euredact.dev: n8n opens the npm page when the node
+  // gives none it reads (rules-engine#305).
+  assert.equal(desc.documentationUrl, "https://euredact.dev/docs/n8n");
+  assert.equal(codex.resources.primaryDocumentation[0].url, desc.documentationUrl);
+  assert.equal(new EuredactApi().documentationUrl, "https://euredact.dev/docs/n8n/credential");
+  assert.equal(codex.resources.credentialDocumentation[0].url, new EuredactApi().documentationUrl);
   assert.deepEqual(pkg.n8n.nodes, ["dist/nodes/Euredact/Euredact.node.js"]);
   assert.deepEqual(pkg.n8n.credentials, ["dist/credentials/EuredactApi.credentials.js"]);
   assert.deepEqual(desc.credentials.map((c) => c.name), [new EuredactApi().name]);

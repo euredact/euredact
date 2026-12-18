@@ -6,12 +6,12 @@
 	"resources": {
 		"credentialDocumentation": [
 			{
-				"url": "https://github.com/euredact/euredact/tree/main/integrations/n8n#credentials"
+				"url": "https://euredact.dev/docs/n8n/credential"
 			}
 		],
 		"primaryDocumentation": [
 			{
-				"url": "https://github.com/euredact/euredact/tree/main/integrations/n8n#readme"
+				"url": "https://euredact.dev/docs/n8n"
 			}
 		]
 	}
