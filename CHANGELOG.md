@@ -37,6 +37,9 @@ which both test suites run.
 - A cloud answer without its list of entities (an empty object, an HTML page answered with 200, a truncated body) raises `CloudError` instead of counting as nothing found; a batch document with such a result is a `malformed_result` error. *(rules-engine#246)*
 - A Spanish plate with a no-break space, narrow no-break space or tab between its digits and letters is masked; it was left in clear. *(rules-engine#257)*
 
+### Security
+- `redact()` is linear in the text on every input. A long `AA-AA-…` chain read as a Polish case reference (80,000 characters: 36 s, whatever the country), a word of `::` read as an assigned SECRET value (48,000 characters: 6 s) and a run of mask characters (150 `*`: 13 s) grew much faster than the text. The reference's chains are bounded at four links, an assigned value's runs of closing punctuation at 64, and a mask run is taken whole. A sweep of text shapes in both SDKs' tests fails on growth faster than linear. *(rules-engine#307)*
+
 ## [1.0.1] - 2026-11-21
 
 Leak fixes backported from 1.1.0 to the 1.0.x line. *(rules-engine#205)*

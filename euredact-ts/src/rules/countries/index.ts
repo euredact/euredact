@@ -4,7 +4,10 @@ import { MONTH_NAMES } from "../suppressors.js";
 
 /** An assigned value: not opened by a quote or bracket, eight characters or
  *  more, not ended by punctuation or a closer (rules-engine#35, #126). */
-const ASSIGNED = String.raw`[^\s"'\x60\[\]{}()<>„“”«»‚‘’]\S{6,}[^\s.,;:!?)'"\]}\x60“”»‘’]`;
+// `\S{6}`, then closing punctuation runs of at most 64 each followed by a
+// character that may end the value: `\S{6,}[^...]` read one way only
+// (rules-engine#307).
+const ASSIGNED = String.raw`[^\s"'\x60\[\]{}()<>„“”«»‚‘’]\S{6}(?:[.,;:!?)'"\]}\x60“”»‘’]{0,64}[^\s.,;:!?)'"\]}\x60“”»‘’])+`;
 /** A quoted assigned value: exactly what the quotes hold (rules-engine#126). */
 const QUOTED_ASSIGNED = ['"', "'", "\x60"].flatMap((q) => [" ", ""].map((gap) =>
   String.raw`(?<=[:=]` + gap + q + String.raw`)[^\s` + q + String.raw`]{8,}(?=` + q + ")")).join("|");
@@ -682,7 +685,7 @@ const PL: CountryConfig = {
     // Residence card and national-visa sticker: 2 letters + 7 digits (rules-engine#103).
     p(EntityType.RESIDENCE_PERMIT, String.raw`\b[A-Z]{2}\s?\d{7}\b`, null, "Polish residence card or visa sticker", ["karta pobytu", "karty pobytu", "kartę pobytu", "kartą pobytu", "CUKR", "naklejka wizowa", "naklejki wizowej", "naklejkę wizową", "naklejką wizową", "residence card", "visa sticker"], true),
     // Case reference (znak sprawy): prefix.class.number.year, one INTERNAL_ID (rules-engine#105).
-    p(EntityType.INTERNAL_ID, String.raw`\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6})*(?:\.[A-Z0-9]{1,6})*\.\d{3,4}(?:\.\d{1,6})+\.(?:19|20)\d{2}\b`, null, "Polish case reference", ["znak sprawy", "znak pisma", "znak:", "sygnatura", "sygn.", "sprawa nr", "sprawy nr", "nr sprawy", "decyzj", "postanowieni", "pismo nr"], true),
+    p(EntityType.INTERNAL_ID, String.raw`\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6}){0,4}(?:\.[A-Z0-9]{1,6}){0,4}\.\d{3,4}(?:\.\d{1,6}){1,4}\.(?:19|20)\d{2}\b`, null, "Polish case reference", ["znak sprawy", "znak pisma", "znak:", "sygnatura", "sygn.", "sprawa nr", "sprawy nr", "nr sprawy", "decyzj", "postanowieni", "pismo nr"], true),
     p(EntityType.POSTAL_CODE, String.raw`\b\d{2}-\d{3}\b`, null, "", ["kod pocztowy", "adres", "ulica", "Postal:", "Address:"]),
   ],
 };
