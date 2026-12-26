@@ -495,6 +495,57 @@ test("an empty-matching custom pattern next to an emoji does not hang", () => {
   assert.equal(run.stdout.trim(), "order [ORDER_REF] ok \u{1F44D}");
 });
 
+// ── Linear in the text, whatever the text (rules-engine#307) ───────────
+
+test("no text shape grows faster than linear", () => {
+  // A run of mask characters, the Polish case reference on "AA-AA-..." and
+  // the assigned SECRET value on "::::..." once grew much faster than the text
+  // (150 "*" took seconds). Sweep one
+  // short unit repeated, then an ending that makes the match fail, and hold the
+  // fastest growing shapes to linear growth: eight times the text, never the square.
+  // Mirrors euredact-python/tests/test_hostile_input.py. A child process, so a
+  // hanging pattern fails here instead of stalling the suite.
+  const script = String.raw`
+    import { EuRedact } from "./src/index.ts";
+    const e = new EuRedact();
+    const product = (alphabet, k) => k === 0 ? [""] :
+      product(alphabet, k - 1).flatMap(p => [...alphabet].map(c => p + c));
+    const units = [...product("Aa1.-*•xX :/@é", 1), ...product("Aa1.-*•xX :/@é", 2),
+                   ...product("A1.-*x ", 3)];
+    const tails = ["", "1234", "!"];
+    const took = (text, tries = 1) => {
+      let best = Infinity;
+      for (let i = 0; i < tries; i++) {
+        const started = performance.now();
+        e.redact(text, { countries: ["NL"], cache: false });
+        best = Math.min(best, performance.now() - started);
+      }
+      return best / 1000;
+    };
+    const fill = (unit, n, tail) => unit.repeat(Math.floor(n / unit.length)) + tail;
+    took("warm up 1234");
+    // Every shape at two lengths, ranked by how much four times the text
+    // costs: the slowest shapes are mostly heavy and linear, and hide a square.
+    const shapes = units.flatMap(u => tails.map(t =>
+      [took(fill(u, 3000, t)) / Math.max(took(fill(u, 750, t)), 0.0005), u, t]))
+      .sort((a, b) => b[0] - a[0]).slice(0, 8);
+    console.log(JSON.stringify(shapes.map(([, u, t]) =>
+      [u, t, took(fill(u, 1500, t), 3), took(fill(u, 12000, t), 2)])));
+  `;
+  const run = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script],
+    { encoding: "utf8", timeout: 180000, cwd: new URL("../..", import.meta.url).pathname });
+  assert.equal(run.signal, null, "timed out");
+  assert.equal(run.status, 0, run.stderr);
+  for (const [unit, tail, small, big] of JSON.parse(run.stdout) as [string, string, number, number][]) {
+    const growth = big / Math.max(small, 0.002);
+    // Linear is about 8 on any box; the patterns this was written for were
+    // above 28, and a square would be 64.
+    assert.ok(growth < 16, `${JSON.stringify(unit)} * n + ${JSON.stringify(tail)}: `
+      + `${small.toFixed(3)} s at 1,500 characters, ${big.toFixed(3)} s at 12,000 (${growth.toFixed(0)}x)`);
+  }
+});
+
+
 // ── Custom pattern validators (rules-engine#216) ───────────────────────
 
 function ticketSdk(validator?: string | ((v: string) => boolean)): EuRedact {
