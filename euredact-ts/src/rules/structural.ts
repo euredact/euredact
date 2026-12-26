@@ -133,7 +133,8 @@ const PARTIAL_CONNECTOR = [
   String.raw`kończąc[a-ząćęłńóśźż]*${S}+się${S}+na`,
   String.raw`(?:der|som)${S}+(?:ender|slutter|slutar)${S}+på`,
 ].join("|");
-const PARTIAL_MASK = String.raw`(?:(?:[*•]{3,}|[xX]{4}|…)[ \-]?){1,4}`;
+// A run of "*" or "•" is taken whole, or it is split every possible way (rules-engine#307).
+const PARTIAL_MASK = String.raw`(?:(?:[*•]{3,}(?![*•])|[xX]{4}|…)[ \-]?){1,4}`;
 const PARTIAL_AFTER_CONNECTOR = new RegExp(
   String.raw`(?<![A-Za-zÀ-ÿ])(?:${PARTIAL_CONNECTOR})${S}*:?${S}*(?:\*\*)?(${PARTIAL_MASK})?([0-9A-Za-z]{0,4}[0-9]{4})(?![0-9A-Za-z])`,
   "gi",
@@ -145,7 +146,8 @@ const CONNECTOR_LAST_WORDS = new Set((
   + " caratteri en em dígitos cifras caracteres na på"
 ).split(" "));
 const FOUR_DIGITS = /[0-9][0-9][0-9][0-9](?![0-9])/g;
-const PARTIAL_AFTER_MASK = new RegExp(String.raw`(${PARTIAL_MASK})([0-9]{4})(?![0-9])`, "g");
+// Never starting inside a run of mask characters.
+const PARTIAL_AFTER_MASK = new RegExp(String.raw`(?<![*•](?=[*•]))(${PARTIAL_MASK})([0-9]{4})(?![0-9])`, "g");
 const PARTIAL_LABEL = new RegExp(
   String.raw`(?<![0-9A-Za-zÀ-ÿ])(?:(vin|fin|ch[aâ]ss?is[a-zà-ÿ]*|fahrgestell[a-z.\-]*`
   + String.raw`|fahrzeug-?identifizierungsnummer|telaio|bastidor)`

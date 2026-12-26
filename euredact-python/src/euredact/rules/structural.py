@@ -203,8 +203,10 @@ _PARTIAL_CONNECTOR = (
     r"|(?:der|som)[^\S\n]+(?:ender|slutter|slutar)[^\S\n]+på"
 )
 #: Masking characters printed in place of the hidden digits: "xxxx-xxxx-",
-#: "**** ", "…".
-_PARTIAL_MASK = r"(?:(?:[*•]{3,}|[xX]{4}|…)[ \-]?){1,4}"
+#: "**** ", "…". A run of "*" or "•" is taken whole: split between the
+#: repetitions in every possible way, 150 of them with no digits after took
+#: 13 s (rules-engine#307).
+_PARTIAL_MASK = r"(?:(?:[*•]{3,}(?![*•])|[xX]{4}|…)[ \-]?){1,4}"
 _PARTIAL_AFTER_CONNECTOR = re.compile(
     r"(?<![A-Za-zÀ-ÿ])(?:" + _PARTIAL_CONNECTOR + r")[^\S\n]*:?[^\S\n]*(?:\*\*)?"
     r"(" + _PARTIAL_MASK + r")?([0-9A-Za-z]{0,4}[0-9]{4})(?![0-9A-Za-z])",
@@ -221,7 +223,10 @@ _CONNECTOR_LAST_WORDS = frozenset((
 ).split())
 # Spelled out: sre skips ahead to a literal set, but not to a repeated one.
 _FOUR_DIGITS = re.compile(r"[0-9][0-9][0-9][0-9](?![0-9])")
-_PARTIAL_AFTER_MASK = re.compile(r"(" + _PARTIAL_MASK + r")([0-9]{4})(?![0-9])")
+#: Never starting inside a run of mask characters, which the run's own start
+#: has already tried.
+_PARTIAL_AFTER_MASK = re.compile(
+    r"(?<![*•](?=[*•]))(" + _PARTIAL_MASK + r")([0-9]{4})(?![0-9])")
 #: A VIN label (group 1) or a card label (group 2) before the connector or
 #: the mask.
 _PARTIAL_LABEL = re.compile(

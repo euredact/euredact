@@ -79,7 +79,12 @@ DOD_CONTEXT = [
 
 #: An assigned value: not opened by a quote or bracket, at least eight
 #: characters, and not ended by punctuation or a closer (rules-engine#35, #126).
-_ASSIGNED = r"[^\s\"'`\[\]{}()<>„“”«»‚‘’]\S{6,}[^\s.,;:!?)'\"\]}`“”»‘’]"
+#: Written as `\S{6}` and then runs of closing punctuation (at most 64) each
+#: followed by a character that may end the value: what `\S{6,}[^...]` reads,
+#: in one way only. As `\S{6,}` it scanned to the end of a word of "::" and
+#: back from every colon (rules-engine#307).
+_ASSIGNED = (r"[^\s\"'`\[\]{}()<>„“”«»‚‘’]\S{6}"
+             r"(?:[.,;:!?)'\"\]}`“”»‘’]{0,64}[^\s.,;:!?)'\"\]}`“”»‘’])+")
 
 #: A quoted assigned value: exactly what the quotes hold (rules-engine#126).
 _QUOTED_ASSIGNED = "|".join(

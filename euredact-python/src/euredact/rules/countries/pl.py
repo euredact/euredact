@@ -82,8 +82,10 @@ class PLConfig(CountryConfig):
             # prefix, then dotted class, number and year -- "WSO-II.6151.4471.2025".
             # Its digit tail was a dotted MAC, and the prefix stayed readable
             # (rules-engine#105). The whole reference is INTERNAL_ID.
+            # Each chain is bounded: unbounded, every word of a long "AA-AA-..."
+            # or "AA.AA...." started a scan to its end (rules-engine#307).
             PatternDef(entity_type=EntityType.INTERNAL_ID,
-                       pattern=r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6})*(?:\.[A-Z0-9]{1,6})*\.\d{3,4}(?:\.\d{1,6})+\.(?:19|20)\d{2}\b",
+                       pattern=r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6}){0,4}(?:\.[A-Z0-9]{1,6}){0,4}\.\d{3,4}(?:\.\d{1,6}){1,4}\.(?:19|20)\d{2}\b",
                        validator=None, description="Polish case reference (znak sprawy) — prefix.class.number.year",
                        context_keywords=["znak sprawy", "znak pisma", "znak:", "sygnatura", "sygn.", "sprawa nr", "sprawy nr", "nr sprawy", "decyzj", "postanowieni", "pismo nr"], requires_context=True),
             PatternDef(entity_type=EntityType.POSTAL_CODE, pattern=r"\b\d{2}-\d{3}\b",
