@@ -526,9 +526,10 @@ Releases follow a quarterly rhythm:
 
 | Version | Status | Receives |
 |---|---|---|
-| 1.1.x | current, from 2026-11-21 | every fix |
-| 1.0.x | previous minor, until 2027-02-21 | fixes for values left unredacted (`sev:leak`); then nothing |
-| 0.x | unsupported from 1.0.0 | nothing; upgrade to 1.1 |
+| 1.2.x | current, from 2026-12-09 | every fix |
+| 1.1.x | previous minor, until 2027-03-09 | fixes for values left unredacted (`sev:leak`); then nothing |
+| 1.0.x | until 2027-02-21, as announced with 1.1.0 | fixes for values left unredacted (`sev:leak`); then nothing |
+| 0.x | unsupported from 1.0.0 | nothing; upgrade to 1.2 |
 
 The latest minor release receives every fix. When the next one ships, the
 previous minor receives fixes for values left unredacted (`sev:leak`) for three
