@@ -1,12 +1,12 @@
 {
  "engine": {
   "package": "euredact",
-  "version": "1.0.1",
-  "commit": "233763d",
-  "describe": "v1.0.0-15-g233763d",
+  "version": "1.0.2",
+  "commit": "69375c9",
+  "describe": "v1.0.1-13-g69375c9",
   "released": true
  },
- "generated": "2026-11-21",
+ "generated": "2026-12-28",
  "corpus": {
   "files": [
    {
@@ -1216,7 +1216,7 @@
   ]
  },
  "regressions": {
-  "records": 858,
+  "records": 966,
   "failures": 0
  }
 }
