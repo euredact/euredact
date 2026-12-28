@@ -27,6 +27,8 @@ which both test suites run.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-28
+
 ### Security
 - `redact()` is linear in the text on every input. A long `AA-AA-…` chain read as a Polish case reference (80,000 characters: 36 s, whatever the country), a word of `::` read as an assigned SECRET value (48,000 characters: 6 s) and a run of mask characters (150 `*`: 13 s) grew much faster than the text. The reference's chains are bounded at four links, an assigned value's runs of closing punctuation at 64, and a mask run is taken whole. A sweep of text shapes in both SDKs' tests fails on growth faster than linear. *(rules-engine#307)*
 
@@ -543,7 +545,8 @@ which both test suites run.
 
 - First release. *(Python only)* 31 countries, 20+ PII entity types, checksum validation, two-pass detection, context-aware detection, batch processing, true async, referential integrity, Aho-Corasick acceleration, and zero required dependencies.
 
-[Unreleased]: https://git.euredact.dev/euredact/rules-engine/compare/v1.2.0...main
+[Unreleased]: https://git.euredact.dev/euredact/rules-engine/compare/v1.2.1...release/1.2.x
+[1.2.1]: https://git.euredact.dev/euredact/rules-engine/compare/v1.2.0...v1.2.1
 [1.2.0]: https://git.euredact.dev/euredact/rules-engine/compare/v1.1.0...v1.2.0
 [1.1.0]: https://git.euredact.dev/euredact/rules-engine/compare/v1.0.0...v1.1.0
 [1.0.0]: https://git.euredact.dev/euredact/rules-engine/compare/v0.8.0...v1.0.0
