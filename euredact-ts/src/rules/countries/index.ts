@@ -4,7 +4,10 @@ import { MONTH_NAMES } from "../suppressors.js";
 
 /** An assigned value: not opened by a quote or bracket, eight characters or
  *  more, not ended by punctuation or a closer (rules-engine#35, #126). */
-const ASSIGNED = String.raw`[^\s"'\x60\[\]{}()<>„“”«»‚‘’]\S{6,}[^\s.,;:!?)'"\]}\x60“”»‘’]`;
+// `\S{6}`, then closing punctuation runs of at most 64 each followed by a
+// character that may end the value: `\S{6,}[^...]` read one way only
+// (rules-engine#307).
+const ASSIGNED = String.raw`[^\s"'\x60\[\]{}()<>„“”«»‚‘’]\S{6}(?:[.,;:!?)'"\]}\x60“”»‘’]{0,64}[^\s.,;:!?)'"\]}\x60“”»‘’])+`;
 /** A quoted assigned value: exactly what the quotes hold (rules-engine#126). */
 const QUOTED_ASSIGNED = ['"', "'", "\x60"].flatMap((q) => [" ", ""].map((gap) =>
   String.raw`(?<=[:=]` + gap + q + String.raw`)[^\s` + q + String.raw`]{8,}(?=` + q + ")")).join("|");
@@ -246,7 +249,10 @@ const SHARED: CountryConfig = {
     // as one 11-character code and claim the following word. Only a literal
     // space is allowed, so a match cannot span a line break.
     p(EntityType.BIC, String.raw`\b[A-Z]{4} [A-Z]{2} [A-Z0-9]{2}(?: [A-Z0-9]{3})?\b`, "bic", "BIC/SWIFT code (space-separated groups)"),
-    p(EntityType.CREDIT_CARD, String.raw`\b(?:4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5})\b`, "luhn"),
+    // Discover, Mastercard's 2-series and an Amex printed 4-4-4-3 (rules-engine#213).
+    // Mastercard's 2-series only in its printed groups: compact, it is also every
+    // reference starting with a 2023-2027 YYMMDD date (rules-engine#237).
+    p(EntityType.CREDIT_CARD, String.raw`\b(?:4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{4}|6(?:011|4[4-9][0-9]|5[0-9]{2})[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}|3[47][0-9]{2}[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{3})\b`, "luhn"),
     p(EntityType.VIN, String.raw`\b[A-HJ-NPR-Z0-9]{17}\b`, "vin"),
     // Behind its label: any case, or in its three sections 3-6-8 (rules-engine#110).
     p(EntityType.VIN, String.raw`\b[A-HJ-NPR-Za-hj-npr-z0-9]{13}\d{4}\b`, "vin", "VIN — any case, behind its label", ["VIN", "FIN:", "FIN-Nr", "FIN-Nummer", "Fahrgestellnummer", "Fahrzeug-Identifizierungsnummer", "Fahrzeugidentifizierungsnummer", "châssis", "chassis", "chassisnummer", "chasisnummer", "numéro de série", "vehicle identification", "numero di telaio", "telaio", "bastidor", "número de bastidor", "VIN-code", "VIN-kod"], true),
@@ -603,7 +609,8 @@ const ES: CountryConfig = {
     // A single space, not \s: \s matched a line break, so a year ending one
     // line and a label starting the next ("2002\nCPR") read as one
     // registration — 310 times across the corpus.
-    p(EntityType.LICENSE_PLATE, String.raw`\b\d{4}[ ]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b`),
+    // Any space but a line break between digits and letters (rules-engine#257).
+    p(EntityType.LICENSE_PLATE, String.raw`\b\d{4}[^\S\r\n]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b`),
     p(EntityType.POSTAL_CODE, String.raw`\b(?:0[1-9]|[1-4]\d|5[0-2])\d{3}\b`, null, "", ["código postal", "C.P.", "CP", "dirección", "domicilio", "calle", "avenida", "plaza", "paseo", "camino", "Postal:"], true),
   ],
 };
@@ -660,7 +667,8 @@ const PL: CountryConfig = {
     p(EntityType.IBAN, String.raw`\bPL\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b`, "iban"),
     p(EntityType.IBAN, String.raw`\bPL\d{26}\b`, "iban"),
     // NRB, the domestic account number: the IBAN without "PL" (rules-engine#93).
-    p(EntityType.BANK_ACCOUNT, String.raw`\b\d{2}(?: ?\d{4}){6}\b`, "polish_nrb", "Polish NRB"),
+    // Any space but a line break between the groups (rules-engine#202).
+    p(EntityType.BANK_ACCOUNT, String.raw`\b\d{2}(?:[^\S\r\n]?\d{4}){6}\b`, "polish_nrb", "Polish NRB"),
     p(EntityType.VAT, String.raw`\bPL[\s.]?\d{10}\b`),
     p(EntityType.PHONE, String.raw`\b[5-8]\d{2}[\s\-]?\d{3}[\s\-]?\d{3}\b`),
     p(EntityType.PHONE, String.raw`\b[5-8]\d{8}\b`),
@@ -677,10 +685,13 @@ const PL: CountryConfig = {
     // Residence card and national-visa sticker: 2 letters + 7 digits (rules-engine#103).
     p(EntityType.RESIDENCE_PERMIT, String.raw`\b[A-Z]{2}\s?\d{7}\b`, null, "Polish residence card or visa sticker", ["karta pobytu", "karty pobytu", "kartę pobytu", "kartą pobytu", "CUKR", "naklejka wizowa", "naklejki wizowej", "naklejkę wizową", "naklejką wizową", "residence card", "visa sticker"], true),
     // Case reference (znak sprawy): prefix.class.number.year, one INTERNAL_ID (rules-engine#105).
-    p(EntityType.INTERNAL_ID, String.raw`\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6})*(?:\.[A-Z0-9]{1,6})*\.\d{3,4}(?:\.\d{1,6})+\.(?:19|20)\d{2}\b`, null, "Polish case reference", ["znak sprawy", "znak pisma", "znak:", "sygnatura", "sygn.", "sprawa nr", "sprawy nr", "nr sprawy", "decyzj", "postanowieni", "pismo nr"], true),
+    p(EntityType.INTERNAL_ID, String.raw`\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6}){0,4}(?:\.[A-Z0-9]{1,6}){0,4}\.\d{3,4}(?:\.\d{1,6}){1,4}\.(?:19|20)\d{2}\b`, null, "Polish case reference", ["znak sprawy", "znak pisma", "znak:", "sygnatura", "sygn.", "sprawa nr", "sprawy nr", "nr sprawy", "decyzj", "postanowieni", "pismo nr"], true),
     p(EntityType.POSTAL_CODE, String.raw`\b\d{2}-\d{3}\b`, null, "", ["kod pocztowy", "adres", "ulica", "Postal:", "Address:"]),
   ],
 };
+
+/** What names a UK vehicle registration mark (rules-engine#214). */
+const UK_PLATE_LABELS = ["registration", "reg.", "reg:", "reg no", "number plate", "licence plate", "license plate", "VRM", "VRN"];
 
 const IE: CountryConfig = {
   code: "IE",
@@ -691,6 +702,8 @@ const IE: CountryConfig = {
     p(EntityType.IBAN, String.raw`\bIE\d{2}\s?[A-Z]{4}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{2}\b`, "iban"),
     p(EntityType.IBAN, String.raw`\bIE\d{2}[A-Z]{4}\d{14}\b`, "iban"),
     p(EntityType.VAT, String.raw`\bIE[\s.]?\d{7}[A-Z]\b`),
+    // Licence plate: year, county code, sequence: 211-D-34872 (rules-engine#214).
+    p(EntityType.LICENSE_PLATE, String.raw`(?<![\-:])\b[0-9]{2}[12]?-(?:CE|CN|CW|DL|KE|KK|KY|LD|LH|LK|LM|LS|MH|MN|MO|OY|RN|SO|TN|TS|WD|WH|WX|WW|C|D|G|L|T|W)-[0-9]{1,6}\b(?![\-:])`, null, "Irish licence plate — 211-D-34872"),
     p(EntityType.PHONE, String.raw`\b0[89]\d[\s\-]?\d{3}[\s\-]?\d{4}\b`),
     p(EntityType.PHONE, String.raw`\b0[89]\d{8}\b`),
     p(EntityType.PHONE, String.raw`\b0[1-9]\d{0,2}[\s\-]?\d{5,8}\b`),
@@ -723,6 +736,9 @@ const UK: CountryConfig = {
     p(EntityType.PHONE, String.raw`\b0[12]\d{2}[\s\-]?\d{4}[\s\-]?\d{4}\b`),
     p(EntityType.PHONE, String.raw`\b0[12]\d{9,10}\b`),
     p(EntityType.PHONE, String.raw`\+44\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}`),
+    // Licence plate AA99 AAA; the compact form behind its label (rules-engine#214).
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-HJ-PR-Y]{2}[0-9]{2} [A-HJ-PR-Z]{3}\b`, null, "UK licence plate — AA99 AAA"),
+    p(EntityType.LICENSE_PLATE, String.raw`\b[A-HJ-PR-Y]{2}[0-9]{2}[A-HJ-PR-Z]{3}\b`, null, "UK licence plate — AA99AAA, behind its label", UK_PLATE_LABELS, true),
     p(EntityType.POSTAL_CODE, String.raw`\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b`),
   ],
 };
@@ -895,6 +911,9 @@ const EL: CountryConfig = {
     p(EntityType.PHONE, String.raw`\b69\d{8}\b`),
     // 21-28: no Greek area code starts 20 or 29 (rules-engine#188).
     p(EntityType.PHONE, String.raw`\b2[1-8]\d{0,2}[\s\-]?\d{3,4}[\s\-]?\d{3,4}\b`),
+    // A five-digit area code, "26510 74219": the pattern above allows at most
+    // four digits before its first gap (rules-engine#239).
+    p(EntityType.PHONE, String.raw`\b2[1-8]\d{3}[\s\-]\d{5}\b`),
     p(EntityType.PHONE, String.raw`\+30\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}`),
     p(EntityType.POSTAL_CODE, String.raw`\b\d{3}\s?\d{2}\b`, null, "", ["Τ.Κ.", "ταχυδρομικός", "address", "Address:", "Postal:", "διεύθυνση", "οδός"], true),
   ],

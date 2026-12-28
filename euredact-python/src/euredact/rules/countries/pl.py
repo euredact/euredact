@@ -27,8 +27,11 @@ class PLConfig(CountryConfig):
                        validator="iban", description="Polish IBAN — compact"),
             # NRB, the domestic account number: the IBAN without "PL", spaced
             # 2+4x6 or compact. The IBAN check digits make it self-validating
-            # (rules-engine#93).
-            PatternDef(entity_type=EntityType.BANK_ACCOUNT, pattern=r"\b\d{2}(?: ?\d{4}){6}\b",
+            # (rules-engine#93). Any space but a line break between the
+            # groups: PDFs and word processors group it with no-break spaces,
+            # and only a literal space left 20 of the 26 digits readable
+            # (rules-engine#202).
+            PatternDef(entity_type=EntityType.BANK_ACCOUNT, pattern=r"\b\d{2}(?:[^\S\r\n]?\d{4}){6}\b",
                        validator="polish_nrb", description="Polish NRB — 26 digits, IBAN without PL"),
             PatternDef(entity_type=EntityType.VAT, pattern=r"\bPL[\s.]?\d{10}\b",
                        validator=None, description="Polish VAT — PL + 10 digits"),
@@ -79,8 +82,10 @@ class PLConfig(CountryConfig):
             # prefix, then dotted class, number and year -- "WSO-II.6151.4471.2025".
             # Its digit tail was a dotted MAC, and the prefix stayed readable
             # (rules-engine#105). The whole reference is INTERNAL_ID.
+            # Each chain is bounded: unbounded, every word of a long "AA-AA-..."
+            # or "AA.AA...." started a scan to its end (rules-engine#307).
             PatternDef(entity_type=EntityType.INTERNAL_ID,
-                       pattern=r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6})*(?:\.[A-Z0-9]{1,6})*\.\d{3,4}(?:\.\d{1,6})+\.(?:19|20)\d{2}\b",
+                       pattern=r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{2,}(?:-[A-Z0-9]{1,6}){0,4}(?:\.[A-Z0-9]{1,6}){0,4}\.\d{3,4}(?:\.\d{1,6}){1,4}\.(?:19|20)\d{2}\b",
                        validator=None, description="Polish case reference (znak sprawy) — prefix.class.number.year",
                        context_keywords=["znak sprawy", "znak pisma", "znak:", "sygnatura", "sygn.", "sprawa nr", "sprawy nr", "nr sprawy", "decyzj", "postanowieni", "pismo nr"], requires_context=True),
             PatternDef(entity_type=EntityType.POSTAL_CODE, pattern=r"\b\d{2}-\d{3}\b",

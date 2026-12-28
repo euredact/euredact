@@ -79,7 +79,12 @@ DOD_CONTEXT = [
 
 #: An assigned value: not opened by a quote or bracket, at least eight
 #: characters, and not ended by punctuation or a closer (rules-engine#35, #126).
-_ASSIGNED = r"[^\s\"'`\[\]{}()<>„“”«»‚‘’]\S{6,}[^\s.,;:!?)'\"\]}`“”»‘’]"
+#: Written as `\S{6}` and then runs of closing punctuation (at most 64) each
+#: followed by a character that may end the value: what `\S{6,}[^...]` reads,
+#: in one way only. As `\S{6,}` it scanned to the end of a word of "::" and
+#: back from every colon (rules-engine#307).
+_ASSIGNED = (r"[^\s\"'`\[\]{}()<>„“”«»‚‘’]\S{6}"
+             r"(?:[.,;:!?)'\"\]}`“”»‘’]{0,64}[^\s.,;:!?)'\"\]}`“”»‘’])+")
 
 #: A quoted assigned value: exactly what the quotes hold (rules-engine#126).
 _QUOTED_ASSIGNED = "|".join(
@@ -360,18 +365,32 @@ class SharedConfig(CountryConfig):
                 validator="bic",
                 description="BIC/SWIFT code (space-separated groups)",
             ),
-            # --- Credit Card (Visa, Mastercard, Amex) ---
+            # --- Credit Card (Visa, Mastercard, Amex, Discover) ---
+            # Discover, Mastercard's 2-series and an Amex printed 4-4-4-3 were
+            # left in clear (rules-engine#213): "6011 4511 5447 9629",
+            # "3707-2435-1841-108".
+            # The 2-series only in its printed groups. Compact, its range
+            # 2221-2720 is also every reference that starts with a date from
+            # 2023-01 to 2027-12, YYMMDD plus a serial, and one in ten passes
+            # Luhn: "Αρ. παραπεμπτικού: 2611270418552390" was a card
+            # (rules-engine#237). A compact one behind a card label is still
+            # found, by structural.detect_labelled_card_numbers.
             PatternDef(
                 entity_type=EntityType.CREDIT_CARD,
                 pattern=(
                     r"\b(?:"
                     r"4[0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # Visa
                     r"|5[1-5][0-9]{2}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # MC
+                    r"|2(?:22[1-9]|2[3-9][0-9]|[3-6][0-9]{2}|7[01][0-9]|720)"
+                    r"[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{4}"  # MC 2-series, grouped
+                    r"|6(?:011|4[4-9][0-9]|5[0-9]{2})"
+                    r"[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}"  # Discover
                     r"|3[47][0-9]{2}[\s\-]?[0-9]{6}[\s\-]?[0-9]{5}"  # Amex
+                    r"|3[47][0-9]{2}[\s\-][0-9]{4}[\s\-][0-9]{4}[\s\-][0-9]{3}"  # Amex 4-4-4-3
                     r")\b"
                 ),
                 validator="luhn",
-                description="Credit card number (Visa, Mastercard, Amex) with Luhn",
+                description="Credit card number (Visa, Mastercard, Amex, Discover) with Luhn",
             ),
             # --- VIN ---
             PatternDef(

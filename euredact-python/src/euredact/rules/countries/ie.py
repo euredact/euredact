@@ -4,6 +4,10 @@ from __future__ import annotations
 from euredact.rules.countries._base import CountryConfig, PatternDef
 from euredact.types import EntityType
 
+#: The county and city codes of Irish plates, current and pre-2014.
+_IE_COUNTIES = ("(?:CE|CN|CW|DL|KE|KK|KY|LD|LH|LK|LM|LS|MH|MN|MO|OY|RN|SO|TN|TS|WD|WH|WX|WW"
+                "|C|D|G|L|T|W)")
+
 
 class IEConfig(CountryConfig):
     def __post_init__(self) -> None:
@@ -26,6 +30,14 @@ class IEConfig(CountryConfig):
             PatternDef(entity_type=EntityType.VAT,
                        pattern=r"\bIE[\s.]?\d{7}[A-Z]\b",
                        validator=None, description="Irish VAT — IE + 7 digits + letter"),
+            # Licence plate: year (2 digits, or 3 with the half-year), county
+            # code, sequence: 211-D-34872, 08-KY-1234 (rules-engine#214). The
+            # county code list keeps out other dashed numbers, and the
+            # boundaries a MAC address: "16-CE-88-90-22-D3".
+            PatternDef(entity_type=EntityType.LICENSE_PLATE,
+                       pattern=(r"(?<![\-:])\b[0-9]{2}[12]?-" + _IE_COUNTIES
+                                + r"-[0-9]{1,6}\b(?![\-:])"),
+                       validator=None, description="Irish licence plate — 211-D-34872"),
             # Mobile: 08X/09X
             PatternDef(entity_type=EntityType.PHONE,
                        pattern=r"\b0[89]\d[\s\-]?\d{3}[\s\-]?\d{4}\b",

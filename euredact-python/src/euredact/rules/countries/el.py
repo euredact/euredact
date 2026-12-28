@@ -41,6 +41,14 @@ class ELConfig(CountryConfig):
                        pattern=r"\b2[1-8]\d{0,2}[\s\-]?\d{3,4}[\s\-]?\d{3,4}\b",
                        validator=None, description="Greek landline — 2XX XXX XXXX"),
             PatternDef(entity_type=EntityType.PHONE,
+                       # A five-digit area code, as provincial numbers are
+                       # written: "26510 74219". The pattern above allows at
+                       # most four digits before its first gap, so every such
+                       # number was left in clear (rules-engine#239).
+                       pattern=r"\b2[1-8]\d{3}[\s\-]\d{5}\b",
+                       validator=None,
+                       description="Greek landline — 5-digit area code, 2XXXX XXXXX"),
+            PatternDef(entity_type=EntityType.PHONE,
                        pattern=r"\+30\s?\d{2,4}[\s\-]?\d{3,4}[\s\-]?\d{3,4}",
                        validator=None, description="Greek international phone — +30"),
             # Postal Code (XXX XX)

@@ -27,6 +27,19 @@ which both test suites run.
 
 ## [Unreleased]
 
+### Fixed
+
+- The visible end of a VIN or a card number behind its label is masked: `VIN ending 4471`, `VIN (last six): 4K2287`, `card ending 4417`, `Visa se terminant par 9082`, `Kreditkarte (Visa, endend auf 4471)`, `Visa **** 4419`, and a masked card number on its own (`**** **** **** 0947`, `6759 ****** 4412`); they were left in clear. A connector without a VIN or card label (`order ending 4417`) is not masked. *(rules-engine#212)*
+- Card numbers in shapes the pattern did not know are masked: Discover (`6011 4511 5447 9629`), Mastercard's 2-series in its printed groups (compact, it is also every reference starting with a 2023–2027 date, so it needs a card label; rules-engine#237), an Amex printed 4-4-4-3 (`3707-2435-1841-108`), and a 12–19-digit number that passes Luhn behind a card label (`Kartennummer: 3714496359590`, `PAN … 4539148802195`). A number after `Carte Vitale`, `e-card`, a loyalty or SIM card, or with an account or order word in between is not a card. A label still does not rescue a failed check digit. *(rules-engine#213)*
+- UK licence plates (`GU92 KPD`; the compact `GU92KPD` behind a label) and Irish plates (`211-D-34872`, `08-KY-1234`) are masked; neither country had a plate pattern. *(rules-engine#214)*
+- A Greek landline written with a five-digit area code and a space (`26510 74219`) is masked as PHONE; it was left in clear, or only its second half masked as a postal code. *(rules-engine#239)*
+- A Polish account number (NRB) grouped with no-break spaces, narrow no-break spaces, tabs or other spaces but a line break is one BANK_ACCOUNT; two of its groups were masked as a phone and the rest left readable. *(rules-engine#202)*
+- A cloud answer without its list of entities (an empty object, an HTML page answered with 200, a truncated body) raises `CloudError` instead of counting as nothing found; a batch document with such a result is a `malformed_result` error. *(rules-engine#246)*
+- A Spanish plate with a no-break space, narrow no-break space or tab between its digits and letters is masked; it was left in clear. *(rules-engine#257)*
+
+### Security
+- `redact()` is linear in the text on every input. A long `AA-AA-…` chain read as a Polish case reference (80,000 characters: 36 s, whatever the country), a word of `::` read as an assigned SECRET value (48,000 characters: 6 s) and a run of mask characters (150 `*`: 13 s) grew much faster than the text. The reference's chains are bounded at four links, an assigned value's runs of closing punctuation at 64, and a mask run is taken whole. A sweep of text shapes in both SDKs' tests fails on growth faster than linear. *(rules-engine#307)*
+
 ## [1.1.0] - 2026-11-21
 
 ### Added
