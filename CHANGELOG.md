@@ -27,6 +27,9 @@ which both test suites run.
 
 ## [Unreleased]
 
+### Security
+- `redact()` is linear in the text on every input. A long `AA-AA-…` chain read as a Polish case reference (80,000 characters: 36 s, whatever the country), a word of `::` read as an assigned SECRET value (48,000 characters: 6 s) and a run of mask characters (150 `*`: 13 s) grew much faster than the text. The reference's chains are bounded at four links, an assigned value's runs of closing punctuation at 64, and a mask run is taken whole. A sweep of text shapes in both SDKs' tests fails on growth faster than linear. *(rules-engine#307)*
+
 ## [1.2.0] - 2026-12-09
 
 ### Added

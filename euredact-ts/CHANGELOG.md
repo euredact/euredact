@@ -11,6 +11,32 @@ narrative lives. Sections here use that vocabulary
 (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`) for
 0.6.0 onward; earlier releases keep the headings they were written with.
 
+## Unreleased
+
+### Security
+
+- **`redact()` is linear in the text, whatever the text** *(rules-engine#307)*.
+  Patterns that grew much faster than the text let a crafted document, or a
+  log line carrying one, hold a server for seconds to minutes. Measured on
+  1.2.0 and later engines:
+  - **Polish case reference** (run for every country): every word of a long
+    `AA-AA-…` or `AA.AA.…` started a scan to the end of the chain. 80,000
+    characters took 36 s. Each of its three chains is now bounded at four
+    links; references in the corpus have at most one.
+  - **Assigned SECRET value:** from every `:` in a word of punctuation the
+    value was scanned to the end of the word and back. 48,000 characters of
+    `::` took 6 s. The same pattern is now read one way only, its runs of
+    closing punctuation bounded at 64.
+  - **Card masks:** a run of `*` or `•` with no four digits after it was
+    split among the mask's repetitions every possible way. 150 `*` took 13 s.
+    A run is now taken whole and never started inside.
+
+  Detections are unchanged but for a value past 65 punctuation marks in a row
+  or a reference chain of more than four links. It is held by
+  "No text shape grows faster than linear" in `src/__tests__/spec.ts`,
+  which sweeps about 1,650 text shapes and fails if eight times the text takes
+  16 times as long.
+
 ## 1.2.0 (2026-12-09)
 
 ### Added
