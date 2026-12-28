@@ -1,6 +1,6 @@
-# Corpus results — euredact 1.2.0 (`7021091`)
+# Corpus results — euredact 1.2.1 (`e26890d`)
 
-Generated 2026-12-09 by `make eval` from `corpus-results.json`, which carries the same figures. Per entity type, under the names the API returns. No aggregate figure is given: each row stands with the conditions below (rules-engine#109).
+Generated 2026-12-28 by `make eval` from `corpus-results.json`, which carries the same figures. Per entity type, under the names the API returns. No aggregate figure is given: each row stands with the conditions below (rules-engine#109).
 
 ## Conditions
 

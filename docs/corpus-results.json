@@ -1,12 +1,12 @@
 {
  "engine": {
   "package": "euredact",
-  "version": "1.2.0",
-  "commit": "7021091",
-  "describe": "v1.1.0-91-g7021091",
+  "version": "1.2.1",
+  "commit": "e26890d",
+  "describe": "v1.2.0-3-ge26890d",
   "released": true
  },
- "generated": "2026-12-09",
+ "generated": "2026-12-28",
  "corpus": {
   "files": [
    {
